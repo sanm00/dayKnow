@@ -76,6 +76,9 @@ func (m *model) render() {
 	text := n.Content
 	if m.drafts {
 		text = fmt.Sprintf("原文 · %s · %s · %v · pin=%v\n任务 %s · %s · %v · %s\n驳回原因 %s\n%s", n.Title, n.Type, n.Tags, n.Pinned, n.Task, n.Commit, n.Files, n.ReviewAfter, n.Reason, text)
+		if n.Source != "" {
+			text = fmt.Sprintf("导入来源 %q\n%s", n.Source, text)
+		}
 		if n.Base != "" {
 			old, e := m.db.Get(m.ctx, n.ID, n.Scope)
 			if e == nil {

@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 import tempfile
 
 with tempfile.TemporaryDirectory() as home:
@@ -40,4 +41,25 @@ with tempfile.TemporaryDirectory() as home:
         assert len(run("review")) == 2
         p.stdin.close()
         assert p.wait(timeout=5) == 0
-    print("CLI and MCP smoke test passed")
+    with tempfile.TemporaryDirectory() as root:
+        source = Path(root)
+        (source / "nested").mkdir()
+        (source / "nested" / "note.md").write_text("# Import test", encoding="utf-8")
+        (source / "second.md").write_text("# Import test", encoding="utf-8")
+        args = ["import", root, "--scope", "global", "--tags", "test"]
+        preview = run(*args, "--dry-run")
+        assert preview["created"] == 1 and preview["skipped"] == 1
+        assert not run("review", "--scope", "global")
+        (source / "invalid.md").write_bytes(b"")
+        result = subprocess.run([binary, *args, "--json"], text=True,
+                                capture_output=True, timeout=15)
+        response = json.loads(result.stdout)
+        assert result.returncode == 1 and not response["ok"]
+        assert response["error"]["code"] == "import_failed"
+        assert response["data"]["failed"] == response["data"]["created"] == 1
+        (source / "invalid.md").write_text("# Fixed", encoding="utf-8")
+        assert run(*args)["created"] == 1
+        assert run(*args)["skipped"] == 3
+        assert len(run("review", "--scope", "global")) == 2
+        assert not run("search", "Import", "--scope", "global")
+    print("CLI, import and MCP smoke tests passed")

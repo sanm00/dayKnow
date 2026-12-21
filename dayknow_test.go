@@ -248,3 +248,31 @@ func BenchmarkKeyword(b *testing.B) {
 		}
 	}
 }
+
+func TestImportSDK(t *testing.T) {
+	ctx := t.Context()
+	opts := dk.Options{Home: t.TempDir(), WorkDir: repo(t)}
+	check(t, dk.Init(ctx, opts))
+	c, e := dk.Open(ctx, opts)
+	check(t, e)
+	defer c.Close()
+	check(t, os.WriteFile(filepath.Join(opts.WorkDir, "a.md"), []byte("source"), 0600))
+	paths := []string{opts.WorkDir}
+	if _, e = c.Import(ctx, paths, dk.ImportOptions{Scope: "personal"}); !errors.Is(e, dk.ErrInvalid) {
+		t.Fatal(e)
+	}
+	results := make(chan dk.ImportReport, 2)
+	for range 2 {
+		go func() {
+			r, e := c.Import(ctx, paths, dk.ImportOptions{})
+			if e != nil {
+				t.Error(e)
+			}
+			results <- r
+		}()
+	}
+	a, b := <-results, <-results
+	if a.Created+b.Created != 1 || a.Skipped+b.Skipped != 1 {
+		t.Fatal(a, b)
+	}
+}

@@ -83,3 +83,16 @@ func (c *Client) Hybrid(ctx context.Context, o SearchOptions, rerank bool) (Resu
 	}
 	return c.s.Hybrid(ctx, o, rerank)
 }
+
+type ImportOptions = store.ImportOptions
+type ImportReport = store.ImportReport
+type ImportItem = store.ImportItem
+
+// Import copies local Markdown into drafts. Check report.Failed for individual
+// file errors even when the overall scan completes successfully.
+func (c *Client) Import(ctx context.Context, paths []string, o ImportOptions) (ImportReport, error) {
+	if o.Scope == "personal" {
+		return ImportReport{}, ErrInvalid
+	}
+	return c.s.Import(ctx, paths, o)
+}

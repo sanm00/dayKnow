@@ -49,10 +49,13 @@ type Proposal struct {
 	Content string `yaml:"-" json:"content,omitempty"`
 }
 type Note struct {
-	Freshness string `yaml:"-" json:"freshness,omitempty"`
-	Base      string `yaml:"base_revision,omitempty" json:"base_revision,omitempty"`
-	Reason    string `yaml:"rejection,omitempty" json:"rejection,omitempty"`
-	Updated   string `yaml:"updated_at,omitempty" json:"updated_at,omitempty"`
+	Source     string `yaml:"source,omitempty" json:"source,omitempty"`
+	SourceKey  string `yaml:"source_key,omitempty" json:"-"`
+	SourceHash string `yaml:"source_hash,omitempty" json:"-"`
+	Freshness  string `yaml:"-" json:"freshness,omitempty"`
+	Base       string `yaml:"base_revision,omitempty" json:"base_revision,omitempty"`
+	Reason     string `yaml:"rejection,omitempty" json:"rejection,omitempty"`
+	Updated    string `yaml:"updated_at,omitempty" json:"updated_at,omitempty"`
 
 	Proposal `yaml:",inline"`
 	ID       string `yaml:"id" json:"id"`
@@ -62,7 +65,7 @@ type Note struct {
 
 func hash(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 
-func Open(ctx context.Context, o Options, init bool) (*Store, error) {
+func openLibrary(ctx context.Context, o Options, init bool) (*Store, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -99,8 +102,16 @@ func Open(ctx context.Context, o Options, init bool) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{workDir: o.WorkDir, home: home, project: key, Config: cfgData}
-	path := filepath.Join(home, "index.sqlite")
+	return &Store{workDir: o.WorkDir, home: home, project: key, Config: cfgData}, nil
+}
+
+// Open loads the library and its derived search index.
+func Open(ctx context.Context, o Options, init bool) (*Store, error) {
+	s, err := openLibrary(ctx, o, init)
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(s.home, "index.sqlite")
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err

@@ -64,7 +64,13 @@ func main() {
 		code, name = 4, "conflict"
 	}
 	if c.json || wantJSON {
-		json.NewEncoder(os.Stdout).Encode(object{"schema_version": 1, "ok": false, "error": object{"code": name, "message": err.Error()}})
+		response := object{"schema_version": 1, "ok": false, "error": object{"code": name, "message": err.Error()}}
+		var partial *importFailure
+		if errors.As(err, &partial) {
+			response["data"] = partial.report
+			response["error"] = object{"code": "import_failed", "message": err.Error()}
+		}
+		json.NewEncoder(os.Stdout).Encode(response)
 	} else {
 		fmt.Fprintln(os.Stderr, err)
 	}
@@ -100,6 +106,7 @@ func (c *cli) root() *cobra.Command {
 		r.AddCommand(cmd)
 		return cmd
 	}
+	r.AddCommand(c.importCommand())
 	add("init", "初始化知识库", 0, 0, false)
 	a := add("add FILE|-", "提交 Markdown 草稿", 1, 1, true)
 	a.Flags().StringVar(&c.title, "title", "", "默认取首行")
@@ -267,6 +274,9 @@ func review(ctx context.Context, s *store.Store, n store.Note) error {
 	if n.Reason != "" {
 		fmt.Println("已驳回", safe(n.Reason), "请用 edit --draft 修改")
 		return nil
+	}
+	if n.Source != "" {
+		fmt.Printf("导入来源 %q\n", n.Source)
 	}
 	fmt.Println("草稿", safe(n.Type), safe(strings.Join(n.Tags, ",")), safe(n.Task), safe(n.Commit), safe(strings.Join(n.Files, ",")), safe(n.ReviewAfter), "pin", n.Pinned)
 	fmt.Printf("%s [%s] %s\n%s\n\n输入 publish 确认发布，reject 理由 驳回，其他输入取消 > ", n.ID, n.Scope, safe(n.Title), safe(n.Content))
