@@ -2,10 +2,10 @@ package store
 
 import (
 	"context"
-	"database/sql"
+
 	"encoding/json"
 	"errors"
-	"fmt"
+
 	"os"
 	"sort"
 	"strings"
@@ -72,7 +72,7 @@ func (s *Store) Authorize(ctx context.Context, n Note, purpose string, revoke bo
 		return write(path, []byte(n.Revision+s.space(purpose)), true)
 	})
 }
-func (s *Store) vector(ctx context.Context, n Note, chunk string, create bool) ([]float64, error) {
+func (s *Store) vector(ctx context.Context, n Note, chunk string) ([]float64, error) {
 	args := []any{s.space("embed"), n.owner, n.ID, n.Revision, hash([]byte(chunk))}
 	var data []byte
 	e := s.db.QueryRowContext(ctx, "SELECT vec FROM vectors WHERE space=? AND owner=? AND id=? AND revision=? AND chunk=?", args...).Scan(&data)
@@ -81,57 +81,11 @@ func (s *Store) vector(ctx context.Context, n Note, chunk string, create bool) (
 		e = json.Unmarshal(data, &v)
 		return v, e
 	}
-	if !create || !errors.Is(e, sql.ErrNoRows) {
-		return nil, e
-	}
-	if !s.allowed(n, "embed") {
-		return nil, ErrConflict
-	}
-	v, e := (remote.Client{Config: s.Config.Remote}).Embed(ctx, chunk)
-	if e != nil {
-		return nil, e
-	}
-	data, e = json.Marshal(v)
-	if e != nil {
-		return nil, e
-	}
-	e = s.mutate(ctx, func() error {
-		current, e := s.Get(ctx, n.ID, n.Scope)
-		if e != nil || current.Revision != n.Revision || !s.allowed(n, "embed") {
-			return ErrConflict
-		}
-		_, e = s.db.ExecContext(ctx, "INSERT OR REPLACE INTO vectors VALUES(?,?,?,?,?,?)", append(args, data)...)
-		return e
-	})
-	return v, e
+	return nil, e
 }
 func (s *Store) Embed(ctx context.Context, scope string) (int, error) {
-	if err := s.singleTarget(); err != nil {
-		return 0, err
-	}
-	notes, e := s.List(ctx, scope, false)
-	if e != nil {
-		return 0, e
-	}
-	count := 0
-	failed := 0
-	for _, n := range notes {
-		if !s.allowed(n, "embed") {
-			continue
-		}
-		done, err := s.embedNote(ctx, n)
-		count += done
-		if err != nil {
-			failed++
-		}
-		if ctx.Err() != nil {
-			return count, ctx.Err()
-		}
-	}
-	if failed > 0 {
-		return count, fmt.Errorf("embedding failed for %d notes", failed)
-	}
-	return count, nil
+	r, e := s.EmbedWithOptions(ctx, scope, EmbedOptions{Workers: 1, BatchSize: 1, Rate: 10})
+	return r.Ready, e
 }
 
 type candidate struct {
@@ -153,7 +107,41 @@ func ranked(m map[string]candidate) []candidate {
 	return a
 }
 
-// Hybrid explicitly permits sending the query. Each note requires an independent grant.
+func (s *Store) vectorCandidates(ctx context.Context, notes []Note, query string) map[string]candidate {
+	vectors := map[string]candidate{}
+	var q []float64
+outer:
+	for _, n := range notes {
+
+		if !s.allowed(n, "embed") {
+			continue
+		}
+		for _, chunk := range search.Chunks(n.Content) {
+			v, e := s.vector(ctx, n, chunk)
+			if e != nil {
+				continue
+			}
+			if q == nil {
+				q, e = (remote.Client{Config: s.Config.Remote}).Embed(ctx, query)
+				if e != nil {
+					break outer
+				}
+			}
+			sim, ok := remote.Cosine(q, v)
+			if !ok {
+				continue
+			}
+			if prev, exists := vectors[n.identity()]; !exists || sim > prev.score {
+				h := Hit{Note: n, Snippet: chunk}
+				h.Content = ""
+				vectors[n.identity()] = candidate{h, sim}
+			}
+		}
+	}
+	return vectors
+}
+
+// Hybrid permits sending the query. Reranking requires independent note grants.
 func (s *Store) Hybrid(ctx context.Context, o SearchOptions, rerank bool) (Results, error) {
 	limit := o.Limit
 	if limit == 0 {
@@ -173,36 +161,10 @@ func (s *Store) Hybrid(ctx context.Context, o SearchOptions, rerank bool) (Resul
 		return Results{}, e
 	}
 	byID := map[string]Note{}
-	vectors := map[string]candidate{}
-	var q []float64
-outer:
 	for _, n := range notes {
 		byID[n.identity()] = n
-		if !s.allowed(n, "embed") {
-			continue
-		}
-		for _, chunk := range search.Chunks(n.Content) {
-			v, e := s.vector(ctx, n, chunk, false)
-			if e != nil {
-				continue
-			}
-			if q == nil {
-				q, e = (remote.Client{Config: s.Config.Remote}).Embed(ctx, o.Query)
-				if e != nil {
-					break outer
-				}
-			}
-			sim, ok := remote.Cosine(q, v)
-			if !ok {
-				continue
-			}
-			if prev, exists := vectors[n.identity()]; !exists || sim > prev.score {
-				h := Hit{Note: n, Snippet: chunk}
-				h.Content = ""
-				vectors[n.identity()] = candidate{h, sim}
-			}
-		}
 	}
+	vectors := s.vectorCandidates(ctx, notes, o.Query)
 	if len(vectors) > 0 {
 		result.Mode = "hybrid"
 		merged := map[string]candidate{}

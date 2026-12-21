@@ -22,6 +22,12 @@ with tempfile.TemporaryDirectory() as home:
                                 capture_output=True, text=True, timeout=15)
         assert result.returncode == 2 and not json.loads(result.stdout)["ok"]
 
+    for flags in (["doctor", "--remote"], ["index", "--workers", "4"],
+                  ["index", "--embed", "--workers", "0"],
+                  ["index", "--embed", "--retry=6"]):
+        failure = subprocess.run([binary, *flags, "--json"], capture_output=True,
+                                 text=True, timeout=15)
+        assert failure.returncode and not json.loads(failure.stdout)["ok"]
     draft = run("new", "Test", "-space", "first", "--file", "-", body="test")
     run("-space", "first", "edit", draft["id"], "--draft", "--file", "-", body="updated")
     assert run("review", "--space", "first", draft["id"])["content"] == "updated"
@@ -42,6 +48,12 @@ with tempfile.TemporaryDirectory() as home:
             tools = send("tools/list", {}, 2)["tools"]
             names = {item["name"] for item in tools}
             reads = {"get_links", "get_context", "list_knowledge", "get_knowledge", "search_knowledge"}
+            brief = send("tools/call", dict(name="get_context",
+                         arguments=dict(files=["main.go"], tokens=80, budget=200)), 4)
+            assert not brief.get("isError"), brief
+            search = send("tools/call", dict(name="search_knowledge",
+                          arguments=dict(query="hidden", limit=3)), 5)
+            assert not search.get("isError"), search
             if extra:
                 assert names == reads
                 p.stdin.close()

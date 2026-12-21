@@ -348,3 +348,24 @@ func TestExplicitSpaces(t *testing.T) {
 		}
 	}
 }
+
+func TestEmbeddingWithoutGrant(t *testing.T) {
+	ctx := t.Context()
+	o := dk.Options{Home: t.TempDir(), Spaces: []string{"web"}}
+	check(t, dk.Init(ctx, o))
+	client, e := dk.Open(ctx, o)
+	check(t, e)
+	defer client.Close()
+	_, e = client.Propose(ctx, dk.Proposal{Scope: "project", Content: "# Pending\nSynthetic example"})
+	check(t, e)
+	stats, e := client.EmbeddingProgress(ctx)
+	check(t, e)
+	if stats.Authorized || stats.Name != "web" {
+		t.Fatalf("%+v", stats)
+	}
+	r, e := client.Embed(ctx, dk.EmbedOptions{Workers: 2, BatchSize: 8, Rate: 4, Retries: 2})
+	check(t, e)
+	if r.Total != 0 || r.Requests != 0 {
+		t.Fatalf("%+v", r)
+	}
+}

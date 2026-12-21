@@ -172,3 +172,41 @@ func TestClaimLegacy(t *testing.T) {
 		t.Fatal(rows)
 	}
 }
+
+func TestRepairAndIsolation(t *testing.T) {
+	ctx := t.Context()
+	home := t.TempDir()
+	db := library(t, home, "repair")
+	untouched := library(t, home, "unrelated")
+	other := publish(t, untouched, Proposal{Content: "another scope"})
+	n := publish(t, db, Proposal{Content: "reviewed body"})
+	_, e := db.db.ExecContext(ctx, "INSERT INTO docs SELECT * FROM docs WHERE owner=?", n.owner)
+	must(t, e)
+	must(t, db.Index(ctx, "", false))
+	checkRows := func(want int) {
+		var got int
+		must(t, db.db.QueryRow("SELECT count(*) FROM docs WHERE owner=?", n.owner).Scan(&got))
+		if got != want {
+			t.Fatalf("rows %d want %d", got, want)
+		}
+	}
+	checkRows(1)
+	must(t, db.Move(ctx, n.ID, "", n.Revision, false))
+	checkRows(0)
+	must(t, db.Move(ctx, n.ID, "", n.Revision, true))
+	checkRows(1)
+	path := db.path("notes", n.owner, n.ID)
+	raw, e := os.ReadFile(path)
+	must(t, e)
+	must(t, os.WriteFile(path, append(raw, '!'), 0600))
+	must(t, db.Index(ctx, "", false))
+	checkRows(0)
+	must(t, os.WriteFile(path, raw, 0600))
+	must(t, db.Index(ctx, "", true))
+	checkRows(1)
+	h, e := untouched.Search(ctx, SearchOptions{Query: "another"})
+	must(t, e)
+	if len(h) != 1 || h[0].ID != other.ID {
+		t.Fatal(h)
+	}
+}

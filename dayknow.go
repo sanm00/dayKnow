@@ -106,3 +106,18 @@ type Relations = store.Relations
 func (c *Client) Links(ctx context.Context, id string) (Relations, error) {
 	return c.s.Links(ctx, id, "")
 }
+
+type EmbeddingStats = store.EmbeddingStats
+type EmbedReport = store.EmbedReport
+type EmbedOptions = store.EmbedOptions
+
+// EmbeddingProgress is local and requires one explicit space.
+func (c *Client) EmbeddingProgress(ctx context.Context) (EmbeddingStats, error) {
+	return c.s.EmbeddingProgress(ctx)
+}
+
+// Embed sends only permitted published chunks. An existing grant is required.
+// No outbound authorization is created by this call.
+func (c *Client) Embed(ctx context.Context, o EmbedOptions) (EmbedReport, error) {
+	return c.s.EmbedWithOptions(ctx, "", o)
+}

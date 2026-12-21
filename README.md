@@ -152,6 +152,15 @@ dk search "SQLite" --hybrid --json
 
 `index --embed` 会处理当前范围内所有获授权的正文分块，并按模型和版本复用本地向量缓存。`--hybrid` 允许将本次查询发送给嵌入服务。只想做混合检索时，到这一步即可。
 
+默认只检查本地。启用远程配置并设置密钥后，`dk doctor --remote --json` 用固定测试文本调用 Embedding 和 Rerank，可能计费。不会发送笔记。成功时返回 `local`、`embedding`、`dimensions` 和 `rerank`。
+
+```sh
+dk doctor --remote --json
+dk index -space web --embed --workers 2 --batch-size 8 --rate 4 --retry=2 --json
+```
+
+批量向量化只处理已授权内容。失败后重复命令即可续跑，详见[参数和进度](docs/cli.md#dk-index)与[离线评测](docs/evaluation.md)。
+
 ### 3. 可选重排
 
 ```sh
@@ -186,6 +195,8 @@ dk search "SQLite" --hybrid --rerank --limit 5 --json
 - 默认按 BM25 排序，支持中文单字和连续双字短语，多词同时匹配。可选向量搜索与重排需要独立授权。详见[远程模型与隐私](docs/remote.md)。
 
 ## Agent 与开发集成
+
+[Codex 与 Claude Code 接入指南](docs/agents.md)
 
 启动 `dk mcp -space web` 访问单个空间，或用 `dk mcp -space web -space api --global` 只读访问多个来源，通过 stdio 接入。可参考[中文说明](skills/dayknow/SKILL.zh.md)，将 [Skill](skills/dayknow/SKILL.md) 复制到 Agent 的技能目录。Go 1.25+ 项目可导入 `github.com/sanm00/dayKnow`，参考 [DevFlow 示例](examples/devflow/context.go) 和 [SDK、CLI、MCP 契约](docs/api.md)。SDK 不包含人工审批接口。
 

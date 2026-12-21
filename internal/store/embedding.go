@@ -86,21 +86,8 @@ func (s *Store) Queued(n Note) bool {
 var ErrPublishedEmbedding = errors.New("笔记已发布，但向量化失败")
 
 func (s *Store) embedNote(ctx context.Context, n Note) (int, error) {
-	count, failed := 0, 0
-	for _, chunk := range search.Chunks(n.Content) {
-		if ctx.Err() != nil {
-			return count, ctx.Err()
-		}
-		if _, e := s.vector(ctx, n, chunk, true); e != nil {
-			failed++
-		} else {
-			count++
-		}
-	}
-	if failed > 0 {
-		return count, fmt.Errorf("embedding failed for %d chunks", failed)
-	}
-	return count, nil
+	r, e := s.runEmbeddings(ctx, []Note{n}, EmbedOptions{Workers: 1, BatchSize: 1, Rate: 10})
+	return r.Ready, e
 }
 
 type EmbeddingStats struct {

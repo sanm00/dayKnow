@@ -4,6 +4,8 @@
 
 ## 1.1.0 (Unreleased)
 
+- Optimized publication and rebuilds. Added batch embeddings, rate limits, retries, resume, remote diagnostics and SDK progress.
+- Added offline scale and retrieval benchmarks plus MCP file hints, context budgets and result limits.
 - Added space-level embedding grants, approval-aware import and sync, per-note exclusions and chunk progress.
 - Added space inventory, rename and archive, on-demand sync, batch review, backlinks, backup, restore, export and TUI space selection.
 

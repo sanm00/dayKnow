@@ -16,3 +16,4 @@ jobs:
       - run: make check build
       - run: python3 scripts/smoke.py bin/dk
       - run: go test -race ./...
+      - run: ./scripts/evaluate.sh quality

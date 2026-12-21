@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"github.com/sanm00/dayKnow/internal/search"
@@ -17,58 +18,111 @@ CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5(
  owner UNINDEXED, id UNINDEXED, revision UNINDEXED, title, body
 );`
 
-func (s *Store) Index(ctx context.Context, scope string, rebuild bool) error {
-	if e := s.singleTarget(); e != nil {
+const insertSQL = "INSERT INTO docs VALUES(?,?,?,?,?)"
+
+func indexValues(n Note) []any {
+	return []any{n.owner, n.ID, n.Revision, search.Terms(n.Title+" "+strings.Join(n.Tags, " "), false), search.Terms(n.Content, false)}
+}
+
+// The caller holds the library writer lock. A normal first publication
+// needs just one insert. Revisions and crash recovery replace prior rows.
+func (s *Store) indexChange(ctx context.Context, n Note, replace, remove bool) error {
+	if !replace && !remove {
+		_, e := s.db.ExecContext(ctx, insertSQL, indexValues(n)...)
 		return e
 	}
+	tx, e := s.db.BeginTx(ctx, nil)
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	if _, e = tx.ExecContext(ctx, "DELETE FROM docs WHERE owner=? AND id=?", n.owner, n.ID); e != nil {
+		return e
+	}
+	if !remove {
+		if _, e = tx.ExecContext(ctx, insertSQL, indexValues(n)...); e != nil {
+			return e
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) Index(ctx context.Context, scope string, rebuild bool) error {
 	keys, err := s.scopes(scope)
 	if err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for _, key := range keys {
-		old := map[string]string{}
-		rows, e := tx.QueryContext(ctx, "SELECT id,revision FROM docs WHERE owner=?", key)
-		if e != nil {
-			return e
-		}
-		for rows.Next() {
-			var id, rev string
-			if e = rows.Scan(&id, &rev); e != nil {
-				rows.Close()
-				return e
-			}
-			old[id] = rev
-		}
-		if e = rows.Err(); e != nil {
-			return e
-		}
+	return s.mutate(ctx, func() error {
+		key := keys[0]
 		notes, e := s.List(ctx, scopeName(key), false)
 		if e != nil {
 			return e
 		}
-		for _, n := range notes {
-			if rebuild || old[n.ID] != n.Revision {
-				if _, e = tx.ExecContext(ctx, "DELETE FROM docs WHERE owner=? AND id=?", key, n.ID); e != nil {
-					return e
-				}
-				if _, e = tx.ExecContext(ctx, "INSERT INTO docs VALUES(?,?,?,?,?)", key, n.ID, n.Revision, search.Terms(n.Title+" "+strings.Join(n.Tags, " "), false), search.Terms(n.Content, false)); e != nil {
-					return e
-				}
-			}
-			delete(old, n.ID)
+		tx, e := s.db.BeginTx(ctx, nil)
+		if e != nil {
+			return e
 		}
-		for id := range old {
-			if _, e = tx.ExecContext(ctx, "DELETE FROM docs WHERE owner=? AND id=?", key, id); e != nil {
+		defer tx.Rollback()
+		if rebuild {
+			if _, e = tx.ExecContext(ctx, "DELETE FROM docs WHERE owner=?", key); e != nil {
+				return e
+			}
+		} else if notes, e = changedNotes(ctx, tx, key, notes); e != nil {
+			return e
+		}
+		insert, e := tx.PrepareContext(ctx, insertSQL)
+		if e != nil {
+			return e
+		}
+		defer insert.Close()
+		for _, n := range notes {
+			if _, e = insert.ExecContext(ctx, indexValues(n)...); e != nil {
 				return e
 			}
 		}
+		return tx.Commit()
+	})
+}
+
+// Resolve obsolete rows in one scan. FTS5 owner/id columns are unindexed.
+func changedNotes(ctx context.Context, tx *sql.Tx, key string, notes []Note) ([]Note, error) {
+	pending := make(map[string]string, len(notes))
+	for _, n := range notes {
+		pending[n.ID] = n.Revision
 	}
-	return tx.Commit()
+	rows, e := tx.QueryContext(ctx, "SELECT rowid,id,revision FROM docs WHERE owner=?", key)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	var stale []int64
+	for rows.Next() {
+		var row int64
+		var id, rev string
+		if e = rows.Scan(&row, &id, &rev); e != nil {
+			return nil, e
+		}
+		if wanted, ok := pending[id]; ok && wanted == rev {
+			delete(pending, id)
+		} else {
+			stale = append(stale, row)
+		}
+	}
+	if e = rows.Err(); e != nil {
+		return nil, e
+	}
+	for _, row := range stale {
+		if _, e = tx.ExecContext(ctx, "DELETE FROM docs WHERE rowid=?", row); e != nil {
+			return nil, e
+		}
+	}
+	out := notes[:0]
+	for _, n := range notes {
+		if _, ok := pending[n.ID]; ok {
+			out = append(out, n)
+		}
+	}
+	return out, nil
 }
 
 type SearchOptions struct {

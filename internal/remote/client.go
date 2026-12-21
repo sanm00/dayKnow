@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/sanm00/dayKnow/internal/config"
 	"io"
 	"math"
@@ -13,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -47,28 +49,115 @@ func (c Client) post(ctx context.Context, path string, input, out any) error {
 	h := http.Client{Transport: c.Transport, Timeout: time.Duration(cfg.Timeout) * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, e := h.Do(req)
 	if e != nil {
-		return ErrUnavailable
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return &Transient{}
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(out) != nil {
+	if resp.StatusCode == 408 || resp.StatusCode == 429 || resp.StatusCode >= 500 {
+		var delay time.Duration
+		header := resp.Header.Get("Retry-After")
+		if n, err := strconv.ParseUint(header, 10, 32); err == nil {
+			delay = time.Duration(n) * time.Second
+		} else if t, err := http.ParseTime(header); err == nil {
+			delay = time.Until(t)
+		}
+		return &Transient{Status: resp.StatusCode, After: delay}
+	}
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("%w (HTTP %d)", ErrUnavailable, resp.StatusCode)
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(out) != nil {
 		return ErrUnavailable
 	}
 	return nil
 }
-func (c Client) Embed(ctx context.Context, input string) ([]float64, error) {
-	var out struct {
-		Data []struct{ Embedding []float64 }
-	}
-	e := c.post(ctx, "/embeddings", map[string]any{"model": c.Config.Embedding, "input": input}, &out)
-	if e != nil || len(out.Data) != 1 {
-		return nil, ErrUnavailable
-	}
-	v := out.Data[0].Embedding
-	if _, ok := Cosine(v, v); !ok {
-		return nil, ErrUnavailable
-	}
-	return v, nil
+
+// Transient never includes credentials, the response body or request text.
+type Transient struct {
+	Status int
+	After  time.Duration
 }
+
+func (e *Transient) Error() string {
+	if e.Status == 0 {
+		return "remote transport failure"
+	}
+	return fmt.Sprintf("remote HTTP %d", e.Status)
+}
+func (e *Transient) Unwrap() error { return ErrUnavailable }
+
+func (c Client) Embed(ctx context.Context, input string) ([]float64, error) {
+	v, _, err := c.Batch(ctx, []string{input})
+	if err != nil {
+		return nil, err
+	}
+	return v[0], nil
+}
+
+// Batch validates the provider's indices before associating vectors with notes.
+func (c Client) Batch(ctx context.Context, input []string) ([][]float64, int, error) {
+	if len(input) == 0 {
+		return nil, 0, ErrUnavailable
+	}
+	var payload any = input
+	if len(input) == 1 {
+		payload = input[0]
+	}
+	var out struct {
+		Data []struct {
+			Index     *int
+			Embedding []float64
+		}
+		Usage struct {
+			Tokens int `json:"total_tokens"`
+		}
+	}
+	if e := c.post(ctx, "/embeddings", map[string]any{"model": c.Config.Embedding, "input": payload}, &out); e != nil {
+		return nil, 0, e
+	}
+	if len(out.Data) != len(input) {
+		return nil, 0, ErrUnavailable
+	}
+	result := make([][]float64, len(input))
+	for _, row := range out.Data {
+		i := 0
+		if row.Index != nil {
+			i = *row.Index
+		} else if len(input) > 1 {
+			return nil, 0, ErrUnavailable
+		}
+		if i < 0 || i >= len(input) || result[i] != nil || len(row.Embedding) != len(out.Data[0].Embedding) {
+			return nil, 0, ErrUnavailable
+		}
+		if _, ok := Cosine(row.Embedding, row.Embedding); !ok {
+			return nil, 0, ErrUnavailable
+		}
+		result[i] = row.Embedding
+	}
+	return result, max(0, out.Usage.Tokens), nil
+}
+
+// Probe never accepts user data. Both requests contain fixed test strings.
+func (c Client) Probe(ctx context.Context) (int, error) {
+	if !c.Config.Enabled {
+		return 0, errors.New("remote.enabled is false")
+	}
+	if os.Getenv(c.Config.KeyEnv) == "" {
+		return 0, errors.New("remote API key is missing")
+	}
+	v, e := c.Embed(ctx, "DayKnow connectivity test")
+	if e != nil {
+		return 0, fmt.Errorf("embedding: %w", e)
+	}
+	_, e = c.Rank(ctx, "test", []string{"DayKnow test", "example"})
+	if e != nil {
+		return len(v), fmt.Errorf("rerank: %w", e)
+	}
+	return len(v), nil
+}
+
 func Cosine(a, b []float64) (float64, bool) {
 	if len(a) != len(b) {
 		return 0, false
@@ -92,7 +181,10 @@ func (c Client) Rank(ctx context.Context, q string, docs []string) ([]int, error
 		}
 	}
 	e := c.post(ctx, "/rerank", map[string]any{"model": c.Config.Rerank, "query": q, "documents": docs, "top_n": len(docs)}, &out)
-	if e != nil || len(out.Results) != len(docs) {
+	if e != nil {
+		return nil, e
+	}
+	if len(out.Results) != len(docs) {
 		return nil, ErrUnavailable
 	}
 	seen := map[int]bool{}

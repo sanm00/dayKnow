@@ -84,4 +84,20 @@ YAML 文件头保存 id、title、type 和可选的 tags、task、commit、files
 {"mcpServers":{"dayknow":{"command":"dk","args":["mcp","-space","web"]}}}
 ```
 
-工具包括 get_context(query?, tokens?)、list_knowledge()、search_knowledge(query)、get_knowledge(id)、get_links(id)、propose_knowledge(content) 和 propose_update(id, revision, content)。写入仅限项目草稿。服务使用标准输入输出，不监听网络端口，也不允许任意读取文件。请在本地终端审核。客户端负责控制工具结果的对外转发。
+工具包括 get_context(query?, tokens?, budget?, files?)、list_knowledge()、search_knowledge(query, limit?)、get_knowledge(id)、get_links(id)、propose_knowledge(content) 和 propose_update(id, revision, content)。写入仅限项目草稿。服务使用标准输入输出，不监听网络端口，也不允许任意读取文件。请在本地终端审核。客户端负责控制工具结果的对外转发。
+
+## Go SDK 批量向量化
+
+在显式选择单个空间的客户端上调用 `client.EmbeddingProgress(ctx)` 查看统计。`client.Embed` 复用现有授权。两者均不授予权限，MCP 不暴露这两个方法。
+
+```go
+result, err := client.Embed(ctx, dk.EmbedOptions{
+    Workers: 2, BatchSize: 8, Rate: 4, Retries: 2,
+    Progress: func(p dk.EmbedReport) { log.Printf("%d/%d", p.Ready, p.Total) },
+})
+if err != nil {
+    log.Printf("ready=%d remaining=%d error=%v", result.Ready, result.Failed, err)
+}
+```
+
+终端进度写入 stderr。`--json` 的 `data` 报告授权分块总数 `total_chunks`、已缓存数 `cached_chunks`、就绪数 `embedded_chunks`（含缓存）、未完成数 `failed_chunks`（含中止后未发送的部分）、请求数 `requests`、重试数 `retries` 和服务报告的 `reported_tokens`（未提供时为 0）。批次失败时保留部分进度，修复后重复原命令即可复用已提交的缓存。

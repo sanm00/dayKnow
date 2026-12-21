@@ -72,6 +72,8 @@ dk init --json
 
 ## dk doctor
 
+默认只检查本地。启用远程配置并设置密钥后，`dk doctor --remote --json` 用固定测试文本调用 Embedding 和 Rerank，可能计费。不会发送笔记。成功时返回 `local`、`embedding`、`dimensions` 和 `rerank`。
+
 `dk doctor [-space NAME]` 检查配置和本地 FTS5 查询，报告索引记录数、向量数与配置。`remote true` 只说明配置已开启，未测试网络或密钥。
 
 ```sh
@@ -293,7 +295,14 @@ dk index -space web --embed --json
 "索引已更新"
 ```
 
-`--embed` 为授权的正文分块生成向量并复用缓存，可能调用远程服务，成功时 `data` 为 `{"embedded_chunks":2}` 这样的对象。计数为零时检查模型配置、授权和所选空间。
+`--embed` 仅处理已授权的分块，可能调用远程服务。仅 `index --embed` 支持以下参数。示例使用默认值。`--workers` 控制并发数（1–16），`--batch-size` 控制每批分块数（1–64），`--rate` 限制所有工作线程合计每秒请求数（1–100，含重试），`--retry=N` 设置每批额外重试次数（0–5）。只接受单条文本的服务请设 `--batch-size 1`。
+
+```sh
+dk doctor --remote --json
+dk index -space web --embed --workers 2 --batch-size 8 --rate 4 --retry=2 --json
+```
+
+终端进度写入 stderr。`--json` 的 `data` 报告授权分块总数 `total_chunks`、已缓存数 `cached_chunks`、就绪数 `embedded_chunks`（含缓存）、未完成数 `failed_chunks`（含中止后未发送的部分）、请求数 `requests`、重试数 `retries` 和服务报告的 `reported_tokens`（未提供时为 0）。批次失败时保留部分进度，修复后重复原命令即可复用已提交的缓存。
 
 ## dk authorize
 

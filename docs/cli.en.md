@@ -72,6 +72,8 @@ dk init --json
 
 ## dk doctor
 
+The default check stays local. With remote access enabled and the key set, `dk doctor --remote --json` calls Embedding and Rerank with fixed test strings. Charges may apply. No notes are sent. Success returns `local`, `embedding`, `dimensions` and `rerank`.
+
 `dk doctor [-space NAME]` checks configuration and a local FTS5 query, then reports index counts, vectors and settings. `remote true` indicates configuration only. It does not test connectivity or credentials.
 
 ```sh
@@ -293,7 +295,14 @@ dk index -space web --embed --json
 "索引已更新"
 ```
 
-`--embed` processes granted chunks, reuses cached vectors and may call a remote service. Its success response has an object such as `{"embedded_chunks":2}` in `data`. For a zero count check model settings, grants and the selected space.
+`--embed` may call the remote service for authorized chunks only.Only `index --embed` accepts these options. The example uses the defaults. `--workers` sets concurrency (1–16), `--batch-size` sets chunks per request (1–64), `--rate` caps requests per second across workers including retries (1–100), and `--retry=N` allows 0–5 extra attempts per batch. Use `--batch-size 1` for scalar-only services.
+
+```sh
+dk doctor --remote --json
+dk index -space web --embed --workers 2 --batch-size 8 --rate 4 --retry=2 --json
+```
+
+Live terminal progress goes to stderr. JSON `data` includes eligible `total_chunks`, existing `cached_chunks`, ready `embedded_chunks` including cache hits, unfinished `failed_chunks` including unsent chunks, `requests`, `retries` and `reported_tokens` (zero if omitted). Batch failures retain partial progress. Fix the issue and repeat the command to reuse committed batches.
 
 ## dk authorize
 

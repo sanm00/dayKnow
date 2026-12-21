@@ -108,8 +108,24 @@ Initialize first. Use one explicit space to enable draft proposals. With multipl
 {"mcpServers":{"dayknow":{"command":"dk","args":["mcp","-space","web"]}}}
 ```
 
-Tools are get_context(query?, tokens?), list_knowledge(), search_knowledge(query),
+Tools are get_context(query?, tokens?, budget?, files?), list_knowledge(), search_knowledge(query, limit?),
 get_knowledge(id), get_links(id), propose_knowledge(content), and propose_update(id, revision,
 content). Writes are project drafts only. The service does not run a listener
 or allow arbitrary file reads. Review proposed content in a local terminal.
 Client applications remain responsible for any forwarding of tool results.
+
+## Batch embedding in Go
+
+Call `client.EmbeddingProgress(ctx)` on a client with one explicit space for statistics. `client.Embed` uses existing grants. Neither method grants access. MCP exposes neither method.
+
+```go
+result, err := client.Embed(ctx, dk.EmbedOptions{
+    Workers: 2, BatchSize: 8, Rate: 4, Retries: 2,
+    Progress: func(p dk.EmbedReport) { log.Printf("%d/%d", p.Ready, p.Total) },
+})
+if err != nil {
+    log.Printf("ready=%d remaining=%d error=%v", result.Ready, result.Failed, err)
+}
+```
+
+Live terminal progress goes to stderr. JSON `data` includes eligible `total_chunks`, existing `cached_chunks`, ready `embedded_chunks` including cache hits, unfinished `failed_chunks` including unsent chunks, `requests`, `retries` and `reported_tokens` (zero if omitted). Batch failures retain partial progress. Fix the issue and repeat the command to reuse committed batches.

@@ -152,6 +152,15 @@ dk search "SQLite" --hybrid --json
 
 `index --embed` processes all authorized body chunks in the selected scope and reuses local vectors by model and revision. `--hybrid` permits sending this query to the embedding service. Stop here if you only need hybrid search.
 
+The default check stays local. With remote access enabled and the key set, `dk doctor --remote --json` calls Embedding and Rerank with fixed test strings. Charges may apply. No notes are sent. Success returns `local`, `embedding`, `dimensions` and `rerank`.
+
+```sh
+dk doctor --remote --json
+dk index -space web --embed --workers 2 --batch-size 8 --rate 4 --retry=2 --json
+```
+
+Batch indexing processes only authorized content. Repeat the command to resume. See [options and progress](docs/cli.en.md#dk-index) and [offline benchmarks](docs/evaluation.en.md).
+
 ### 3. Optionally rerank results
 
 ```sh
@@ -186,6 +195,8 @@ Use `--commit SHA --files path1,path2` on project notes and `--review-after YYYY
 - BM25 search matches all terms and supports Chinese single characters and ordered bigrams. Optional vector search and reranking require separate grants. See [remote models and privacy](docs/remote.en.md).
 
 ## Agents and development
+
+[Connect Codex and Claude Code](docs/agents.en.md)
 
 Use `dk mcp -space web` for one space or `dk mcp -space web -space api --global` for read-only access across sources over stdio. Copy the [skill](skills/dayknow/SKILL.md) into your agent's skills directory. Go 1.25+ applications can import `github.com/sanm00/dayKnow`. See the [DevFlow example](examples/devflow/context.go) and [SDK, CLI and MCP contracts](docs/api.en.md). The SDK has no approval API.
 

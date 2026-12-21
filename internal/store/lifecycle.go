@@ -171,6 +171,7 @@ func (s *Store) Approve(ctx context.Context, n Note) error {
 		}
 		// An interrupted publication can resume only with identical reviewed bytes.
 		old, e := os.ReadFile(dst)
+		existing := e == nil
 		if errors.Is(e, os.ErrNotExist) {
 			if d.Base != "" {
 				return ErrConflict
@@ -198,7 +199,7 @@ func (s *Store) Approve(ctx context.Context, n Note) error {
 		if s.Queued(d) {
 			queued = d
 		}
-		return s.Index(ctx, d.Scope, false)
+		return s.indexChange(ctx, d, existing, false)
 	})
 	// Network calls run only after publication and outside the writer lock.
 	if err != nil || queued.ID == "" {
@@ -259,6 +260,6 @@ func (s *Store) Move(ctx context.Context, id, scope, rev string, restore bool) e
 		if e = os.Rename(s.path(from, k, id), dst); e != nil {
 			return e
 		}
-		return s.Index(ctx, n.Scope, false)
+		return s.indexChange(ctx, n, true, !restore)
 	})
 }

@@ -25,6 +25,9 @@ var errStopReview = errors.New("review stopped")
 
 type object map[string]any
 type cli struct {
+	probe                           bool
+	embedding                       store.EmbedOptions
+	partial                         *store.EmbedReport
 	archived, batch, links          bool
 	tokens                          int
 	stale                           bool
@@ -72,6 +75,9 @@ func main() {
 	}
 	if c.json || wantJSON {
 		response := object{"schema_version": 1, "ok": false, "error": object{"code": name, "message": err.Error()}}
+		if c.partial != nil {
+			response["data"] = c.partial
+		}
 		var partial *importFailure
 		if errors.As(err, &partial) {
 			response["data"] = partial.report
@@ -163,7 +169,12 @@ func (c *cli) root() *cobra.Command {
 	idx := add("index", "更新检索索引", 0, 0, true)
 	idx.Flags().BoolVar(&c.embed, "embed", false, "为已授权正文生成向量")
 	idx.Flags().BoolVar(&c.rebuild, "rebuild", false, "重新索引全部可见笔记")
-	add("doctor", "检查配置和 SQLite FTS5", 0, 0, false)
+	idx.Flags().IntVar(&c.embedding.Workers, "workers", 2, "并发请求数 1..16")
+	idx.Flags().IntVar(&c.embedding.BatchSize, "batch-size", 8, "每次发送的分块数 1..64")
+	idx.Flags().IntVar(&c.embedding.Rate, "rate", 4, "每秒最多请求数 1..100")
+	idx.Flags().IntVar(&c.embedding.Retries, "retry", 2, "每批重试次数 0..5，使用 --retry=N")
+	idx.Flags().Lookup("retry").NoOptDefVal = "2"
+	add("doctor", "检查配置和 SQLite FTS5", 0, 0, false).Flags().BoolVar(&c.probe, "remote", false, "向远程嵌入和重排服务发送固定测试文本")
 	return r
 }
 
@@ -209,6 +220,9 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 	case "doctor":
 		_, err = s.Search(ctx, store.SearchOptions{Query: "dayknow"})
 		data = s.Diagnostics(ctx)
+		if err == nil && c.probe {
+			return c.diagnose(ctx, s)
+		}
 	case "authorize":
 		if c.embed && len(args) == 0 && len(c.spaces) == 1 {
 			return c.authorizeSpace(ctx, s)
@@ -218,13 +232,7 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 		}
 		return c.authorize(ctx, s, arg, args[1])
 	case "index":
-		err = s.Index(ctx, c.scope, c.rebuild)
-		data = "索引已更新"
-		if err == nil && c.embed {
-			var count int
-			count, err = s.Embed(ctx, c.scope)
-			data = object{"embedded_chunks": count}
-		}
+		return c.index(cmd, s)
 	case "add", "new", "edit":
 		data, err = c.compose(cmd, s, arg)
 	case "rm":

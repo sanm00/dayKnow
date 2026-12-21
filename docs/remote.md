@@ -50,3 +50,18 @@ dk authorize -space web --embed --revoke
 - 授权时输入 `authorize`。只有 `import --embed` 安排自动处理，普通审核不会主动外发。任务绑定草稿版本和授权批次，编辑草稿、撤销后重新授权都不会自动延续旧任务。可重新执行带 `--embed` 的同步，或发布后手动执行 `dk index -space web --embed`。
 - 单篇撤销输入 `revoke`，即使已有空间授权，排除仍跨修订生效。恢复回收站笔记后也需要重新逐篇授权才能参与向量化。
 - 空间撤销清除该空间的所有模型向量缓存，保留独立的单篇授权。已发送的请求无法撤回。整库备份包含授权，恢复后请先检查。
+
+## 连接诊断与批量请求
+
+默认只检查本地。启用远程配置并设置密钥后，`dk doctor --remote --json` 用固定测试文本调用 Embedding 和 Rerank，可能计费。不会发送笔记。成功时返回 `local`、`embedding`、`dimensions` 和 `rerank`。
+
+```sh
+dk doctor --remote --json
+dk index -space web --embed --workers 2 --batch-size 8 --rate 4 --retry=2 --json
+```
+
+仅 `index --embed` 支持以下参数。示例使用默认值。`--workers` 控制并发数（1–16），`--batch-size` 控制每批分块数（1–64），`--rate` 限制所有工作线程合计每秒请求数（1–100，含重试），`--retry=N` 设置每批额外重试次数（0–5）。只接受单条文本的服务请设 `--batch-size 1`。
+
+批量输入为字符串数组，响应按 `data[].index` 对齐。临时错误（如 HTTP 429、408 或 5xx）从 250 ms 开始指数退避，并尊重 Retry-After。超过 30 秒时停止本轮。重试前再次检查授权。
+
+终端进度写入 stderr。`--json` 的 `data` 报告授权分块总数 `total_chunks`、已缓存数 `cached_chunks`、就绪数 `embedded_chunks`（含缓存）、未完成数 `failed_chunks`（含中止后未发送的部分）、请求数 `requests`、重试数 `retries` 和服务报告的 `reported_tokens`（未提供时为 0）。批次失败时保留部分进度，修复后重复原命令即可复用已提交的缓存。

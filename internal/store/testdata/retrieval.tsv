@@ -1,0 +1,25 @@
+id	body	query
+01	SQLite 写锁等待期间应缩短事务。	SQLite 写锁
+02	SQLite restore uses a consistent backup snapshot.	数据库恢复
+03	备份数据库时应保留事务日志。	备份数据库
+04	Rotate API tokens after a credential leak.	API 令牌轮换
+05	令牌过期时刷新登录凭证。	令牌过期
+06	OAuth 回调必须校验 state 参数。	OAuth 回调
+07	Git worktrees share a common directory.	共享工作树
+08	合并分支之前先解决 Git 冲突。	Git 冲突
+09	Retry HTTP 429 with exponential backoff.	请求限流
+10	网络超时需要设置独立的连接期限。	网络超时
+11	向量缓存以模型和笔记版本隔离。	向量缓存
+12	FTS5 全文索引支持中文检索。	全文索引
+13	Database deadlocks require consistent lock ordering.	database deadlocks
+14	使用只读快照恢复误删文件。	recover deleted files
+15	Archive backups in encrypted storage.	encrypted backups
+16	限制 API 密钥的权限范围。	restrict API key
+17	Refresh an expired access token before login.	expired token
+18	Use PKCE for OAuth mobile login.	mobile OAuth
+19	Git 分支重命名保留历史记录。	rename branch
+20	Use rebase to replay local commits.	replay commits
+21	设置请求速率上限以避免服务过载。	rate limit
+22	Set a connection timeout on HTTP clients.	connection timeout
+23	缓存失效后清除旧条目。	invalidate cache
+24	Rebuild the search index after restoring notes.	rebuild index

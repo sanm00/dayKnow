@@ -50,3 +50,18 @@ dk authorize -space web --embed --revoke
 - Type `authorize` to grant access. Only `import --embed` schedules automatic processing. Ordinary review stays offline. A request is bound to the draft revision and grant generation. Editing the draft or revoking and granting again invalidates the old request. Resync with `--embed` or run `dk index -space web --embed` after publication.
 - Type `revoke` for individual exclusions. They override the space grant across revisions. A restored note needs a fresh individual grant to rejoin embedding.
 - Revoking a space clears its cached vectors across models, preserving independent note grants. Sent requests cannot be retracted. Library backups contain grants. Check them after restore.
+
+## Connectivity and batches
+
+The default check stays local. With remote access enabled and the key set, `dk doctor --remote --json` calls Embedding and Rerank with fixed test strings. Charges may apply. No notes are sent. Success returns `local`, `embedding`, `dimensions` and `rerank`.
+
+```sh
+dk doctor --remote --json
+dk index -space web --embed --workers 2 --batch-size 8 --rate 4 --retry=2 --json
+```
+
+Only `index --embed` accepts these options. The example uses the defaults. `--workers` sets concurrency (1–16), `--batch-size` sets chunks per request (1–64), `--rate` caps requests per second across workers including retries (1–100), and `--retry=N` allows 0–5 extra attempts per batch. Use `--batch-size 1` for scalar-only services.
+
+Batches use an array of strings and match responses by `data[].index`. Temporary errors such as HTTP 429, 408 or 5xx trigger exponential backoff starting at 250 ms. Retry-After is honored. Delays above 30 seconds stop the run. Grants are checked again before retries.
+
+Live terminal progress goes to stderr. JSON `data` includes eligible `total_chunks`, existing `cached_chunks`, ready `embedded_chunks` including cache hits, unfinished `failed_chunks` including unsent chunks, `requests`, `retries` and `reported_tokens` (zero if omitted). Batch failures retain partial progress. Fix the issue and repeat the command to reuse committed batches.

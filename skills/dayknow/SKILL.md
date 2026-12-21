@@ -17,3 +17,5 @@ evidence to `dk add - -space SPACE --type solution --json`. For changes use
 Never approve, authorize remote access, delete notes or store secrets.
 
 For cross-space reads select only requested sources, e.g. `dk context QUERY -space web -space api --json`. Verify references via `dk show ID -space web -space api --links --json` or MCP `get_links`. Keep combined access read-only and select one explicit space for drafts.
+
+For MCP, give `get_context` relevant paths in `files`, a character `budget` and an estimated `tokens` cap. Set `limit` on `search_knowledge`. Verify truncated results with `get_knowledge`.

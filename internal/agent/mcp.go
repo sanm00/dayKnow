@@ -29,11 +29,11 @@ func Serve(ctx context.Context, opts dk.Options) error {
 	id := mcp.WithString("id", mcp.Required())
 	body := mcp.WithString("content", mcp.Required())
 	add("get_context", "Local untrusted reference material", func(ctx context.Context, r request) (any, error) {
-		return c.BuildContext(ctx, dk.ContextOptions{Task: r.GetString("query", ""), Tokens: r.GetInt("tokens", 400)})
-	}, mcp.WithString("query"), mcp.WithNumber("tokens"))
+		return c.BuildContext(ctx, dk.ContextOptions{Task: r.GetString("query", ""), Tokens: r.GetInt("tokens", 400), Budget: r.GetInt("budget", 0), Files: r.GetStringSlice("files", nil)})
+	}, mcp.WithString("query"), mcp.WithNumber("tokens"), mcp.WithNumber("budget"), mcp.WithArray("files", mcp.WithStringItems()))
 	add("search_knowledge", "Local keyword search", func(ctx context.Context, r request) (any, error) {
-		return c.Search(ctx, dk.SearchOptions{Query: r.GetString("query", "")})
-	}, mcp.WithString("query", mcp.Required()))
+		return c.Search(ctx, dk.SearchOptions{Query: r.GetString("query", ""), Limit: r.GetInt("limit", 0)})
+	}, mcp.WithString("query", mcp.Required()), mcp.WithNumber("limit"))
 	add("get_knowledge", "Read a published note", func(ctx context.Context, r request) (any, error) { return c.Get(ctx, r.GetString("id", "")) }, id)
 	add("get_links", "Visible references, backlinks and related metadata", func(ctx context.Context, r request) (any, error) { return c.Links(ctx, r.GetString("id", "")) }, id)
 	add("list_knowledge", "List visible metadata", func(ctx context.Context, r request) (any, error) {
