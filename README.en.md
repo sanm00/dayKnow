@@ -27,6 +27,8 @@ For `-space` and `dk import`, build from this checkout. The pinned Homebrew 1.0.
 
 ## Quick start
 
+`dk init` creates `config.yaml` and `index.sqlite` in `~/.dayknow/` by default. Running it again preserves existing settings and notes. Initialization imports no files and makes no model requests.
+
 ```sh
 dk init
 dk doctor
@@ -109,7 +111,7 @@ By default, `dk search` ranks keyword matches locally with BM25. Hybrid search a
 
 ### 1. Configure the models
 
-Update the existing `remote` section in `~/.dayknow/config.yaml` and keep your other settings. This example uses Moark. Supply `MOARK_API_KEY` through a secret manager in the environment running `dk`. Only the variable name goes in `api_key_env`. **Tests used simulated responses. The live Moark endpoints and model IDs are unverified.** For another provider, check its OpenAI-compatible `/embeddings` endpoint and the separate `/rerank` protocol independently.
+Update the existing `remote` section in `~/.dayknow/config.yaml` and keep your other settings. This example uses Moark. Supply `MOARK_API_KEY` through a secret manager in the environment running `dk`. Only the variable name goes in `api_key_env`. **Tests used simulated responses. The live Moark endpoints and model IDs are unverified.** Set `base_url` to a custom HTTPS endpoint if needed. Embedding and reranking share the URL and key and use `/embeddings` and `/rerank` respectively. After changing the URL, review grants and rebuild the vector index.
 
 ```yaml
 version: 1
@@ -194,23 +196,50 @@ Use `--commit SHA --files path1,path2` on project notes and `--review-after YYYY
 - Personal notes require an explicit scope and are unavailable to the SDK, MCP and context builder. Sandbox programs that can access your account's files. Treat retrieved content as untrusted data and obtain separate permission before forwarding it to remote agents.
 - BM25 search matches all terms and supports Chinese single characters and ordered bigrams. Optional vector search and reranking require separate grants. See [remote models and privacy](docs/remote.en.md).
 
-## Cross-provider retrieval baseline
+## Development and retrieval benchmarks
 
-Run from the source root with Go 1.25+. The default uses a temporary library and [24 fixed bilingual cases](internal/store/testdata/retrieval.tsv) without calling a model. At K=10, FTS5 / BM25 retrieves 15 targets, with **0.625** for both Recall@10 and MRR@10. This is the local keyword baseline. Run live to measure model scores.
+For benchmarks alone, clone the repository and enter the `dayKnow` root with Go 1.25+ installed. `benchmark.sh` runs the current working tree via `go run ./scripts/benchmark`. Rerun it after editing the code. Synthetic tests require no prior `dk` installation, build or `dk init`.
+
+### Offline development and regression tests
 
 ```sh
+go mod download
 ./scripts/benchmark.sh --k 10
-cp scripts/providers.example.yaml "$HOME/dayknow-providers.yaml"
 ```
 
-Edit your local copy of the [template](scripts/providers.example.yaml), replace the HTTPS URL and models for `other`, and set each key via its environment variable. Use only trusted profiles. The following command sends synthetic text and queries to both services and may incur charges. Omit `--rerank` to compare embedding providers alone.
+The initial dependency download needs network access. The following commands require no API key and make no remote model calls.
+
+| Command | Purpose |
+|---|---|
+| `go test ./...` | Run tests across all packages |
+| `make check` | Run tests, static analysis and formatting checks |
+| `./scripts/evaluate.sh quality` | Check retrieval quality with simulated models |
+| `./scripts/evaluate.sh scale` | Measure import, sync, indexing and search with 100, 1,000 and 10,000 notes |
+| `./scripts/benchmark.sh` | Measure local keyword retrieval with K set to 10 by default |
+
+The script uses [24 fixed bilingual cases](internal/store/testdata/retrieval.tsv) in a temporary library that it removes on exit. It leaves your existing library untouched. FTS5 / BM25 retrieves 15 targets in the top ten, with **0.625** for both Recall@10 and MRR@10.
+
+### Test synthetic cases with Moark
+
+Set `MOARK_API_KEY` through a secret manager in the shell running the script. `--live` sends synthetic texts and queries and may incur charges. Add `--rerank` to test reranking alongside keyword, vector and RRF hybrid retrieval.
 
 ```sh
-./scripts/benchmark.sh --providers "$HOME/dayknow-providers.yaml" \
-  --provider moark,other --k 10 --live --rerank > "$HOME/dayknow-results.json"
+./scripts/benchmark.sh --live --rerank > "$HOME/dayknow-sample.json"
 ```
 
-Check `Comparable` before comparing vector, RRF hybrid and reranked results. The script checks cases, parameters, keyword ranks and authorized coverage, and flags fallback. See the [benchmark and real-library guide](docs/benchmark.en.md).
+### Evaluate an existing library
+
+For live tests, publish notes in the selected space, enable the Moark configuration above and index authorized content first. The script reuses cached vectors. It never approves real notes, grants access or generates document vectors.
+
+Create `$HOME/dayknow-cases.tsv` in UTF-8 with the tab-separated headers `query` and `ids`. Each row contains a question and the full relevant note IDs, separated by commas if needed. Replace `dayknow` with your space name or replace `--space dayknow` with `--global` for global notes.
+
+```sh
+./scripts/benchmark.sh --space dayknow --cases "$HOME/dayknow-cases.tsv"
+./scripts/benchmark.sh --space dayknow --cases "$HOME/dayknow-cases.tsv" \
+  --live --rerank > "$HOME/dayknow-results.json"
+```
+
+The first command tests local keywords only. The second sends questions and authorized candidate snippets, which can include notes outside the labels. Confirm permission to share them first. In the JSON report, check `Degraded` and `Warnings` before comparing `Recall`, `MRR` and `P95ms`. Token counts in `Usage` depend on what the service reports.
 
 ## Agents and development
 

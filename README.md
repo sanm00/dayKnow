@@ -27,6 +27,8 @@ dk --version
 
 ## 五分钟上手
 
+`dk init` 默认在 `~/.dayknow/` 创建 `config.yaml` 和 `index.sqlite`。重复运行保留已有配置与笔记。初始化不会导入文件或调用远程模型。
+
 ```sh
 dk init
 dk doctor
@@ -109,7 +111,7 @@ dk review --global
 
 ### 1. 配置模型
 
-在 `~/.dayknow/config.yaml` 中更新已有的 `remote` 段，保留自己的其他设置。下面以 Moark 为例。用密钥管理器将 `MOARK_API_KEY` 注入运行 `dk` 的环境，`api_key_env` 只填变量名。**Moark 示例已用模拟响应测试，尚未用真实服务验证端点和模型 ID。** 更换服务时需分别核对 OpenAI 兼容的 `/embeddings` 和独立的 `/rerank` 协议。
+在 `~/.dayknow/config.yaml` 中更新已有的 `remote` 段，保留自己的其他设置。下面以 Moark 为例。用密钥管理器将 `MOARK_API_KEY` 注入运行 `dk` 的环境，`api_key_env` 只填变量名。**Moark 示例已用模拟响应测试，尚未用真实服务验证端点和模型 ID。** `base_url` 可改为自定义 HTTPS 地址。Embedding 和 Rerank 共用此地址和密钥，分别调用 `/embeddings` 和 `/rerank`。更换地址后，请重新核对授权并建立向量索引。
 
 ```yaml
 version: 1
@@ -194,23 +196,50 @@ dk search "SQLite" --hybrid --rerank --limit 5 --json
 - 个人知识需要显式选择，SDK、MCP 和上下文不开放个人范围。能直接读写同一用户文件的程序仍需要系统沙箱。笔记应作为参考数据，发送给外部 Agent 前需另行核实授权。
 - 默认按 BM25 排序，支持中文单字和连续双字短语，多词同时匹配。可选向量搜索与重排需要独立授权。详见[远程模型与隐私](docs/remote.md)。
 
-## 多服务商检索基线
+## 开发模式与检索基线
 
-在源码根目录运行（Go 1.25+）。默认只用临时库和[固定的 24 条中英文样本](internal/store/testdata/retrieval.tsv)，不调用模型。K=10 时，FTS5 / BM25 命中 15 条，Recall@10 和 MRR@10 均为 **0.625**。这是本地关键词基线，模型分数由你实际运行获得。
+只做评测时，克隆仓库后进入 `dayKnow` 根目录，使用 Go 1.25+。`benchmark.sh` 通过 `go run ./scripts/benchmark` 运行当前工作区源码，改完代码直接重跑即可。合成测试无需安装或预先编译 `dk`，也无需执行 `dk init`。
+
+### 离线开发与回归测试
 
 ```sh
+go mod download
 ./scripts/benchmark.sh --k 10
-cp scripts/providers.example.yaml "$HOME/dayknow-providers.yaml"
 ```
 
-编辑[配置模板](scripts/providers.example.yaml)的本地副本，替换 `other` 的 HTTPS 地址与模型名，在本机设置各自的密钥环境变量。只使用自己核对过的配置。以下命令会向两家服务发送合成文本和问题，可能计费。若只对比 Embedding，去掉 `--rerank`。
+首次下载依赖需要网络。以下命令均不调用远程模型，无需 API Key。
+
+| 命令 | 用途 |
+|---|---|
+| `go test ./...` | 运行所有包的测试 |
+| `make check` | 运行测试、静态分析和格式检查 |
+| `./scripts/evaluate.sh quality` | 用模拟模型检查检索质量回归 |
+| `./scripts/evaluate.sh scale` | 测试 100、1,000 和 10,000 篇笔记的导入、同步、索引与查询性能 |
+| `./scripts/benchmark.sh` | 测量本地关键词检索基线，默认 K 为 10 |
+
+脚本在临时库中使用[24 条固定中英文样本](internal/store/testdata/retrieval.tsv)，结束后自动清理，不访问现有知识库。FTS5 / BM25 在前十名中命中 15 条，Recall@10 和 MRR@10 均为 **0.625**。
+
+### 用 Moark 验证合成样本
+
+在运行脚本的终端中通过密钥管理器设置 `MOARK_API_KEY`。`--live` 会发送合成正文和查询，可能产生费用。加上 `--rerank` 可在关键词、纯向量和 RRF 混合检索之外评测重排。
 
 ```sh
-./scripts/benchmark.sh --providers "$HOME/dayknow-providers.yaml" \
-  --provider moark,other --k 10 --live --rerank > "$HOME/dayknow-results.json"
+./scripts/benchmark.sh --live --rerank > "$HOME/dayknow-sample.json"
 ```
 
-先检查 `Comparable`，再比较各服务商的纯向量、RRF 混合和重排结果。脚本核对样本、参数、关键词排名与授权覆盖范围，降级会单独标记。详见[评测指南与真实库用法](docs/benchmark.md)。
+### 评测已有知识库
+
+先确认所选空间已发布笔记、已启用上文的 Moark 配置，并已为授权内容建立向量索引。脚本复用现有缓存，不会自动审批、授权或生成笔记向量。
+
+准备 UTF-8 文件 `$HOME/dayknow-cases.tsv`，首行为 `query` 和 `ids`，两列用制表符分隔。每行填写一个问题和对应的完整笔记 ID，多个 ID 用英文逗号分隔。将示例中的 `dayknow` 换成你的空间名，全局库使用 `--global` 替换 `--space dayknow`。
+
+```sh
+./scripts/benchmark.sh --space dayknow --cases "$HOME/dayknow-cases.tsv"
+./scripts/benchmark.sh --space dayknow --cases "$HOME/dayknow-cases.tsv" \
+  --live --rerank > "$HOME/dayknow-results.json"
+```
+
+第一条仅测本地关键词。第二条会发送问题和已获重排授权的候选片段，候选可能包含标注之外的笔记。请先确认内容可以外发。查看 JSON 时先检查 `Degraded` 和 `Warnings`，再比较 `Recall`、`MRR` 与 `P95ms`。`Usage` 仅统计服务返回的用量。
 
 ## Agent 与开发集成
 
