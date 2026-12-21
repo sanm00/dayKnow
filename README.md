@@ -8,7 +8,7 @@
 
 DayKnow 是面向人和 AI Agent 的本地优先知识库。用 Markdown 保存知识，用可重建的 SQLite FTS5 索引检索。CLI、终端界面、Go SDK 和 MCP 共享同一份数据。默认离线，标准流程无需模型、密钥或后台服务。
 
-[五分钟上手](#五分钟上手) · [选择空间](#选择空间) · [批量导入](#批量导入-markdown) · [参与贡献](CONTRIBUTING.md) · [配置远程向量模型、混合检索与 Rerank](#远程向量模型混合检索与-rerank)
+[命令手册](docs/cli.md) · [五分钟上手](#五分钟上手) · [选择空间](#选择空间) · [批量导入](#批量导入-markdown) · [参与贡献](CONTRIBUTING.md) · [配置远程向量模型、混合检索与 Rerank](#远程向量模型混合检索与-rerank)
 
 ## 安装
 

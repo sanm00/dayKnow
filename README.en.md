@@ -8,7 +8,7 @@
 
 DayKnow is a local-first knowledge base for people and AI agents. Markdown stores your notes, and a rebuildable SQLite FTS5 index powers search. The CLI, terminal UI, Go SDK and MCP server share one library. The default workflow runs offline without models, credentials or background services.
 
-[Quick start](#quick-start) · [Spaces](#choose-a-space) · [Bulk import](#import-markdown-in-bulk) · [Contribute](CONTRIBUTING.en.md) · [Set up remote embeddings, hybrid search and reranking](#remote-embeddings-hybrid-search-and-reranking)
+[CLI reference](docs/cli.en.md) · [Quick start](#quick-start) · [Spaces](#choose-a-space) · [Bulk import](#import-markdown-in-bulk) · [Contribute](CONTRIBUTING.en.md) · [Set up remote embeddings, hybrid search and reranking](#remote-embeddings-hybrid-search-and-reranking)
 
 ## Install
 

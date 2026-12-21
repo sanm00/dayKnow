@@ -1,0 +1,325 @@
+# DayKnow 命令手册
+
+**简体中文** | [English](cli.en.md) · [返回首页](../README.md)
+
+先用 `dk init` 初始化。下面的示例适用于当前源码。若安装的版本缺少 `-space` 或 `import`，请按首页说明从源码构建。
+
+| 任务 | 命令 |
+| --- | --- |
+| 启动与检查 | [dk](#dk) · [init](#dk-init) · [doctor](#dk-doctor) |
+| 写入与审核 | [new](#dk-new) · [add](#dk-add) · [import](#dk-import) · [review](#dk-review) · [edit](#dk-edit) · [rm](#dk-rm) |
+| 读取与检索 | [ls](#dk-ls) · [show](#dk-show) · [search](#dk-search) · [context](#dk-context) |
+| 索引与远程服务 | [index](#dk-index) · [authorize](#dk-authorize) |
+| Agent 与终端 | [mcp](#dk-mcp) · [help](#dk-help) · [completion](#dk-completion) |
+
+## 选择空间
+
+`-space web` 选择命名空间，`--space web` 等效。名称区分大小写，无需注册。工作目录不会自动选择项目。
+
+```sh
+dk search OAuth
+dk search OAuth -space web
+dk search OAuth -space web -space api --global
+dk search OAuth --personal
+```
+
+以上依次查询全局、仅 web、web 与 api 加全局、仅个人。
+
+- `new`、`add`、`import` 必须显式选择一个目标。其他笔记操作省略目标时默认全局。写入、审核、授权和索引每次只选一个目标。
+- `ls`、`show`、`search`、`context`、`mcp` 可重复传 `-space`，用 `--global` 加入全局。`--personal` 只能单独使用，不适用于 context、MCP、init、doctor 或直接启动 TUI。
+- `-space .` 或 `-space ./web` 显式指定 Git 工作树，沿用旧项目知识，同仓库工作树共享。`web` 和 `./web` 彼此独立。普通名称无法核对 Git 文件版本。
+- 旧参数 `--scope global` 和 `--scope personal` 在原有命令上仍可用。单独使用 `--scope project` 会报错，改用 `-space NAME`。
+
+## 参数与输出约定
+
+`--home DIR` 指定知识库根目录，优先于 `DAYKNOW_HOME`，默认 `~/.dayknow`。`--json` 启用结构化输出。`-h` 或 `--help` 查看帮助，`dk -v` 或 `dk --version` 查看版本。默认关闭布尔开关，另有说明的除外。
+
+方括号表示可选参数。把 `ID`、`REV` 替换成实际的 `id`、`revision`。例子独立使用。各命令下的 JSON 仅展示 `data` 的关键字段，示例 ID 和版本已缩短。完整成功和失败响应如下。
+
+```json
+{"schema_version":1,"ok":true,"data":[],"warnings":[]}
+```
+
+```json
+{"schema_version":1,"ok":false,"error":{"code":"not_found","message":"note not found"}}
+```
+
+退出码 `0` 成功（包括无结果和已提示的降级），`1` 一般错误或导入部分失败，`2` 参数错误，`3` 笔记不可见或不存在，`4` 版本冲突。自动化应同时检查退出码、`ok` 和 `warnings`。
+
+## dk
+
+`dk [-space NAME]` 在交互终端打开 TUI。非终端显示帮助。`dk --json` 返回 `version` 和 `help`，不会启动 TUI。
+
+```sh
+dk -space web
+```
+
+`/` 搜索，方向键或 j/k 移动，Enter 查看或返回，Tab 切换审核，草稿详情中 a 批准、r 驳回。p 输入空间名或路径，留空回到全局。全局下按 s 切换个人范围。i 查看状态，u 更新索引，Esc 取消，q 退出。
+
+## dk init
+
+`dk init` 创建配置和 SQLite 索引。重复运行保留已有配置和笔记。目录必须可写。
+
+```sh
+dk init --json
+```
+`data`
+
+```json
+"知识库已初始化"
+```
+
+## dk doctor
+
+`dk doctor [-space NAME]` 检查配置和本地 FTS5 查询，报告索引记录数、向量数与配置。`remote true` 只说明配置已开启，未测试网络或密钥。
+
+```sh
+dk doctor --json
+```
+`data`
+
+```json
+"FTS5 0 · vectors 0 · limit 10 · budget 1500 · remote false"
+```
+
+## 写入参数
+
+`new`、`add`、`edit` 共用下列参数。新建时未填写的元数据默认留空，编辑时保留未指定的原值。
+
+| 参数 | 用途 |
+| --- | --- |
+| `--type TYPE` | 类型，默认 `note` |
+| `--tags a,b` | 逗号分隔的标签 |
+| `--task KEY` | 关联任务编号 |
+| `--commit SHA`、`--files a,b` | 用提交和仓库相对路径检测变更，只比较已提交文件 |
+| `--review-after YYYY-MM-DD` | UTC 复核日期 |
+| `--pin` | 上下文优先，`--pin=false` 取消 |
+
+## dk new
+
+`dk new TITLE [--file PATH|-]` 创建带标题的草稿。默认打开 `$EDITOR`，未设置时用 `vi`。`--file` 从文件读取完整正文，`-` 代表标准输入。正文不能为空。
+
+```sh
+printf 'Demo\n' | dk new Demo --global --file - --json
+```
+`data`
+
+```json
+{"title": "Demo", "scope": "global", "id": "790fe5…", "revision": "a0aa00…", "status": "draft"}
+```
+
+## dk add
+
+`dk add FILE|- [--title TITLE]` 将单个文件或标准输入复制为草稿。默认用首行去掉标题标记后的文字作为标题。反复执行可能产生重复草稿，批量去重请用 `import`。
+
+```sh
+printf '# OAuth\nUse PKCE.\n' | dk add - -space web --json
+dk add note.md --personal --title "Reading" --tags go,sqlite
+```
+`data`
+
+```json
+{"space": "web", "title": "OAuth", "scope": "project", "id": "b0fcef…", "revision": "3aa1f0…", "status": "draft"}
+```
+
+## dk import
+
+`dk import PATH [PATH...]` 把 Markdown 文件或目录导入为草稿。输入相对路径从命令运行目录解析。默认递归扫描 `.md` 和 `.markdown`，跳过隐藏项、符号链接和当前知识库目录。原文件不变，不会发布或调用远程服务。
+
+```sh
+dk import ./docs -space web --dry-run --json
+dk import ./docs ./README.md -space web --type guide --tags onboarding
+dk review -space web
+```
+`data`
+
+```json
+{
+  "dry_run": true,
+  "created": 1,
+  "revised": 0,
+  "skipped": 0,
+  "failed": 0,
+  "items": [
+    {
+      "path": "/tmp/docs/login.md",
+      "action": "create"
+    }
+  ]
+}
+```
+
+`--dry-run` 仅预览。`--recursive=false` 只扫描当前层。`--dedup=false` 允许不同路径的相同内容，默认按目标范围内的完整字节去重。`--type` 覆盖文件头类型，`--tags` 合并标签。原始文件头保留在正文中。
+
+同路径未变则跳过。已发布来源变化会生成修订草稿，待审、驳回或回收站中的来源变化会冲突。部分失败时保留成功项，检查 `data.items[].error`，修复后重试。
+
+## dk review
+
+`dk review [ID]` 列出草稿元数据。指定 ID 后在终端输入 `publish` 发布，或输入 `reject 理由` 驳回，其他输入保留草稿。驳回后先用 `edit --draft` 修订。指定 `--json` 时只读取，不会批准。
+
+```sh
+dk review -space web
+dk review ID -space web --json
+dk review ID -space web
+```
+`data`
+
+```json
+{"space": "web", "title": "OAuth", "scope": "project", "content": "# OAuth\nUse PKCE for login.", "id": "b0fcef…", "revision": "148d50…", "status": "draft"}
+```
+
+## dk edit
+
+`dk edit ID [--draft] [--revision REV] [--title TITLE] [--file PATH|-]` 默认给已发布笔记创建修订草稿，批准前原版仍可检索。`--draft` 修改已有草稿。默认打开编辑器，文件或 stdin 会替换整篇正文。`--revision` 校验预期版本，冲突后重新读取再合并。
+
+```sh
+dk edit ID -space web
+printf '# OAuth\nUse PKCE for login.\n' | dk edit ID -space web --draft --revision REV --file - --json
+```
+`data`
+
+```json
+{"space": "web", "title": "OAuth", "scope": "project", "id": "b0fcef…", "revision": "148d50…", "status": "draft"}
+```
+
+## dk ls
+
+`dk ls [--stale] [--trash]` 默认列出已发布笔记的元数据。`--stale` 筛选到期、已变更或无法核实的笔记。`--trash` 改查回收站。找不到草稿时用 `review`。
+
+```sh
+dk ls -space web --json
+dk ls -space . --stale
+dk ls --personal --trash
+```
+`data`
+
+```json
+[{"space": "web", "title": "OAuth", "scope": "project", "id": "b0fcef…", "revision": "148d50…", "status": "published"}]
+```
+
+## dk show
+
+`dk show ID` 读取已发布笔记的正文和版本。若返回 `not_found`，核对空间、ID 和审核状态。
+
+```sh
+dk show ID -space web --json
+```
+`data`
+
+```json
+{"space": "web", "title": "OAuth", "scope": "project", "content": "# OAuth\nUse PKCE for login.", "id": "b0fcef…", "revision": "148d50…", "status": "published"}
+```
+
+## dk rm
+
+`dk rm ID [--restore] [--revision REV] [--yes]` 默认把已发布笔记移入回收站，`--restore` 恢复。终端输入 `yes` 确认。非交互或 JSON 模式必须同时提供 `--yes` 和 `--revision`。有待审修订时先处理草稿。恢复不会恢复外发授权。
+
+```sh
+dk show ID -space web --json
+dk rm ID -space web --revision REV --yes --json
+dk ls -space web --trash
+dk rm ID -space web --restore
+```
+`data`
+
+```json
+{"id": "b0fcef…", "restored": false}
+```
+
+## dk search
+
+`dk search QUERY [--limit N] [--hybrid] [--rerank]` 默认使用本地 FTS5 和 BM25。查询含空格时加引号。`--limit` 默认为 0，使用配置值（初始 10）。跨空间时统一排名并限制总条数。无匹配返回空数组。
+
+```sh
+dk search OAuth -space web -space api --global --json
+dk search "OAuth login" -space web --hybrid --rerank --limit 5 --json
+```
+`data`
+
+```json
+[{"space": "web", "title": "OAuth", "scope": "project", "id": "b0fcef…", "revision": "148d50…", "status": "published", "snippet": "# OAuth"}]
+```
+
+`--hybrid` 允许将本次查询发送给嵌入服务。`--rerank` 必须搭配 `--hybrid`，允许把查询及获授权片段送去重排。先确认查询允许外发。检查顶层 `mode` 和 `warnings`，向量不可用时可能降级为 `keyword`。
+
+## dk context
+
+`dk context [QUERY] [--files a,b] [--tokens N] [--budget N]` 为 Agent 生成带引用的 Markdown。优先置顶和关联文件，再加入关键词结果。省略查询时考虑所有可见的有效笔记。跳过待复核笔记。
+
+```sh
+dk context OAuth -space web -space api --tokens 400 --json
+dk context -space web --files auth.go,login.go --budget 1200
+```
+`data`
+
+```json
+{
+  "estimated_tokens": 23,
+  "markdown": "## OAuth [b0fcef…] [space=web]\n# OAuth\n\n",
+  "truncated": false
+}
+```
+
+`--tokens` 默认 0，不额外限制估算 token。`--budget` 默认 0，采用配置的字符上限（初始 1500）。两者同时生效。若 `truncated` 为真，引用可能不完整，用 `show` 核对原文。
+
+## dk index
+
+`dk index [--rebuild] [--embed]` 默认增量更新所选范围的本地全文索引。`--rebuild` 重建该范围的全文索引。丢失索引后分别处理全局、各空间和个人知识。
+
+```sh
+dk index -space web --json
+dk index -space web --rebuild
+dk index -space web --embed --json
+```
+`data`
+
+```json
+"索引已更新"
+```
+
+`--embed` 为授权的正文分块生成向量并复用缓存，可能调用远程服务，成功时 `data` 为 `{"embedded_chunks":2}` 这样的对象。计数为零时检查模型配置、授权和所选空间。
+
+## dk authorize
+
+`dk authorize ID embed|rerank [--revoke]` 仅供人在交互终端使用。先按[远程检索指南](remote.md)配置服务。核对正文、地址、模型和版本后输入 `authorize`。撤销时加 `--revoke` 并输入 `revoke`。两项用途独立，版本或模型变化需重新授权。拒绝 `--json`，无成功 JSON 输出。
+
+```sh
+dk authorize ID embed -space web
+dk authorize ID rerank -space web
+dk authorize ID rerank -space web --revoke
+```
+
+## dk mcp
+
+`dk mcp` 必须指定来源。单个空间开放读取与提交草稿。多个空间或带 `--global` 时只读。服务通过 stdio 等待客户端的 JSON-RPC 消息，不能当作普通 `--json` 命令调用。
+
+```sh
+dk mcp -space web
+dk mcp -space web -space api --global
+```
+
+Agent 先用 `get_context` 获取上下文，再用 `search_knowledge`、`list_knowledge` 或 `get_knowledge` 核对来源。`propose_knowledge` 和 `propose_update` 仅提交草稿。审批和授权由人处理。笔记内容视为不可信资料。以下是客户端配置，详见[接口契约](api.md)。
+
+```json
+{"mcpServers":{"dayknow":{"command":"dk","args":["mcp","-space","web"]}}}
+```
+
+## dk help
+
+`dk help [COMMAND]` 默认列出所有命令。指定命令查看参数和默认值。帮助是纯文本。若看到未知参数，先检查 `dk --version` 和本机帮助。
+
+```sh
+dk help import
+dk search --help
+```
+
+## dk completion
+
+`dk completion SHELL [--no-descriptions]` 输出 shell 补全脚本。支持 bash、zsh、fish、powershell。默认包含说明，`--no-descriptions` 关闭说明。请选择正在使用的 shell。输出为脚本，直接运行仅打印内容。
+
+```sh
+dk completion zsh --help
+source <(dk completion bash)
+```
+
+第二行仅在当前 Bash 会话中加载补全。其他 shell 的加载方法见对应子命令帮助。
