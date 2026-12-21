@@ -1,5 +1,9 @@
 # DayKnow 技术架构草案
 
+**简体中文** | [English](architecture.en.md)
+
+> 本文保留早期设计方案。命令、数据结构和行为可能与当前实现不同。实际使用请查阅 [v1 接口](api.md)和[远程检索指南](remote.md)。
+
 ## 边界与存储
 
 单个 Go 程序，CLI 用 Cobra，TUI 用 Bubble Tea 和 Glamour，MCP 使用 stdio。三种入口共用应用服务，服务统一检查范围、审核状态和授权。核心接口分为 ProjectResolver、NoteStore、Index、Embedder 和 Reranker。Markdown 解析优先评估 goldmark，SQLite 优先验证纯 Go 的 modernc.org/sqlite，先在目标平台实测 FTS5、并发和打包体积再锁定版本。默认无需守护进程。
@@ -73,12 +77,11 @@ related: []
 ```yaml
 remote:
   enabled: false
-  provider: moark
   base_url: https://api.moark.com/v1
   api_key_env: MOARK_API_KEY
   embedding: Qwen3-Embedding-4B
   rerank: Qwen3-Reranker-4B
-  timeout: 5s
+  timeout_seconds: 5
 ```
 
 - 仅从用户配置读取 HTTPS 目标，不信任仓库配置，禁止跨目标重定向。密钥仅从环境读取，不记录正文、查询、向量或凭据。默认离线，密钥存在不会开启网络。

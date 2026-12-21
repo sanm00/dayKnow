@@ -1,11 +1,10 @@
-# 安装与发布 / Installation and distribution
+# 安装与发布
 
-## 从源码构建 / Source build
+**简体中文** | [English](distribution.en.md)
 
-Run `make check build` in the checkout with Go 1.25 or newer.
-Use `bin/dk init` and `bin/dk doctor` to initialize and inspect the library.
-The program embeds SQLite WASM. Git is needed for project scopes.
-On the development cloud machine only, select the Go toolchain with the following shell settings.
+## 从源码构建
+
+在检出目录中使用 Go 1.25 或更高版本执行 `make check build`。用 `bin/dk init` 初始化，执行 `bin/dk doctor` 检查知识库。程序内置 SQLite WASM，项目范围需要 Git。仅在本项目的开发云机中，先用以下设置选择 Go 工具链。
 
 ```sh
 export PATH="/workspace/toolchain/go/bin:$PATH"
@@ -14,8 +13,7 @@ export GOPATH=/workspace/toolchain/gopath GOCACHE=/workspace/toolchain/cache
 
 ## Homebrew
 
-仓库提供源码配方，可从本地检出安装。需要 GitHub 仓库的读取权限。未收录到 Homebrew Core。
-The source formula is in this repository. Install it via a local tap using a checkout with access to the upstream Git repository.
+仓库提供源码配方，未收录到 Homebrew Core。以下命令通过本地 tap 安装，要求能读取上游 Git 仓库。
 
 ```sh
 brew tap-new local/dayknow
@@ -24,21 +22,16 @@ brew install local/dayknow/dayknow
 brew test local/dayknow/dayknow
 ```
 
-## 跨平台打包 / Archives
+## 跨平台打包
 
-Run `make dist` on Linux or macOS with bash, tar and shasum. The output in dist
-includes Linux and macOS (darwin), each for amd64 and arm64. Archive names
-include the version. Each contains dk, the READMEs, docs and skills.
+在安装了 bash、tar 和 shasum 的 Linux 或 macOS 上运行 `make dist`。dist 目录包含 Linux 和 macOS（darwin）的 amd64、arm64 四种构建。压缩包文件名包含版本号，包内有 dk、中英文 README、docs 和 skills。
 
 ```sh
 cd dist
 shasum -a 256 -c SHA256SUMS
 ```
 
-Verify the checksums against a trusted source. For a single downloaded archive,
-compare its `shasum -a 256` output with the corresponding entry. Extract only
-the matching archive into a fresh directory, then place dk on PATH.
-For example, on Linux x86-64 run the following from dist.
+请从可信来源获取校验值。若只下载了一个包，用 `shasum -a 256` 计算摘要并与对应记录比对。将适用于本机的包解压到新目录，再将 dk 放入 PATH。以下示例在 Linux x86-64 的 dist 目录执行。
 
 ```sh
 stage=$(mktemp -d)
@@ -48,6 +41,4 @@ install -m 755 "$stage/dk" "$HOME/.local/bin/dk"
 "$HOME/.local/bin/dk" --version
 ```
 
-构建过程不上传文件。未签名的 macOS 构建未经过 Apple 公证。构建前可用 `go test -race ./...`、`python3 scripts/smoke.py bin/dk` 和 `go test -bench BenchmarkKeyword -benchmem .` 复核。正式发布前应检查 CI 以及二进制和校验和是否来自同一提交。
-
-Packaging is local. The archives are unsigned and macOS builds are not notarized. Building archives does not create a release or publish a Git tag.
+打包仅在本地执行，不上传文件、不创建 Release 或 Git 标签。归档未签名，macOS 构建未经过 Apple 公证。发布前用 `go test -race ./...`、`python3 scripts/smoke.py bin/dk` 和 `go test -bench BenchmarkKeyword -benchmem .` 复核。检查 CI，并确认二进制和校验和来自同一提交。

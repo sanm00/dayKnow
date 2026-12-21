@@ -1,8 +1,8 @@
-# 远程检索与隐私 / Remote search and privacy
+# 远程检索与隐私
 
-默认关闭。仅在信任服务提供商后编辑用户目录下的 config.yaml。密钥通过环境变量提供，不要写入配置文件或版本库。
+**简体中文** | [English](remote.en.md)
 
-Remote calls are off by default. Edit the trusted user config.yaml only after reviewing the endpoint. Set the API key in the named environment variable through your secret manager. Never put the value in the library.
+远程调用默认关闭。核对服务地址后再编辑用户目录下的 config.yaml。请通过密钥管理器设置指定的环境变量，切勿将密钥值写入知识库或版本库。
 
 ```yaml
 version: 1
@@ -17,9 +17,7 @@ remote:
   timeout_seconds: 5
 ```
 
-启用时将 enabled 设为 true。逐篇审核实际正文、目标和模型。普通审核不授权远程处理。以下 ID 都需替换，重排至少需要两篇已授权候选。
-
-Set enabled to true to opt in. Replace ID with an approved note's identifier. Check the displayed content, purpose, target and model, then type authorize. Repeat for each note. Reranking requires at least two eligible candidates.
+将 enabled 设为 true 启用。普通发布不授权外发。把 ID 替换成已发布笔记的标识符，逐篇核对正文、用途、目标和模型，再输入 authorize。融合排名前 20 的候选中至少两篇需获重排授权。查询本身也可能包含敏感信息。
 
 ```sh
 dk authorize ID embed
@@ -30,9 +28,7 @@ dk authorize ID embed --revoke
 dk authorize ID rerank --revoke
 ```
 
-- `index --embed` sends authorized Markdown body chunks, including code and any secrets in the body. The local cache uses the provider URL, model ID, chunker version, scope, note ID, revision and chunk digest. Use a new model ID for incompatible model changes. Incompatible vector dimensions are skipped. Changing notes or models requires a fresh grant. Restore does not restore grants.
-- `search --hybrid` allows sending this query to the embedding endpoint. `--rerank` also permits sending the query and eligible excerpts to the reranker. Default CLI search, context, TUI and MCP use local retrieval. Revocation cannot retract prior requests. Protect backups of SQLite and grants.
-- The protocol uses HTTPS POST /embeddings with model and input, expecting data[0].embedding. POST /rerank takes model, query, documents and top_n, expecting results with index and relevance_score. No redirects are followed. This protocol was tested with simulated responses. Live Moark endpoint compatibility and model availability remain unverified.
-- Vector failure or missing permissions yield keyword results and vector_unavailable. Reranker failures preserve RRF order and report rerank_unavailable. Insufficient grants produce insufficient_rerank_grants. Revoke both purposes independently by typing revoke at each prompt.
-
-注意查询本身也可能包含敏感信息。授权按用途独立管理，撤销不会收回已发送的数据。Moark 的真实端点、模型 ID 与重排协议仍需在有凭据的环境中验证。
+- `index --embed` 将已授权的 Markdown 正文分块发送到服务端，其中可能包含代码和敏感信息。缓存按服务地址、模型 ID、分块器版本、范围、笔记 ID、修订版本和分块摘要区分。模型出现不兼容变更时请换用新模型 ID。检索会跳过维度不兼容的向量。笔记或模型变化后需重新授权。从回收站恢复不会恢复授权。
+- `search --hybrid` 允许外发本次查询以生成向量。`--rerank` 还允许将查询和获授权片段发给重排服务。默认 CLI 搜索、context、TUI 和 MCP 仅使用本地检索。撤销无法收回已发送的数据。请保护 SQLite 和 grants 的备份。
+- 使用 HTTPS POST /embeddings 发送 model、input，读取 data[0].embedding。POST /rerank 发送 model、query、documents 和 top_n，读取 results 中的 index、relevance_score。客户端不跟随重定向。协议已通过模拟响应测试，尚未验证 Moark 真实端点和模型可用性。
+- 向量服务失败或缺少可用授权时返回关键词结果和 `vector_unavailable`。重排失败时保留 RRF 顺序并返回 `rerank_unavailable`。授权候选不足时返回 `insufficient_rerank_grants`。撤销两种用途需分别运行上述两条撤销命令，并按提示输入 revoke。

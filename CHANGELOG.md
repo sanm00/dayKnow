@@ -1,27 +1,29 @@
-# Changelog
+# 更新记录
+
+**简体中文** | [English](CHANGELOG.en.md)
 
 ## 0.1.0
 
-- Added local notes, project scopes, review, revision checks, trash and restore.
-- Added Go SDK, structured CLI output and Linux/macOS CI.
+- 支持本地笔记、项目范围、审核、修订版本检查、回收站及恢复。
+- 提供 Go SDK、CLI 结构化输出和 Linux、macOS 持续集成。
 
 ## 0.2.0
 
-- Added Markdown chunking, explicit per-version grants, model-specific vector cache, reciprocal rank fusion, optional reranking and keyword fallback.
-- Tested with synthetic HTTP responses. Provider-specific behavior still requires live validation.
+- 新增 Markdown 分块、按版本显式授权、按模型隔离的向量缓存、倒数排名融合、可选重排和关键词回退。
+- HTTP 测试使用模拟响应，各服务商的实际行为仍需联调。
 
 ## 0.3.0
 
-- Added stdio MCP tools, a DayKnow skill and a DevFlow adapter example.
-- Added local token estimates, pinned and file-related context, review dates and Git blob checks.
+- 新增 stdio MCP 工具、DayKnow Skill 和 DevFlow 适配示例。
+- 支持本地 Token 估算、置顶及文件关联上下文、复核日期和 Git 文件对象检查。
 
 ## 0.4.0
 
-- Added Bubble Tea browsing, live keyword filtering, Glamour preview, before/after review, project switching and index diagnostics.
+- 新增 Bubble Tea 浏览界面、实时关键词过滤、Glamour 预览、修订前后对照、项目切换和索引诊断。
 
 ## 1.0.0
 
-- Documented CLI schema 1, Go and MCP entry points, permission boundaries and recovery.
-- Added race and concurrent revision checks, a keyword benchmark and four portable builds.
-- Added Homebrew source installation and SHA-256 archive verification.
-- The Moark preset requires provider-side validation. Token cost is a local estimate.
+- 记录 CLI 输出格式第 1 版、Go 与 MCP 入口、权限边界和恢复步骤。
+- 增加竞态检测、并发修订测试、关键词基准和四种平台构建。
+- 支持 Homebrew 源码安装和归档 SHA-256 校验。
+- Moark 预设仍需实际验证。Token 用量由本地估算。

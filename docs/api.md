@@ -1,10 +1,10 @@
-# DayKnow v1 integration contract
+# DayKnow v1 集成契约
+
+**简体中文** | [English](api.en.md)
 
 ## Go
 
-Import `github.com/sanm00/dayKnow` as `dk`. Go module paths are case-sensitive.
-Use a local Go workspace until the version you need has a published Git tag.
-The [DevFlow example](../examples/devflow/context.go) is compiled during tests.
+将 `github.com/sanm00/dayKnow` 导入为 `dk`。Go 模块路径区分大小写。目标版本发布 Git 标签前可用本地 Go workspace。[DevFlow 示例](../examples/devflow/context.go)会随测试编译。
 
 ```go
 opts := dk.Options{Home: libraryDirectory, WorkDir: repositoryDirectory}
@@ -20,78 +20,49 @@ if err != nil { return err }
 fmt.Println(draft.ID)
 ```
 
-The caller provides a context and handles errors. Empty Home uses ~/.dayknow.
-Set Home explicitly to match a custom CLI home. WorkDir binds the client to
-one Git common directory without changing the process working directory.
+调用方传入 context 并处理错误。Home 留空时使用 ~/.dayknow。CLI 使用自定义目录时需在 SDK 中显式设置同一 Home。WorkDir 将客户端绑定到一个 Git 公共目录，不改变进程工作目录。
 
-| Method | Contract |
+| 方法 | 行为 |
 | --- | --- |
-| List(ctx) | Published project and global notes, including content |
-| Get(ctx, id) | One visible approved revision |
-| Search(ctx, SearchOptions) | Local hits with metadata and snippets. Set Query, Scope and Limit |
-| Hybrid(ctx, SearchOptions, rerank) | Permits remote query processing. Check Mode, Items and Warnings |
-| BuildContext(ctx, ContextOptions) | Task keywords, Files, Budget in code points and Tokens as a local estimate |
-| Propose(ctx, Proposal) | Creates a new draft |
-| ProposeUpdate(ctx, id, revision, proposal) | Submit the complete replacement Proposal. Start from the published note's Proposal to retain its metadata |
-| Close() | Release the database connection |
+| List(ctx) | 返回已发布的项目和全局笔记，包含正文 |
+| Get(ctx, id) | 读取单篇可见且已批准的笔记版本 |
+| Search(ctx, SearchOptions) | 使用 Query、Scope、Limit 本地检索，返回元数据和片段 |
+| Hybrid(ctx, SearchOptions, rerank) | 允许远程处理本次查询，检查 Mode、Items 和 Warnings |
+| BuildContext(ctx, ContextOptions) | 使用任务关键词 Task、关联路径 Files、码点预算 Budget 和估算上限 Tokens |
+| Propose(ctx, Proposal) | 提交新草稿 |
+| ProposeUpdate(ctx, id, revision, proposal) | 提交完整替换内容。以原笔记的 Proposal 为基础编辑可保留元数据 |
+| Close() | 释放数据库连接 |
 
-Use errors.Is with ErrInvalid, ErrNotFound and ErrConflict. Re-read after
-a conflict. Never silently retry with an updated revision. The SDK has no
-personal-scope, approval, grant, or deletion methods.
+使用 errors.Is 判断 ErrInvalid、ErrNotFound 和 ErrConflict。发生冲突时重新读取，不要自动替换版本号后静默重试。SDK 不开放个人范围、审批、外发授权或删除接口。
 
-## CLI and JSON
+## CLI 与 JSON
 
-Run `dk COMMAND --help` for the available flags. Use `--json` for automation.
-Keep IDs as opaque strings. A successful search without hits returns the following shape.
+通过 `dk COMMAND --help` 查看参数。自动化调用使用 `--json`，将 ID 视为不透明字符串。搜索成功但无匹配时返回如下结构。
 
 ```json
 {"schema_version":1,"ok":true,"data":[],"warnings":[]}
 ```
 
-Search returns an array, show and review ID return one note, review and ls
-return metadata arrays. Hybrid search also reports mode. Context returns
-markdown, estimated_tokens and truncated. Tokens are estimated by counting
-four ASCII letters, digits or spaces per unit and one unit per other code
-point. The estimate is approximate and may split a long citation or document.
-The default character cap also applies. Pinned and file-related notes take
-priority, followed by keyword results. A task is a search expression, so
-use concise keywords. Inspect fresh versions with show before relying on them.
+search 返回数组，show 和 review ID 返回单篇笔记，review 和 ls 返回元数据数组。混合搜索另含 mode。context 返回 markdown、estimated_tokens 和 truncated。估算时每四个 ASCII 字母、数字或空白计一个单位，其他码点各计一个单位。截断可能发生在引用或文档中间。默认字符上限同时生效。置顶和关联文件的笔记优先，其后是关键词结果。任务会作为搜索表达式处理，请使用简短关键词，引用前用 show 核对最新版。
 
 ```json
 {"schema_version":1,"ok":false,"error":{"code":"conflict","message":"revision conflict"}}
 ```
 
-Exit codes are 0 for success including documented fallback, 1 for general
-failure, 2 for invalid input, 3 for a missing visible note and 4 for a conflict.
-Help, version, interactive screens and MCP have their own output conventions.
-Empty search results are successful. v1 clients should tolerate extra fields.
+退出码 0 表示成功，包括已说明的降级。1 表示一般错误，2 表示输入非法，3 表示找不到可见笔记，4 表示冲突。帮助、版本、交互界面和 MCP 分别使用自己的输出约定。空搜索结果也属成功。v1 客户端应容忍新增字段。
 
-### Markdown and recovery
+### Markdown 与恢复
 
-The YAML header stores id, title, type, optional tags, task, commit, files,
-review_after, pinned, updated_at, base_revision and rejection. Scope comes
-from the parent directory. Revision is the SHA-256 of the exact file bytes.
-Imports preserve the input as body text. They never interpret input front
-matter as policy. Review records under approvals bind the approved version.
-A draft can be rejected with a reason and edited for resubmission. When an
-update is approved the previous published body is replaced. Keep backups
-for historical versions. Trash preserves the note and receipt, clears remote
-permissions and supports restoration. Rebuild the index after a disk error.
-A receipt mismatch excludes a note from search. Restore known-good files
-from backup or import a fresh draft rather than editing receipts.
+YAML 文件头保存 id、title、type 和可选的 tags、task、commit、files、review_after、pinned、updated_at、base_revision、rejection。归属取自父目录。revision 为原始文件字节的 SHA-256。导入的文件整体作为正文，原有文件头不能授予权限。approvals 中的审核记录绑定获批版本。
+
+驳回时保留理由，可修改后重新提交。批准修订会替换上一版正文，如需历史版本请备份。回收站保留笔记和审核记录，清除远程授权，可恢复。磁盘出错后重建索引。摘要不符的笔记不参与搜索。请恢复可信备份或导入新草稿，避免手改审核记录。
 
 ## MCP
 
-Initialize the library first. Start the process in the target repository.
-A typical client configuration is shown below. Set the working directory
-in the client and use an absolute binary path if it cannot resolve dk.
+先初始化知识库，在目标仓库目录中启动进程。以下是客户端配置示例。请在客户端设置工作目录，若无法定位 dk 则使用绝对路径。
 
 ```json
 {"mcpServers":{"dayknow":{"command":"dk","args":["mcp"]}}}
 ```
 
-Tools are get_context(query?, tokens?), list_knowledge(), search_knowledge(query),
-get_knowledge(id), propose_knowledge(content), and propose_update(id, revision,
-content). Writes are project drafts only. The service does not run a listener
-or allow arbitrary file reads. Review proposed content in a local terminal.
-Client applications remain responsible for any forwarding of tool results.
+工具包括 get_context(query?, tokens?)、list_knowledge()、search_knowledge(query)、get_knowledge(id)、propose_knowledge(content) 和 propose_update(id, revision, content)。写入仅限项目草稿。服务使用标准输入输出，不监听网络端口，也不允许任意读取文件。请在本地终端审核。客户端负责控制工具结果的对外转发。

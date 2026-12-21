@@ -1,0 +1,29 @@
+# Changelog
+
+[简体中文](CHANGELOG.md) | **English**
+
+## 0.1.0
+
+- Added local notes, project scopes, review, revision checks, trash and restore.
+- Added Go SDK, structured CLI output and Linux/macOS CI.
+
+## 0.2.0
+
+- Added Markdown chunking, explicit per-version grants, model-specific vector cache, reciprocal rank fusion, optional reranking and keyword fallback.
+- Tested with synthetic HTTP responses. Provider-specific behavior still requires live validation.
+
+## 0.3.0
+
+- Added stdio MCP tools, a DayKnow skill and a DevFlow adapter example.
+- Added local token estimates, pinned and file-related context, review dates and Git blob checks.
+
+## 0.4.0
+
+- Added Bubble Tea browsing, live keyword filtering, Glamour preview, before/after review, project switching and index diagnostics.
+
+## 1.0.0
+
+- Documented CLI schema 1, Go and MCP entry points, permission boundaries and recovery.
+- Added race and concurrent revision checks, a keyword benchmark and four portable builds.
+- Added Homebrew source installation and SHA-256 archive verification.
+- The Moark preset requires provider-side validation. Token cost is a local estimate.
