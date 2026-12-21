@@ -1,0 +1,128 @@
+package dayknow_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	dk "github.com/sanm00/dayKnow"
+	"github.com/sanm00/dayKnow/internal/store"
+)
+
+func check(t *testing.T, e error) {
+	t.Helper()
+	if e != nil {
+		t.Fatal(e)
+	}
+}
+func repo(t *testing.T) string {
+	d := t.TempDir()
+	check(t, exec.Command("git", "init", "-q", d).Run())
+	return d
+}
+func TestProjectMemory(t *testing.T) {
+	ctx := t.Context()
+	o := dk.Options{Home: t.TempDir(), WorkDir: repo(t)}
+	check(t, dk.Init(ctx, o))
+	c, e := dk.Open(ctx, o)
+	check(t, e)
+	defer c.Close()
+	n, e := c.Propose(ctx, dk.Proposal{Content: "# 结论\nSQLite 支持跨会话长期记忆共享"})
+	check(t, e)
+	search := func(client *dk.Client, q string, count int) {
+		t.Helper()
+		hits, e := client.Search(ctx, dk.SearchOptions{Query: q})
+		check(t, e)
+		if len(hits) != count || count == 1 && hits[0].ID != n.ID {
+			t.Fatalf("%s got %+v", q, hits)
+		}
+	}
+	search(c, "记忆", 0)
+	if _, e = c.Get(ctx, n.ID); !errors.Is(e, dk.ErrNotFound) {
+		t.Fatal(e)
+	}
+	s, e := store.Open(ctx, o, false)
+	check(t, e)
+	defer s.Close()
+	changed := n
+	changed.Revision = "bad"
+	if e = s.Approve(ctx, changed); !errors.Is(e, dk.ErrConflict) {
+		t.Fatal(e)
+	}
+	check(t, s.Approve(ctx, n))
+	search(c, "长期记忆 sqlite", 1)
+	search(c, "忆", 1)
+	search(c, "记忆长期", 0)
+	res, e := c.BuildContext(ctx, dk.ContextOptions{Task: "长期", Budget: 46})
+	check(t, e)
+	if !res.Truncated || utf8.RuneCountInString(res.Markdown) != 46 || !strings.Contains(res.Markdown, n.ID) {
+		t.Fatal(res)
+	}
+	other, e := dk.Open(ctx, dk.Options{Home: o.Home, WorkDir: repo(t)})
+	check(t, e)
+	defer other.Close()
+	search(other, "记忆", 0)
+	// A linked checkout points to a private gitdir with a shared commondir.
+	linked := t.TempDir()
+	private := filepath.Join(o.WorkDir, ".git", "worktrees", "second")
+	check(t, os.MkdirAll(private, 0700))
+	check(t, os.WriteFile(filepath.Join(private, "commondir"), []byte("../..\n"), 0600))
+	check(t, os.WriteFile(filepath.Join(private, "HEAD"), []byte("ref: refs/heads/second\n"), 0600))
+	check(t, os.WriteFile(filepath.Join(linked, ".git"), []byte("gitdir: "+private+"\n"), 0600))
+	shared, e := dk.Open(ctx, dk.Options{Home: o.Home, WorkDir: linked})
+	check(t, e)
+	defer shared.Close()
+	search(shared, "记忆", 1)
+	paths, e := filepath.Glob(filepath.Join(o.Home, "notes", "*", n.ID+".md"))
+	check(t, e)
+	if len(paths) != 1 {
+		t.Fatal(paths)
+	}
+	check(t, os.WriteFile(paths[0], []byte("tampered"), 0600))
+	search(c, "记忆", 0)
+	check(t, s.Index(ctx, "", true))
+	search(c, "记忆", 0)
+}
+
+func TestScopesAndRebuild(t *testing.T) {
+	ctx := t.Context()
+	o := dk.Options{Home: t.TempDir(), WorkDir: t.TempDir()}
+	s, e := store.Open(ctx, o, true)
+	check(t, e)
+	if _, e = s.Propose(ctx, dk.Proposal{Content: "outside"}); !errors.Is(e, dk.ErrInvalid) {
+		t.Fatal(e)
+	}
+	for _, scope := range []string{"global", "personal"} {
+		n, e := s.Propose(ctx, dk.Proposal{Scope: scope, Content: "测试案例"})
+		check(t, e)
+		check(t, s.Approve(ctx, n))
+	}
+	check(t, s.Close())
+	check(t, os.Remove(filepath.Join(o.Home, "index.sqlite")))
+	s, e = store.Open(ctx, o, false)
+	check(t, e)
+	defer s.Close()
+	check(t, s.Index(ctx, "", true))
+	check(t, s.Index(ctx, "", false))
+	hits, e := s.Search(ctx, dk.SearchOptions{Query: "测试"})
+	check(t, e)
+	if len(hits) != 1 || hits[0].Scope != "global" {
+		t.Fatal(hits)
+	}
+	client, e := dk.Open(ctx, o)
+	check(t, e)
+	defer client.Close()
+	if _, e = client.Search(ctx, dk.SearchOptions{Scope: "personal", Query: "测试"}); !errors.Is(e, dk.ErrInvalid) {
+		t.Fatal(e)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, e = s.Search(cancelled, dk.SearchOptions{Query: "测试"}); !errors.Is(e, context.Canceled) {
+		t.Fatal(e)
+	}
+}
