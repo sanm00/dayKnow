@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/sanm00/dayKnow/internal/search"
 	"os"
 	"strings"
@@ -129,4 +130,12 @@ func (s *Store) keyword(ctx context.Context, o SearchOptions) ([]Hit, error) {
 		}
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) Diagnostics(ctx context.Context) string {
+	var docs, vectors int
+	if e := s.db.QueryRowContext(ctx, "SELECT (SELECT count(*) FROM docs),(SELECT count(*) FROM vectors)").Scan(&docs, &vectors); e != nil {
+		return e.Error()
+	}
+	return fmt.Sprintf("FTS5 %d · vectors %d · limit %d · budget %d · remote %t", docs, vectors, s.Config.Limit, s.Config.Budget, s.Config.Remote.Enabled)
 }

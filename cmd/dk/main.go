@@ -8,6 +8,7 @@ import (
 	"fmt"
 	dk "github.com/sanm00/dayKnow"
 	"github.com/sanm00/dayKnow/internal/agent"
+	"github.com/sanm00/dayKnow/internal/tui"
 	"os"
 	"os/signal"
 	"strings"
@@ -62,6 +63,15 @@ func main() {
 }
 func (c *cli) root() *cobra.Command {
 	r := &cobra.Command{Use: "dk", Version: dk.Version, Short: "DayKnow 本地知识库", SilenceErrors: true, SilenceUsage: true}
+	r.RunE = func(cmd *cobra.Command, args []string) error {
+		if len(args) > 0 {
+			return store.ErrInvalid
+		}
+		if c.json || !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+			return cmd.Help()
+		}
+		return tui.Run(cmd.Context(), store.Options{Home: c.home})
+	}
 	r.PersistentFlags().StringVar(&c.home, "home", os.Getenv("DAYKNOW_HOME"), "知识库目录（默认 ~/.dayknow）")
 	r.PersistentFlags().BoolVar(&c.json, "json", false, "结构化输出")
 	r.SetFlagErrorFunc(func(_ *cobra.Command, e error) error { return fmt.Errorf("%w: %v", store.ErrInvalid, e) })

@@ -14,3 +14,7 @@
 
 - Added stdio MCP tools, a DayKnow skill and a DevFlow adapter example.
 - Added local token estimates, pinned and file-related context, review dates and Git blob checks.
+
+## 0.4.0
+
+- Added Bubble Tea browsing, live keyword filtering, Glamour preview, before/after review, project switching and index diagnostics.
