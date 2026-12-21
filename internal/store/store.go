@@ -31,9 +31,9 @@ var (
 
 type Options struct{ Home, WorkDir string }
 type Store struct {
-	Config        config.Config
-	home, project string
-	db            *sql.DB
+	Config                 config.Config
+	home, project, workDir string
+	db                     *sql.DB
 }
 type Proposal struct {
 	Tags        []string `yaml:"tags,omitempty" json:"tags,omitempty"`
@@ -49,9 +49,10 @@ type Proposal struct {
 	Content string `yaml:"-" json:"content,omitempty"`
 }
 type Note struct {
-	Base    string `yaml:"base_revision,omitempty" json:"base_revision,omitempty"`
-	Reason  string `yaml:"rejection,omitempty" json:"rejection,omitempty"`
-	Updated string `yaml:"updated_at,omitempty" json:"updated_at,omitempty"`
+	Freshness string `yaml:"-" json:"freshness,omitempty"`
+	Base      string `yaml:"base_revision,omitempty" json:"base_revision,omitempty"`
+	Reason    string `yaml:"rejection,omitempty" json:"rejection,omitempty"`
+	Updated   string `yaml:"updated_at,omitempty" json:"updated_at,omitempty"`
 
 	Proposal `yaml:",inline"`
 	ID       string `yaml:"id" json:"id"`
@@ -98,7 +99,7 @@ func Open(ctx context.Context, o Options, init bool) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{home: home, project: key, Config: cfgData}
+	s := &Store{workDir: o.WorkDir, home: home, project: key, Config: cfgData}
 	path := filepath.Join(home, "index.sqlite")
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
@@ -295,6 +296,7 @@ func (s *Store) list(ctx context.Context, scope, dir string) ([]Note, error) {
 			if e != nil {
 				return nil, e
 			}
+			s.fresh(ctx, &n)
 			out = append(out, n)
 		}
 	}
@@ -314,7 +316,18 @@ func (s *Store) Get(ctx context.Context, id, scope string) (Note, error) {
 		if errors.Is(e, os.ErrNotExist) {
 			continue
 		}
+		if e == nil {
+			s.fresh(ctx, &n)
+		}
 		return n, e
 	}
 	return Note{}, ErrNotFound
+}
+
+func (s *Store) fresh(ctx context.Context, n *Note) {
+	commit := n.Commit
+	if n.Scope != "project" {
+		commit = ""
+	}
+	n.Freshness = project.Freshness(ctx, s.workDir, n.ReviewAfter, commit, n.Files)
 }

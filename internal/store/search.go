@@ -52,7 +52,7 @@ func (s *Store) Index(ctx context.Context, scope string, rebuild bool) error {
 				if _, e = tx.ExecContext(ctx, "DELETE FROM docs WHERE owner=? AND id=?", key, n.ID); e != nil {
 					return e
 				}
-				if _, e = tx.ExecContext(ctx, "INSERT INTO docs VALUES(?,?,?,?,?)", key, n.ID, n.Revision, search.Terms(n.Title, false), search.Terms(n.Content, false)); e != nil {
+				if _, e = tx.ExecContext(ctx, "INSERT INTO docs VALUES(?,?,?,?,?)", key, n.ID, n.Revision, search.Terms(n.Title+" "+strings.Join(n.Tags, " "), false), search.Terms(n.Content, false)); e != nil {
 					return e
 				}
 			}
@@ -121,6 +121,7 @@ func (s *Store) keyword(ctx context.Context, o SearchOptions) ([]Hit, error) {
 		if len(r) > 200 {
 			snippet = string(r[:200]) + "…"
 		}
+		s.fresh(ctx, &n)
 		n.Content = ""
 		out = append(out, Hit{n, snippet})
 		if len(out) == o.Limit {

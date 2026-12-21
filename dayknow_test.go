@@ -174,3 +174,20 @@ func TestLifecycle(t *testing.T) {
 		t.Fatal(hits)
 	}
 }
+
+func TestContextBudget(t *testing.T) {
+	ctx := t.Context()
+	s, e := store.Open(ctx, store.Options{Home: t.TempDir()}, true)
+	check(t, e)
+	defer s.Close()
+	for _, date := range []string{"2001-01-01", ""} {
+		n, e := s.Propose(ctx, store.Proposal{Scope: "global", Title: "pinned " + date, Content: strings.Repeat("中文", 100), Pinned: true, ReviewAfter: date})
+		check(t, e)
+		check(t, s.Approve(ctx, n))
+	}
+	result, e := s.BuildContext(ctx, store.ContextOptions{Tokens: 30})
+	check(t, e)
+	if !result.Truncated || result.EstimatedTokens > 30 || !strings.Contains(result.Markdown, "pinned") || strings.Contains(result.Markdown, "2001") {
+		t.Fatal(result)
+	}
+}

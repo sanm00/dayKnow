@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	dk "github.com/sanm00/dayKnow"
+	"github.com/sanm00/dayKnow/internal/agent"
 	"os"
 	"os/signal"
 	"strings"
@@ -21,6 +22,8 @@ import (
 
 type object map[string]any
 type cli struct {
+	tokens                          int
+	stale                           bool
 	hybrid, rerank, embed, revoke   bool
 	rev, file, task, commit, date   string
 	pin, draft, yes, restore, trash bool
@@ -94,14 +97,20 @@ func (c *cli) root() *cobra.Command {
 		cmd.Flags().StringVar(&c.rev, "revision", "", "预期版本")
 	}
 	add("review [ID]", "列出草稿或在终端审核指定草稿", 0, 1, true)
-	add("ls", "列出已发布知识", 0, 0, true).Flags().BoolVar(&c.trash, "trash", false, "列出回收站")
+	list := add("ls", "列出已发布知识", 0, 0, true)
+	list.Flags().BoolVar(&c.stale, "stale", false, "待复核")
+	list.Flags().BoolVar(&c.trash, "trash", false, "列出回收站")
 	add("show ID", "读取笔记", 1, 1, true)
 	add("authorize ID embed|rerank", "授权当前版本正文或撤销授权", 2, 2, true).Flags().BoolVar(&c.revoke, "revoke", false, "撤销")
 	search := add("search QUERY", "全文或混合检索", 1, 1, true)
 	search.Flags().BoolVar(&c.hybrid, "hybrid", false, "允许远程向量化本次查询")
 	search.Flags().BoolVar(&c.rerank, "rerank", false, "允许重排查询和已授权片段，需 --hybrid")
 	search.Flags().IntVar(&c.limit, "limit", 0, "最大结果数")
-	add("context [QUERY]", "生成带引用的上下文", 0, 1, false).Flags().IntVar(&c.budget, "budget", 0, "最大字符数")
+	add("mcp", "启动 MCP stdio 服务", 0, 0, false)
+	con := add("context [QUERY]", "生成带引用的上下文", 0, 1, false)
+	con.Flags().IntVar(&c.tokens, "tokens", 0, "估算 token 上限")
+	con.Flags().StringSliceVar(&c.files, "files", nil, "关联文件优先")
+	con.Flags().IntVar(&c.budget, "budget", 0, "最大字符数")
 	idx := add("index", "更新检索索引", 0, 0, true)
 	idx.Flags().BoolVar(&c.embed, "embed", false, "为已授权正文生成向量")
 	idx.Flags().BoolVar(&c.rebuild, "rebuild", false, "重新索引全部可见笔记")
@@ -111,6 +120,9 @@ func (c *cli) root() *cobra.Command {
 
 func (c *cli) run(cmd *cobra.Command, args []string) error {
 	ctx := cmd.Context()
+	if cmd.Name() == "mcp" {
+		return agent.Serve(ctx, c.home)
+	}
 	s, err := store.Open(ctx, store.Options{Home: c.home}, cmd.Name() == "init")
 	if err != nil {
 		return err
@@ -169,6 +181,15 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 		for i := range notes {
 			notes[i].Content = ""
 		}
+		if c.stale {
+			filtered := notes[:0]
+			for _, n := range notes {
+				if n.Freshness != "current" {
+					filtered = append(filtered, n)
+				}
+			}
+			notes = filtered
+		}
 		data = notes
 	case "search":
 		o := store.SearchOptions{Query: arg, Limit: c.limit, Scope: c.scope}
@@ -190,7 +211,7 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 			data, err = s.Search(ctx, o)
 		}
 	case "context":
-		data, err = s.BuildContext(ctx, store.ContextOptions{Task: arg, Budget: c.budget})
+		data, err = s.BuildContext(ctx, store.ContextOptions{Task: arg, Budget: c.budget, Tokens: c.tokens, Files: c.files})
 	}
 	if err != nil {
 		return err
@@ -245,7 +266,9 @@ func (c *cli) print(v any) error {
 	if c.json {
 		return json.NewEncoder(os.Stdout).Encode(object{"schema_version": 1, "ok": true, "data": v, "warnings": []string{}})
 	}
-	show := func(n store.Note) { fmt.Printf("%s [%s] %s\n", n.ID, n.Scope+"/"+n.Status, safe(n.Title)) }
+	show := func(n store.Note) {
+		fmt.Printf("%s [%s] %s\n", n.ID, n.Scope+"/"+n.Status+"/"+n.Freshness, safe(n.Title))
+	}
 	switch x := v.(type) {
 	case []store.Note:
 		for _, n := range x {

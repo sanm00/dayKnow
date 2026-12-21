@@ -9,3 +9,8 @@
 
 - Added Markdown chunking, explicit per-version grants, model-specific vector cache, reciprocal rank fusion, optional reranking and keyword fallback.
 - Tested with synthetic HTTP responses. Provider-specific behavior still requires live validation.
+
+## 0.3.0
+
+- Added stdio MCP tools, a DayKnow skill and a DevFlow adapter example.
+- Added local token estimates, pinned and file-related context, review dates and Git blob checks.

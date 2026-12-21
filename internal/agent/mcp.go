@@ -1,0 +1,60 @@
+// Package agent exposes a fixed project and a limited set of SDK capabilities.
+package agent
+
+import (
+	"context"
+	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/mark3labs/mcp-go/server"
+	dk "github.com/sanm00/dayKnow"
+	"os"
+)
+
+func Serve(ctx context.Context, home string) error {
+	c, e := dk.Open(ctx, dk.Options{Home: home})
+	if e != nil {
+		return e
+	}
+	defer c.Close()
+	srv := server.NewMCPServer("dayknow", dk.Version, server.WithToolCapabilities(false))
+	type request = mcp.CallToolRequest
+	add := func(name, desc string, fn func(context.Context, request) (any, error), opts ...mcp.ToolOption) {
+		srv.AddTool(mcp.NewTool(name, append(opts, mcp.WithDescription(desc))...), func(ctx context.Context, r request) (*mcp.CallToolResult, error) {
+			v, e := fn(ctx, r)
+			if e != nil {
+				return mcp.NewToolResultError(e.Error()), nil
+			}
+			return mcp.NewToolResultJSON(v)
+		})
+	}
+	id := mcp.WithString("id", mcp.Required())
+	body := mcp.WithString("content", mcp.Required())
+	add("get_context", "Local untrusted reference material", func(ctx context.Context, r request) (any, error) {
+		return c.BuildContext(ctx, dk.ContextOptions{Task: r.GetString("query", ""), Tokens: r.GetInt("tokens", 400)})
+	}, mcp.WithString("query"), mcp.WithNumber("tokens"))
+	add("search_knowledge", "Local keyword search", func(ctx context.Context, r request) (any, error) {
+		return c.Search(ctx, dk.SearchOptions{Query: r.GetString("query", "")})
+	}, mcp.WithString("query", mcp.Required()))
+	add("get_knowledge", "Read a published note", func(ctx context.Context, r request) (any, error) { return c.Get(ctx, r.GetString("id", "")) }, id)
+	add("list_knowledge", "List visible metadata", func(ctx context.Context, r request) (any, error) {
+		notes, e := c.List(ctx)
+		for i := range notes {
+			notes[i].Content = ""
+		}
+		return notes, e
+	})
+	add("propose_knowledge", "Submit a project draft for review", func(ctx context.Context, r request) (any, error) {
+		return c.Propose(ctx, dk.Proposal{Content: r.GetString("content", ""), Scope: "project"})
+	}, body)
+	add("propose_update", "Submit a project revision for review", func(ctx context.Context, r request) (any, error) {
+		n, e := c.Get(ctx, r.GetString("id", ""))
+		if e != nil {
+			return nil, e
+		}
+		if n.Scope != "project" {
+			return nil, dk.ErrInvalid
+		}
+		n.Content = r.GetString("content", "")
+		return c.ProposeUpdate(ctx, n.ID, r.GetString("revision", ""), n.Proposal)
+	}, id, body, mcp.WithString("revision", mcp.Required()))
+	return server.NewStdioServer(srv).Listen(ctx, os.Stdin, os.Stdout)
+}
