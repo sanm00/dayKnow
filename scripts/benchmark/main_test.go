@@ -1,0 +1,131 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/sanm00/dayKnow/internal/store"
+)
+
+type fake struct{}
+
+func (fake) RoundTrip(req *http.Request) (*http.Response, error) {
+	var data struct {
+		Input     any
+		Documents []string
+	}
+	if err := json.NewDecoder(req.Body).Decode(&data); err != nil {
+		return nil, err
+	}
+	var rows []any
+	key := "data"
+	if strings.HasSuffix(req.URL.Path, "/embeddings") {
+		count := 1
+		if a, ok := data.Input.([]any); ok {
+			count = len(a)
+		}
+		for i := 0; i < count; i++ {
+			rows = append(rows, map[string]any{"index": i, "embedding": []int{1, 2}})
+		}
+	} else {
+		key = "results"
+		for i := range data.Documents {
+			rows = append(rows, map[string]any{"index": i, "relevance_score": 1})
+		}
+	}
+	raw, _ := json.Marshal(map[string]any{key: rows, "usage": map[string]int{"total_tokens": 3}})
+	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(raw)))}, nil
+}
+func TestSynthetic(t *testing.T) {
+	t.Chdir("../..")
+	t.Setenv("MOARK_API_KEY", "fake")
+	old := http.DefaultTransport
+	http.DefaultTransport = fake{}
+	defer func() { http.DefaultTransport = old }()
+	r, e := run(t.Context(), options{k: 10, live: true, rerank: true})
+	if e != nil || !r.Passed || len(r.Modes) != 4 || r.Usage.Requests != 101 || r.Usage.ReportedTokens != 303 || r.Batch.Ready != 24 || r.Modes["keyword"].Recall != .625 {
+		t.Fatalf("%+v %+v %v", r, r.Usage, e)
+	}
+}
+func TestRealLibrary(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	s, e := store.Open(ctx, store.Options{Home: dir}, true)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	n, e := s.Propose(ctx, store.Proposal{Scope: "global", Content: "# SQLite\nSQLite testing"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Approve(ctx, n); e != nil {
+		t.Fatal(e)
+	}
+	file := filepath.Join(dir, "labels.tsv")
+	if e = os.WriteFile(file, []byte("query\tids\nSQLite\t"+n.ID+"\n"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	opt := options{k: 5, global: true, home: dir, cases: file}
+	r, e := run(ctx, opt)
+	if e != nil || !r.Passed || r.Modes["keyword"].MRR != 1 || r.Usage != nil {
+		t.Fatal(r, e)
+	}
+	m, e := measure(ctx, s, []question{{"SQLite", []string{n.ID}}}, "hybrid", 5)
+	if e != nil || m.Degraded != 1 || m.Valid != 0 || m.Ranks[0] != -1 {
+		t.Fatal(m, e)
+	}
+	opt.live = true
+	if _, e = run(ctx, opt); e == nil {
+		t.Fatal("remote disabled")
+	}
+}
+
+type checkedTransport struct {
+	t     *testing.T
+	calls map[string]int
+}
+
+func (c checkedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	host := req.URL.Hostname()
+	if req.URL.Path != "/v1/embeddings" || req.Header.Get("Authorization") != "Bearer "+host {
+		c.t.Error("unexpected request or wrong key")
+	}
+	c.calls[host]++
+	return fake{}.RoundTrip(req)
+}
+func TestProfiles(t *testing.T) {
+	t.Chdir("../..")
+	f := filepath.Join(t.TempDir(), "providers.yaml")
+	data := `a: {base_url: https://a.example/v1, api_key_env: A_KEY, embedding: model-a}
+b: {base_url: https://b.example/v1, api_key_env: B_KEY, embedding: model-b}
+`
+	if e := os.WriteFile(f, []byte(data), 0600); e != nil {
+		t.Fatal(e)
+	}
+	t.Setenv("A_KEY", "a.example")
+	t.Setenv("B_KEY", "b.example")
+	tr := checkedTransport{t, map[string]int{}}
+	prev := http.DefaultTransport
+	http.DefaultTransport = tr
+	defer func() { http.DefaultTransport = prev }()
+	o := options{k: 10, file: f, names: "a,b", live: true, batch: 8}
+	r, e := compare(t.Context(), o)
+	if e != nil || !r.Comparable || r.Providers["a"].CachedChunks != 24 || tr.calls["a.example"] != 52 || tr.calls["b.example"] != 52 {
+		t.Fatal(e, r, tr.calls)
+	}
+	o.rerank = true
+	if _, e = profiles(o); e == nil {
+		t.Fatal("missing reranker")
+	}
+	o.rerank = false
+	o.names = "a,a"
+	if _, e = profiles(o); e == nil {
+		t.Fatal("duplicate provider")
+	}
+}

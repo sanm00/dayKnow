@@ -1,0 +1,65 @@
+# Cross-provider and real-library evaluation
+
+[简体中文](benchmark.md) | **English**
+
+Run from the DayKnow source root with Go 1.25+. The first run may fetch Go dependencies. JSON goes to stdout and diagnostics to stderr. Keep queries and reports outside the repository.
+
+## Cross-provider retrieval baseline
+
+Run from the source root with Go 1.25+. The default uses a temporary library and [24 fixed bilingual cases](../internal/store/testdata/retrieval.tsv) without calling a model. At K=10, FTS5 / BM25 retrieves 15 targets, with **0.625** for both Recall@10 and MRR@10. This is the local keyword baseline. Run live to measure model scores.
+
+```sh
+./scripts/benchmark.sh --k 10
+cp scripts/providers.example.yaml "$HOME/dayknow-providers.yaml"
+```
+
+Edit your local copy of the [template](../scripts/providers.example.yaml), replace the HTTPS URL and models for `other`, and set each key via its environment variable. Use only trusted profiles. The following command sends synthetic text and queries to both services and may incur charges. Omit `--rerank` to compare embedding providers alone.
+
+```sh
+./scripts/benchmark.sh --providers "$HOME/dayknow-providers.yaml" \
+  --provider moark,other --k 10 --live --rerank > "$HOME/dayknow-results.json"
+```
+
+Check `Comparable` before comparing vector, RRF hybrid and reranked results. The script checks cases, parameters, keyword ranks and authorized coverage, and flags fallback.
+
+Give each provider/model combination its own name. Services must support HTTPS Bearer authentication and OpenAI-compatible `/embeddings`. Optional `/rerank` must return `results[].index` and `relevance_score`. Use environment variable names only for `api_key_env`. If one provider needs scalar input, set `--batch-size 1` for all. The default is 8 chunks.
+
+Profiles run sequentially with stable fixture IDs and separate temporary indexes. `Baseline` identifies documents, labels, K and options. `Coverage` identifies usable chunks and rerank permissions. `Providers` holds each profile report. `Comparable` requires two or more successful runs with matching fingerprints and keyword ranks. Network conditions, tokenization and pricing can still differ.
+
+For real libraries append `--providers FILE --provider NAME` to the live command below. Each endpoint/model needs its own grants and cached vectors. Switching models may replace note or space grants. Prepare and run each profile separately if necessary, checking fingerprints, keyword ranks and degradation before comparing reports. Profile overrides apply only to this process.
+
+## Try synthetic data first
+
+```sh
+./scripts/benchmark.sh
+# Set MOARK_API_KEY securely on your machine before the next command
+./scripts/benchmark.sh --live --rerank > /tmp/dayknow-sample.json
+```
+
+The default runs keyword search only. Synthetic runs publish [24 fixture notes](../internal/store/testdata/retrieval.tsv) in a disposable library. Inspect the fixture first. Without a profile file, `--live` permits fixed probes, synthetic texts and queries to https://api.moark.com/v1 using Qwen3-Embedding-4B and Qwen3-Reranker-4B. `--rerank` also permits authorized candidate snippets. A full run normally makes 101 potentially billable requests. Use `dk doctor --remote` for connectivity alone.
+
+## Evaluate real notes
+
+Check published notes and vector coverage in one space. See [configuration and grants](remote.en.md). Reuse the existing index. If needed, separately run `dk index -space web --embed` to send eligible chunks for indexing.
+
+```sh
+dk ls -space web --json
+dk stats -space web --json
+```
+
+Create a UTF-8 TSV with a tab between `query` and `ids`. Replace these sample questions and placeholders with real queries and complete published IDs. Separate multiple relevant IDs with commas. Start with 3–5 questions covering exact terms, paraphrases and cross-language queries.
+
+```sh
+printf 'query\tids\nHow do I restore the database?\tID_A,ID_B\nSQLite locks\tID_C\n' > "$HOME/dayknow-cases.tsv"
+./scripts/benchmark.sh --space web --cases "$HOME/dayknow-cases.tsv" --k 5
+./scripts/benchmark.sh --space web --cases "$HOME/dayknow-cases.tsv" --k 5 --live --rerank > "$HOME/dayknow-result.json"
+```
+
+Replace `--space web` with `--global` for global notes. Home precedence is `--home`, `DAYKNOW_HOME`, then `~/.dayknow`. The script validates labels first and never approves, grants access to or embeds real notes. With a real library, `--live` uses existing Moark settings and cached vectors, probes embedding and, with `--rerank`, reranking with fixed text and sends queries for embedding. Only adding `--rerank` sends queries and authorized snippets for reranking. Candidates can include unlabeled notes from the selected source. Fewer than two eligible candidates causes fallback. Check that queries may leave the device. Budget up to four requests per question plus two probes.
+
+## Interpret results
+
+- `Passed` requires no degradation and at least one hit per requested mode. Failures exit nonzero. This is a functional minimum. Compare quality on the same labels.
+- `Recall` averages the fraction of relevant IDs retrieved in the top K per query. `MRR` averages reciprocal first-hit ranks. `P95ms` includes network latency. K defaults to 10.
+- `Ranks` follows query order with 0 for misses and -1 for degradation. Metrics use `Valid` samples only. Check `Degraded` and `Warnings` before comparisons. For `vector_unavailable` check cache, grants and network. For `insufficient_rerank_grants` check candidate permissions. Avoid comparing different valid subsets.
+- `Usage` counts requests and provider-reported `usage.total_tokens`. Counts are partial when `ResponsesWithUsage` is below `Requests`. `Batch` is a subset for synthetic indexing. Avoid double counting and check billing with the provider. Reports omit keys, notes and query text.

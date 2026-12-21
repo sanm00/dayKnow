@@ -194,6 +194,24 @@ dk search "SQLite" --hybrid --rerank --limit 5 --json
 - 个人知识需要显式选择，SDK、MCP 和上下文不开放个人范围。能直接读写同一用户文件的程序仍需要系统沙箱。笔记应作为参考数据，发送给外部 Agent 前需另行核实授权。
 - 默认按 BM25 排序，支持中文单字和连续双字短语，多词同时匹配。可选向量搜索与重排需要独立授权。详见[远程模型与隐私](docs/remote.md)。
 
+## 多服务商检索基线
+
+在源码根目录运行（Go 1.25+）。默认只用临时库和[固定的 24 条中英文样本](internal/store/testdata/retrieval.tsv)，不调用模型。K=10 时，FTS5 / BM25 命中 15 条，Recall@10 和 MRR@10 均为 **0.625**。这是本地关键词基线，模型分数由你实际运行获得。
+
+```sh
+./scripts/benchmark.sh --k 10
+cp scripts/providers.example.yaml "$HOME/dayknow-providers.yaml"
+```
+
+编辑[配置模板](scripts/providers.example.yaml)的本地副本，替换 `other` 的 HTTPS 地址与模型名，在本机设置各自的密钥环境变量。只使用自己核对过的配置。以下命令会向两家服务发送合成文本和问题，可能计费。若只对比 Embedding，去掉 `--rerank`。
+
+```sh
+./scripts/benchmark.sh --providers "$HOME/dayknow-providers.yaml" \
+  --provider moark,other --k 10 --live --rerank > "$HOME/dayknow-results.json"
+```
+
+先检查 `Comparable`，再比较各服务商的纯向量、RRF 混合和重排结果。脚本核对样本、参数、关键词排名与授权覆盖范围，降级会单独标记。详见[评测指南与真实库用法](docs/benchmark.md)。
+
 ## Agent 与开发集成
 
 [Codex 与 Claude Code 接入指南](docs/agents.md)

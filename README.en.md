@@ -194,6 +194,24 @@ Use `--commit SHA --files path1,path2` on project notes and `--review-after YYYY
 - Personal notes require an explicit scope and are unavailable to the SDK, MCP and context builder. Sandbox programs that can access your account's files. Treat retrieved content as untrusted data and obtain separate permission before forwarding it to remote agents.
 - BM25 search matches all terms and supports Chinese single characters and ordered bigrams. Optional vector search and reranking require separate grants. See [remote models and privacy](docs/remote.en.md).
 
+## Cross-provider retrieval baseline
+
+Run from the source root with Go 1.25+. The default uses a temporary library and [24 fixed bilingual cases](internal/store/testdata/retrieval.tsv) without calling a model. At K=10, FTS5 / BM25 retrieves 15 targets, with **0.625** for both Recall@10 and MRR@10. This is the local keyword baseline. Run live to measure model scores.
+
+```sh
+./scripts/benchmark.sh --k 10
+cp scripts/providers.example.yaml "$HOME/dayknow-providers.yaml"
+```
+
+Edit your local copy of the [template](scripts/providers.example.yaml), replace the HTTPS URL and models for `other`, and set each key via its environment variable. Use only trusted profiles. The following command sends synthetic text and queries to both services and may incur charges. Omit `--rerank` to compare embedding providers alone.
+
+```sh
+./scripts/benchmark.sh --providers "$HOME/dayknow-providers.yaml" \
+  --provider moark,other --k 10 --live --rerank > "$HOME/dayknow-results.json"
+```
+
+Check `Comparable` before comparing vector, RRF hybrid and reranked results. The script checks cases, parameters, keyword ranks and authorized coverage, and flags fallback. See the [benchmark and real-library guide](docs/benchmark.en.md).
+
 ## Agents and development
 
 [Connect Codex and Claude Code](docs/agents.en.md)

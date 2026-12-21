@@ -1,0 +1,65 @@
+# 多服务商基线与真实库评测
+
+**简体中文** | [English](benchmark.en.md)
+
+在 DayKnow 源码根目录使用 Go 1.25+。首次运行可能下载 Go 依赖。输出是 JSON，诊断写入 stderr。建议将含问题和报告的文件放在仓库外。
+
+## 多服务商检索基线
+
+在源码根目录运行（Go 1.25+）。默认只用临时库和[固定的 24 条中英文样本](../internal/store/testdata/retrieval.tsv)，不调用模型。K=10 时，FTS5 / BM25 命中 15 条，Recall@10 和 MRR@10 均为 **0.625**。这是本地关键词基线，模型分数由你实际运行获得。
+
+```sh
+./scripts/benchmark.sh --k 10
+cp scripts/providers.example.yaml "$HOME/dayknow-providers.yaml"
+```
+
+编辑[配置模板](../scripts/providers.example.yaml)的本地副本，替换 `other` 的 HTTPS 地址与模型名，在本机设置各自的密钥环境变量。只使用自己核对过的配置。以下命令会向两家服务发送合成文本和问题，可能计费。若只对比 Embedding，去掉 `--rerank`。
+
+```sh
+./scripts/benchmark.sh --providers "$HOME/dayknow-providers.yaml" \
+  --provider moark,other --k 10 --live --rerank > "$HOME/dayknow-results.json"
+```
+
+先检查 `Comparable`，再比较各服务商的纯向量、RRF 混合和重排结果。脚本核对样本、参数、关键词排名与授权覆盖范围，降级会单独标记。
+
+每个配置代表一种服务商与模型组合，同一服务商可定义多个名称。接口需支持 HTTPS Bearer、OpenAI 兼容的 `/embeddings`，开启重排时还需 `/rerank` 返回 `results[].index` 和 `relevance_score`。每个配置只填写 `api_key_env` 的变量名。若某家只支持单条输入，为所有配置统一使用 `--batch-size 1`。默认每批 8 个分块。
+
+脚本按指定顺序逐家运行。合成测试固定文档 ID，每家使用独立的临时索引。`Baseline` 标识文档、标注、K 和测试选项，`Coverage` 标识可用向量分块与重排授权。多配置报告的 `Providers` 按配置名列出结果。至少两组通过检查且指纹与关键词排名一致时 `Comparable` 才为真。不同网络条件、模型分词与计费规则仍会影响延迟和费用。
+
+真实库可在下方命令追加 `--providers 文件 --provider 名称`。每个地址和模型需要自己的授权及向量缓存。单篇授权或空间授权切换模型时可能替换原授权，建议逐家准备、逐家运行，核对两份报告的指纹、关键词排名和降级计数后再比较。配置只在本次运行生效。
+
+## 先用合成样本
+
+```sh
+./scripts/benchmark.sh
+# 在本机安全设置 MOARK_API_KEY 后运行
+./scripts/benchmark.sh --live --rerank > /tmp/dayknow-sample.json
+```
+
+默认只测关键词。合成模式在临时库中创建并审核[这 24 篇短笔记](../internal/store/testdata/retrieval.tsv)，结束后清理。请先检查样本。未指定配置文件时，`--live` 允许向 https://api.moark.com/v1 发送固定探测文本、合成正文和问题，使用 Qwen3-Embedding-4B 和 Qwen3-Reranker-4B。`--rerank` 另允许发送获准重排的片段。完整样本正常约 101 次请求，可能计费。只想验证连接可用 `dk doctor --remote`。
+
+## 再用真实笔记
+
+选择一个空间，确认已发布笔记和向量覆盖率。参见[远程配置与授权](remote.md)。已有索引可直接复用。必要时单独执行 `dk index -space web --embed`，该命令会外发已获授权的正文分块。
+
+```sh
+dk ls -space web --json
+dk stats -space web --json
+```
+
+在本地创建 UTF-8 TSV 文件，首行是 `query` 与 `ids`，中间使用制表符。下面的命令生成模板。将问题和占位符换成自己的问题和完整笔记 ID。多个正确 ID 用英文逗号分隔。每行代表一个问题，建议先选 3 至 5 条查询，包含关键词、同义改写和跨语言查询。
+
+```sh
+printf 'query\tids\n如何恢复数据库？\tID_A,ID_B\nSQLite 写锁\tID_C\n' > "$HOME/dayknow-cases.tsv"
+./scripts/benchmark.sh --space web --cases "$HOME/dayknow-cases.tsv" --k 5
+./scripts/benchmark.sh --space web --cases "$HOME/dayknow-cases.tsv" --k 5 --live --rerank > "$HOME/dayknow-result.json"
+```
+
+全局库把 `--space web` 换成 `--global`。库路径依次取 `--home`、`DAYKNOW_HOME`、`~/.dayknow`。脚本不为真实笔记审批、授权或生成向量。先校验标注 ID。真实库的 `--live` 使用现有 Moark 配置和缓存，向嵌入模型发送固定探测文本（指定 `--rerank` 时也探测重排），再将问题送给嵌入服务。仅在同时指定 `--rerank` 时发送问题及已授权候选片段给重排服务。候选来自整个所选范围，可包含标注之外的笔记。授权候选少于两篇会导致重排降级。请只使用可外发的问题。真实库每个问题最多 4 次请求，另有 2 次探测。
+
+## 判读报告
+
+- `Passed` 表示所有选定模式均无降级且各自至少命中一个问题。失败返回非零退出码。这是最低功能检查，质量验收请比较同一批标注下各模式的表现。
+- `Recall` 为前 K 条命中相关 ID 比例的逐题均值，`MRR` 为首个命中排名倒数均值，`P95ms` 为检索延迟第 95 百分位，包含网络耗时。默认 K 为 10。
+- `Ranks` 按问题顺序记录首次命中位置，0 为未命中，-1 为降级。仅 `Valid` 样本参与统计。先检查 `Degraded` 和 `Warnings`。`vector_unavailable` 请查向量缓存、授权和网络，`insufficient_rerank_grants` 请核对候选授权。不同模式的有效样本不同时不宜直接比较。
+- `Usage` 统计请求数和服务返回的 `usage.total_tokens`。若 `ResponsesWithUsage` 小于 `Requests`，用量不完整。`Batch` 只列合成库建索引的子集，不能重复累加。费用以服务商账单为准。报告不含密钥、正文或查询文本。

@@ -1,0 +1,10 @@
+moark:
+  base_url: https://api.moark.com/v1
+  api_key_env: MOARK_API_KEY
+  embedding: Qwen3-Embedding-4B
+  rerank: Qwen3-Reranker-4B
+other:
+  base_url: https://replace.example.com/v1
+  api_key_env: OTHER_API_KEY
+  embedding: replace-with-embedding-model
+  rerank: replace-with-rerank-model
