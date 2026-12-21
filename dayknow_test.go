@@ -191,3 +191,60 @@ func TestContextBudget(t *testing.T) {
 		t.Fatal(result)
 	}
 }
+
+func TestConcurrentRevisions(t *testing.T) {
+	ctx := t.Context()
+	opts := dk.Options{Home: t.TempDir()}
+	s, e := store.Open(ctx, opts, true)
+	check(t, e)
+	defer s.Close()
+	n, e := s.Propose(ctx, dk.Proposal{Content: "hello", Scope: "global"})
+	check(t, e)
+	check(t, s.Approve(ctx, n))
+	errs := make(chan error, 8)
+	for range cap(errs) {
+		go func() {
+			c, e := dk.Open(ctx, opts)
+			if e == nil {
+				defer c.Close()
+				_, e = c.ProposeUpdate(ctx, n.ID, n.Revision, n.Proposal)
+			}
+			errs <- e
+		}()
+	}
+	won := 0
+	for range cap(errs) {
+		e := <-errs
+		if e == nil {
+			won++
+		} else if !errors.Is(e, dk.ErrConflict) {
+			t.Fatal(e)
+		}
+	}
+	if won != 1 {
+		t.Fatalf("expected one writer, got %d", won)
+	}
+}
+func BenchmarkKeyword(b *testing.B) {
+	ctx := b.Context()
+	s, e := store.Open(ctx, store.Options{Home: b.TempDir()}, true)
+	if e != nil {
+		b.Fatal(e)
+	}
+	defer s.Close()
+	for range 20 {
+		n, e := s.Propose(ctx, dk.Proposal{Content: "SQLite 中文检索", Scope: "global"})
+		if e != nil {
+			b.Fatal(e)
+		}
+		if e = s.Approve(ctx, n); e != nil {
+			b.Fatal(e)
+		}
+	}
+	for b.Loop() {
+		hits, e := s.Search(ctx, dk.SearchOptions{Query: "检索"})
+		if e != nil || len(hits) != 10 {
+			b.Fatal(e)
+		}
+	}
+}

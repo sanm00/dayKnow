@@ -6,3 +6,7 @@ test:
 check: test
 	go vet ./...
 	test -z "$$(gofmt -l cmd internal *.go)"
+
+.PHONY: dist
+dist:
+	./scripts/package.sh

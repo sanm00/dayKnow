@@ -40,6 +40,15 @@ func main() {
 	sqlite3.RuntimeConfig = wazero.NewRuntimeConfigInterpreter()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	c := &cli{}
+	for _, a := range os.Args[1:] {
+		if a == "--" {
+			break
+		}
+		if a == "--json" || a == "--json=true" {
+			c.json = true
+		}
+	}
+	wantJSON := c.json
 	err := c.root().ExecuteContext(ctx)
 	stop()
 	if err == nil {
@@ -54,7 +63,7 @@ func main() {
 	case errors.Is(err, store.ErrConflict):
 		code, name = 4, "conflict"
 	}
-	if c.json {
+	if c.json || wantJSON {
 		json.NewEncoder(os.Stdout).Encode(object{"schema_version": 1, "ok": false, "error": object{"code": name, "message": err.Error()}})
 	} else {
 		fmt.Fprintln(os.Stderr, err)
@@ -68,6 +77,9 @@ func (c *cli) root() *cobra.Command {
 			return store.ErrInvalid
 		}
 		if c.json || !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+			if c.json {
+				return c.print(object{"version": dk.Version, "help": cmd.UsageString()})
+			}
 			return cmd.Help()
 		}
 		return tui.Run(cmd.Context(), store.Options{Home: c.home})
@@ -148,7 +160,7 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 		data = "知识库已初始化"
 	case "doctor":
 		_, err = s.Search(ctx, store.SearchOptions{Query: "dayknow"})
-		data = "配置和 SQLite FTS5 可用"
+		data = s.Diagnostics(ctx)
 	case "authorize":
 		return c.authorize(ctx, s, arg, args[1])
 	case "index":
@@ -244,10 +256,13 @@ func review(ctx context.Context, s *store.Store, n store.Note) error {
 	}
 	if n.Base != "" {
 		old, e := s.Get(ctx, n.ID, n.Scope)
-		if e != nil {
+		if e == nil {
+			fmt.Println("已发布", safe(old.Title), safe(old.Content))
+		} else if errors.Is(e, store.ErrConflict) {
+			fmt.Println("旧版摘要不匹配，将重新校验版本")
+		} else {
 			return e
 		}
-		fmt.Println("已发布", safe(old.Title), safe(old.Content))
 	}
 	if n.Reason != "" {
 		fmt.Println("已驳回", safe(n.Reason), "请用 edit --draft 修改")

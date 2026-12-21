@@ -217,6 +217,16 @@ func (s *Store) Move(ctx context.Context, id, scope, rev string, restore bool) e
 		if e = os.MkdirAll(filepath.Dir(dst), 0700); e != nil {
 			return e
 		}
+		if !restore {
+			for _, purpose := range []string{"embed", "rerank"} {
+				if e = os.Remove(s.grant(n, purpose)); e != nil && !errors.Is(e, os.ErrNotExist) {
+					return e
+				}
+			}
+			if _, e = s.db.ExecContext(ctx, "DELETE FROM vectors WHERE owner=? AND id=?", k, id); e != nil {
+				return e
+			}
+		}
 		if e = os.Rename(s.path(from, k, id), dst); e != nil {
 			return e
 		}

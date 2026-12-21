@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,6 +35,14 @@ func (s *Store) grant(n Note, purpose string) string {
 }
 func (s *Store) allowed(n Note, purpose string) bool {
 	if !s.Config.Remote.Enabled || n.Status != "published" {
+		return false
+	}
+	keys, e := s.scopes(n.Scope)
+	if e != nil {
+		return false
+	}
+	current, e := s.load(keys[0], n.ID, false)
+	if e != nil || current.Revision != n.Revision {
 		return false
 	}
 	b, e := os.ReadFile(s.grant(n, purpose))
@@ -75,7 +84,7 @@ func (s *Store) vector(ctx context.Context, n Note, chunk string, create bool) (
 		e = json.Unmarshal(data, &v)
 		return v, e
 	}
-	if !create {
+	if !create || !errors.Is(e, sql.ErrNoRows) {
 		return nil, e
 	}
 	if !s.allowed(n, "embed") {
@@ -242,6 +251,17 @@ outer:
 			result.Warnings = append(result.Warnings, "insufficient_rerank_grants")
 		}
 	}
-	result.Items = result.Items[:min(limit, len(result.Items))]
+	// A remote call can outlive a concurrent revision or deletion.
+	valid := result.Items[:0]
+	for _, hit := range result.Items {
+		current, e := s.Get(ctx, hit.ID, hit.Scope)
+		if e == nil && current.Revision == hit.Revision {
+			valid = append(valid, hit)
+		}
+		if len(valid) == limit {
+			break
+		}
+	}
+	result.Items = valid
 	return result, ctx.Err()
 }

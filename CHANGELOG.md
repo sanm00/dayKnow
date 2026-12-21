@@ -18,3 +18,10 @@
 ## 0.4.0
 
 - Added Bubble Tea browsing, live keyword filtering, Glamour preview, before/after review, project switching and index diagnostics.
+
+## 1.0.0
+
+- Documented CLI schema 1, Go and MCP entry points, permission boundaries and recovery.
+- Added race and concurrent revision checks, a keyword benchmark and four portable builds.
+- Added Homebrew source installation and SHA-256 archive verification.
+- The Moark preset requires provider-side validation. Token cost is a local estimate.

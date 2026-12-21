@@ -62,7 +62,7 @@ func Init(ctx context.Context, o Options) error {
 	return s.Close()
 }
 
-const Version = "0.4.0"
+const Version = "1.0.0"
 
 // ProposeUpdate takes the current revision and the complete replacement proposal.
 // Fetch the existing note and edit its Proposal to preserve metadata.

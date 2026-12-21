@@ -1,0 +1,97 @@
+# DayKnow v1 integration contract
+
+## Go
+
+Import `github.com/sanm00/dayKnow` as `dk`. Go module paths are case-sensitive.
+Use a local Go workspace until the version you need has a published Git tag.
+The [DevFlow example](../examples/devflow/context.go) is compiled during tests.
+
+```go
+opts := dk.Options{Home: libraryDirectory, WorkDir: repositoryDirectory}
+if err := dk.Init(ctx, opts); err != nil { return err }
+client, err := dk.Open(ctx, opts)
+if err != nil { return err }
+defer client.Close()
+draft, err := client.Propose(ctx, dk.Proposal{
+    Scope: "project", Type: "decision", Title: "SQLite",
+    Content: "Keep transactions short.", Tags: []string{"db"},
+})
+if err != nil { return err }
+fmt.Println(draft.ID)
+```
+
+The caller provides a context and handles errors. Empty Home uses ~/.dayknow.
+Set Home explicitly to match a custom CLI home. WorkDir binds the client to
+one Git common directory without changing the process working directory.
+
+| Method | Contract |
+| --- | --- |
+| List(ctx) | Published project and global notes, including content |
+| Get(ctx, id) | One visible approved revision |
+| Search(ctx, SearchOptions) | Local hits with metadata and snippets. Set Query, Scope and Limit |
+| Hybrid(ctx, SearchOptions, rerank) | Permits remote query processing. Check Mode, Items and Warnings |
+| BuildContext(ctx, ContextOptions) | Task keywords, Files, Budget in code points and Tokens as a local estimate |
+| Propose(ctx, Proposal) | Creates a new draft |
+| ProposeUpdate(ctx, id, revision, proposal) | Submit the complete replacement Proposal. Start from the published note's Proposal to retain its metadata |
+| Close() | Release the database connection |
+
+Use errors.Is with ErrInvalid, ErrNotFound and ErrConflict. Re-read after
+a conflict. Never silently retry with an updated revision. The SDK has no
+personal-scope, approval, grant, or deletion methods.
+
+## CLI and JSON
+
+Run `dk COMMAND --help` for the available flags. Use `--json` for automation.
+Keep IDs as opaque strings. A successful search without hits returns the following shape.
+
+```json
+{"schema_version":1,"ok":true,"data":[],"warnings":[]}
+```
+
+Search returns an array, show and review ID return one note, review and ls
+return metadata arrays. Hybrid search also reports mode. Context returns
+markdown, estimated_tokens and truncated. Tokens are estimated by counting
+four ASCII letters, digits or spaces per unit and one unit per other code
+point. The estimate is approximate and may split a long citation or document.
+The default character cap also applies. Pinned and file-related notes take
+priority, followed by keyword results. A task is a search expression, so
+use concise keywords. Inspect fresh versions with show before relying on them.
+
+```json
+{"schema_version":1,"ok":false,"error":{"code":"conflict","message":"revision conflict"}}
+```
+
+Exit codes are 0 for success including documented fallback, 1 for general
+failure, 2 for invalid input, 3 for a missing visible note and 4 for a conflict.
+Help, version, interactive screens and MCP have their own output conventions.
+Empty search results are successful. v1 clients should tolerate extra fields.
+
+### Markdown and recovery
+
+The YAML header stores id, title, type, optional tags, task, commit, files,
+review_after, pinned, updated_at, base_revision and rejection. Scope comes
+from the parent directory. Revision is the SHA-256 of the exact file bytes.
+Imports preserve the input as body text. They never interpret input front
+matter as policy. Review records under approvals bind the approved version.
+A draft can be rejected with a reason and edited for resubmission. When an
+update is approved the previous published body is replaced. Keep backups
+for historical versions. Trash preserves the note and receipt, clears remote
+permissions and supports restoration. Rebuild the index after a disk error.
+A receipt mismatch excludes a note from search. Restore known-good files
+from backup or import a fresh draft rather than editing receipts.
+
+## MCP
+
+Initialize the library first. Start the process in the target repository.
+A typical client configuration is shown below. Set the working directory
+in the client and use an absolute binary path if it cannot resolve dk.
+
+```json
+{"mcpServers":{"dayknow":{"command":"dk","args":["mcp"]}}}
+```
+
+Tools are get_context(query?, tokens?), list_knowledge(), search_knowledge(query),
+get_knowledge(id), propose_knowledge(content), and propose_update(id, revision,
+content). Writes are project drafts only. The service does not run a listener
+or allow arbitrary file reads. Review proposed content in a local terminal.
+Client applications remain responsible for any forwarding of tool results.
