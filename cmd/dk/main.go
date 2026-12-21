@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	dk "github.com/sanm00/dayKnow"
 	"os"
 	"os/signal"
 	"strings"
@@ -21,6 +21,10 @@ import (
 
 type object map[string]any
 type cli struct {
+	rev, file, task, commit, date   string
+	pin, draft, yes, restore, trash bool
+	tags, files                     []string
+
 	home, scope, title, kind string
 	json, rebuild            bool
 	limit, budget            int
@@ -53,7 +57,7 @@ func main() {
 	os.Exit(code)
 }
 func (c *cli) root() *cobra.Command {
-	r := &cobra.Command{Use: "dk", Short: "DayKnow 本地知识库", SilenceErrors: true, SilenceUsage: true}
+	r := &cobra.Command{Use: "dk", Version: dk.Version, Short: "DayKnow 本地知识库", SilenceErrors: true, SilenceUsage: true}
 	r.PersistentFlags().StringVar(&c.home, "home", os.Getenv("DAYKNOW_HOME"), "知识库目录（默认 ~/.dayknow）")
 	r.PersistentFlags().BoolVar(&c.json, "json", false, "结构化输出")
 	r.SetFlagErrorFunc(func(_ *cobra.Command, e error) error { return fmt.Errorf("%w: %v", store.ErrInvalid, e) })
@@ -73,12 +77,26 @@ func (c *cli) root() *cobra.Command {
 	add("init", "初始化知识库", 0, 0, false)
 	a := add("add FILE|-", "提交 Markdown 草稿", 1, 1, true)
 	a.Flags().StringVar(&c.title, "title", "", "默认取首行")
-	a.Flags().StringVar(&c.kind, "type", "note", "知识类型")
+	c.writing(a)
+	newCmd := add("new TITLE", "创建草稿", 1, 1, true)
+	edit := add("edit ID", "提交修订稿", 1, 1, true)
+	edit.Flags().BoolVar(&c.draft, "draft", false, "修改待审或已驳回的草稿")
+	edit.Flags().StringVar(&c.title, "title", "", "修改标题")
+	for _, cmd := range []*cobra.Command{newCmd, edit} {
+		c.writing(cmd)
+		cmd.Flags().StringVar(&c.file, "file", "", "读取文件或 -，默认使用 EDITOR")
+	}
+	rm := add("rm ID", "移入回收站或恢复", 1, 1, true)
+	rm.Flags().BoolVar(&c.restore, "restore", false, "恢复")
+	rm.Flags().BoolVar(&c.yes, "yes", false, "指定版本后免确认")
+	for _, cmd := range []*cobra.Command{rm, edit} {
+		cmd.Flags().StringVar(&c.rev, "revision", "", "预期版本")
+	}
 	add("review [ID]", "列出草稿或在终端审核指定草稿", 0, 1, true)
-	add("ls", "列出已发布知识", 0, 0, true)
+	add("ls", "列出已发布知识", 0, 0, true).Flags().BoolVar(&c.trash, "trash", false, "列出回收站")
 	add("show ID", "读取笔记", 1, 1, true)
-	add("search QUERY", "本地全文检索", 1, 1, true).Flags().IntVar(&c.limit, "limit", 10, "最大结果数")
-	add("context [QUERY]", "生成带引用的上下文", 0, 1, false).Flags().IntVar(&c.budget, "budget", 1500, "最大字符数")
+	add("search QUERY", "本地全文检索", 1, 1, true).Flags().IntVar(&c.limit, "limit", 0, "最大结果数")
+	add("context [QUERY]", "生成带引用的上下文", 0, 1, false).Flags().IntVar(&c.budget, "budget", 0, "最大字符数")
 	add("index", "更新检索索引", 0, 0, true).Flags().BoolVar(&c.rebuild, "rebuild", false, "重新索引全部可见笔记")
 	add("doctor", "检查配置和 SQLite FTS5", 0, 0, false)
 	return r
@@ -105,25 +123,20 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 	case "index":
 		err = s.Index(ctx, c.scope, c.rebuild)
 		data = "索引已更新"
-	case "add":
-		var b []byte
-		if arg == "-" {
-			b, err = io.ReadAll(os.Stdin)
-		} else {
-			b, err = os.ReadFile(arg)
-		}
-		if err != nil {
-			return err
-		}
-		var n store.Note
-		n, err = s.Propose(ctx, store.Proposal{Title: c.title, Type: c.kind, Scope: c.scope, Content: string(b)})
-		n.Content = ""
-		data = n
+	case "add", "new", "edit":
+		data, err = c.compose(cmd, s, arg)
+	case "rm":
+		err = c.move(ctx, s, arg)
+		data = object{"id": arg, "restored": c.restore}
 	case "show":
 		data, err = s.Get(ctx, arg, c.scope)
 	case "ls", "review":
 		var notes []store.Note
-		notes, err = s.List(ctx, c.scope, cmd.Name() == "review")
+		if c.trash {
+			notes, err = s.Trash(ctx, c.scope)
+		} else {
+			notes, err = s.List(ctx, c.scope, cmd.Name() == "review")
+		}
 		if err != nil {
 			return err
 		}
@@ -167,10 +180,25 @@ func review(ctx context.Context, s *store.Store, n store.Note) error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return errors.New("请在交互终端审核")
 	}
-	fmt.Printf("%s [%s] %s\n%s\n\n输入 publish 确认发布，其他输入取消 > ", n.ID, n.Scope, safe(n.Title), safe(n.Content))
+	if n.Base != "" {
+		old, e := s.Get(ctx, n.ID, n.Scope)
+		if e != nil {
+			return e
+		}
+		fmt.Println("已发布", safe(old.Title), safe(old.Content))
+	}
+	if n.Reason != "" {
+		fmt.Println("已驳回", safe(n.Reason), "请用 edit --draft 修改")
+		return nil
+	}
+	fmt.Println("草稿", safe(n.Type), safe(strings.Join(n.Tags, ",")), safe(n.Task), safe(n.Commit), safe(strings.Join(n.Files, ",")), safe(n.ReviewAfter), "pin", n.Pinned)
+	fmt.Printf("%s [%s] %s\n%s\n\n输入 publish 确认发布，reject 理由 驳回，其他输入取消 > ", n.ID, n.Scope, safe(n.Title), safe(n.Content))
 	line, e := bufio.NewReader(os.Stdin).ReadString('\n')
 	if e != nil {
 		return e
+	}
+	if reason, ok := strings.CutPrefix(strings.TrimSpace(line), "reject "); ok {
+		return s.Reject(ctx, n, reason)
 	}
 	if strings.TrimSpace(line) != "publish" {
 		fmt.Println("已保留草稿")
@@ -186,7 +214,7 @@ func (c *cli) print(v any) error {
 	if c.json {
 		return json.NewEncoder(os.Stdout).Encode(object{"schema_version": 1, "ok": true, "data": v, "warnings": []string{}})
 	}
-	show := func(n store.Note) { fmt.Printf("%s [%s] %s\n", n.ID, n.Scope, safe(n.Title)) }
+	show := func(n store.Note) { fmt.Printf("%s [%s] %s\n", n.ID, n.Scope+"/"+n.Status, safe(n.Title)) }
 	switch x := v.(type) {
 	case []store.Note:
 		for _, n := range x {

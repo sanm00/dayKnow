@@ -126,3 +126,51 @@ func TestScopesAndRebuild(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestLifecycle(t *testing.T) {
+	ctx := t.Context()
+	o := dk.Options{Home: t.TempDir()}
+	s, e := store.Open(ctx, o, true)
+	check(t, e)
+	defer s.Close()
+	c, e := dk.Open(ctx, o)
+	check(t, e)
+	defer c.Close()
+	n, e := c.Propose(ctx, dk.Proposal{Scope: "global", Content: "old"})
+	check(t, e)
+	check(t, s.Approve(ctx, n))
+	p := n.Proposal
+	p.Content = "new"
+	d, e := c.ProposeUpdate(ctx, n.ID, n.Revision, p)
+	check(t, e)
+	if _, e = c.ProposeUpdate(ctx, n.ID, n.Revision, p); !errors.Is(e, dk.ErrConflict) {
+		t.Fatal(e)
+	}
+	check(t, s.Reject(ctx, d, "source?"))
+	if e = s.Approve(ctx, d); !errors.Is(e, dk.ErrConflict) {
+		t.Fatal(e)
+	}
+	old, e := c.Get(ctx, n.ID)
+	check(t, e)
+	if old.Content != "old" {
+		t.Fatal(old)
+	}
+	d, e = s.Draft(ctx, n.ID, "")
+	check(t, e)
+	d, e = s.Revise(ctx, n.ID, d.Revision, p, true)
+	check(t, e)
+	check(t, s.Approve(ctx, d))
+	if e = s.Move(ctx, n.ID, "", n.Revision, false); !errors.Is(e, dk.ErrConflict) {
+		t.Fatal(e)
+	}
+	check(t, s.Move(ctx, n.ID, "", d.Revision, false))
+	if _, e = c.Get(ctx, n.ID); !errors.Is(e, dk.ErrNotFound) {
+		t.Fatal(e)
+	}
+	check(t, s.Move(ctx, n.ID, "", d.Revision, true))
+	hits, e := c.Search(ctx, dk.SearchOptions{Query: "new"})
+	check(t, e)
+	if len(hits) != 1 {
+		t.Fatal(hits)
+	}
+}

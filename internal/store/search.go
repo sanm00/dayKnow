@@ -3,9 +3,9 @@ package store
 import (
 	"context"
 	"errors"
+	"github.com/sanm00/dayKnow/internal/search"
 	"os"
 	"strings"
-	"unicode"
 )
 
 const schema = `
@@ -14,51 +14,6 @@ PRAGMA journal_mode=WAL;
 CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5(
  owner UNINDEXED, id UNINDEXED, revision UNINDEXED, title, body
 );`
-
-// Separate Han runs from identifiers. Quoted bigram phrases preserve order.
-func terms(text string, query bool) string {
-	var out []string
-	var run []rune
-	han := false
-	flush := func() {
-		if len(run) == 0 {
-			return
-		}
-		tokens := []string{}
-		if !han {
-			tokens = append(tokens, string(run))
-		} else {
-			if !query || len(run) == 1 {
-				for _, r := range run {
-					tokens = append(tokens, string(r))
-				}
-			}
-			for i := 1; i < len(run); i++ {
-				tokens = append(tokens, string(run[i-1:i+1]))
-			}
-		}
-		t := strings.Join(tokens, " ")
-		if query {
-			t = `"` + t + `"`
-		}
-		out = append(out, t)
-		run = run[:0]
-	}
-	for _, r := range text {
-		h := unicode.Is(unicode.Han, r)
-		if !unicode.IsLetter(r) && !unicode.IsNumber(r) {
-			flush()
-			continue
-		}
-		if han != h {
-			flush()
-			han = h
-		}
-		run = append(run, r)
-	}
-	flush()
-	return strings.Join(out, " ")
-}
 
 func (s *Store) Index(ctx context.Context, scope string, rebuild bool) error {
 	keys, err := s.scopes(scope)
@@ -96,7 +51,7 @@ func (s *Store) Index(ctx context.Context, scope string, rebuild bool) error {
 				if _, e = tx.ExecContext(ctx, "DELETE FROM docs WHERE owner=? AND id=?", key, n.ID); e != nil {
 					return e
 				}
-				if _, e = tx.ExecContext(ctx, "INSERT INTO docs VALUES(?,?,?,?,?)", key, n.ID, n.Revision, terms(n.Title, false), terms(n.Content, false)); e != nil {
+				if _, e = tx.ExecContext(ctx, "INSERT INTO docs VALUES(?,?,?,?,?)", key, n.ID, n.Revision, search.Terms(n.Title, false), search.Terms(n.Content, false)); e != nil {
 					return e
 				}
 			}
@@ -125,12 +80,12 @@ func (s *Store) Search(ctx context.Context, o SearchOptions) ([]Hit, error) {
 	if err != nil {
 		return nil, err
 	}
-	q := terms(o.Query, true)
+	q := search.Terms(o.Query, true)
 	if q == "" || o.Limit < 0 {
 		return nil, ErrInvalid
 	}
 	if o.Limit == 0 {
-		o.Limit = 10
+		o.Limit = s.Config.Limit
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT owner,id,revision FROM docs
  WHERE docs MATCH ? AND owner IN (?,?) ORDER BY bm25(docs,0,0,0,5,1),id`, q, keys[0], keys[len(keys)-1])

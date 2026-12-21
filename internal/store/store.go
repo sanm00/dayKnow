@@ -9,8 +9,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/sanm00/dayKnow/internal/config"
+	"github.com/sanm00/dayKnow/internal/project"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -30,16 +31,28 @@ var (
 
 type Options struct{ Home, WorkDir string }
 type Store struct {
+	Config        config.Config
 	home, project string
 	db            *sql.DB
 }
 type Proposal struct {
+	Tags        []string `yaml:"tags,omitempty" json:"tags,omitempty"`
+	Task        string   `yaml:"task,omitempty" json:"task,omitempty"`
+	Commit      string   `yaml:"commit,omitempty" json:"commit,omitempty"`
+	Files       []string `yaml:"files,omitempty" json:"files,omitempty"`
+	ReviewAfter string   `yaml:"review_after,omitempty" json:"review_after,omitempty"`
+	Pinned      bool     `yaml:"pinned,omitempty" json:"pinned"`
+
 	Title   string `yaml:"title" json:"title"`
 	Type    string `yaml:"type" json:"type"`
 	Scope   string `yaml:"-" json:"scope"`
 	Content string `yaml:"-" json:"content,omitempty"`
 }
 type Note struct {
+	Base    string `yaml:"base_revision,omitempty" json:"base_revision,omitempty"`
+	Reason  string `yaml:"rejection,omitempty" json:"rejection,omitempty"`
+	Updated string `yaml:"updated_at,omitempty" json:"updated_at,omitempty"`
+
 	Proposal `yaml:",inline"`
 	ID       string `yaml:"id" json:"id"`
 	Revision string `yaml:"-" json:"revision"`
@@ -68,7 +81,8 @@ func Open(ctx context.Context, o Options, init bool) (*Store, error) {
 		if err = os.MkdirAll(home, 0700); err != nil {
 			return nil, err
 		}
-		if err = writeNew(cfg, []byte("version: 1\n")); err != nil && !errors.Is(err, os.ErrExist) {
+		defaults, _ := yaml.Marshal(config.Default())
+		if err = writeNew(cfg, defaults); err != nil && !errors.Is(err, os.ErrExist) {
 			return nil, err
 		}
 	}
@@ -76,25 +90,15 @@ func Open(ctx context.Context, o Options, init bool) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("run dk init: %w", err)
 	}
-	var config struct{ Version int }
-	if yaml.Unmarshal(raw, &config) != nil || config.Version != 1 {
-		return nil, errors.New("unsupported config.yaml")
+	cfgData, err := config.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
-	s := &Store{home: home}
-	cmd := exec.CommandContext(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
-	cmd.Dir = o.WorkDir
-	if out, e := cmd.Output(); e == nil {
-		p, e := filepath.EvalSymlinks(strings.TrimSuffix(string(out), "\n"))
-		if e != nil {
-			return nil, e
-		}
-		s.project = "project-" + hash([]byte(p))
-	} else if ctx.Err() != nil {
-		return nil, ctx.Err()
-	} else if _, ok := e.(*exec.ExitError); !ok && !errors.Is(e, exec.ErrNotFound) {
-		return nil, e
+	key, err := project.Key(ctx, o.WorkDir)
+	if err != nil {
+		return nil, err
 	}
-
+	s := &Store{home: home, project: key, Config: cfgData}
 	path := filepath.Join(home, "index.sqlite")
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
@@ -117,7 +121,8 @@ func Open(ctx context.Context, o Options, init bool) (*Store, error) {
 func (s *Store) Close() error { return s.db.Close() }
 
 // Link a complete temporary file without replacing another writer's version.
-func writeNew(path string, b []byte) error {
+func writeNew(path string, b []byte) error { return write(path, b, false) }
+func write(path string, b []byte, replace bool) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -135,6 +140,9 @@ func writeNew(path string, b []byte) error {
 	}
 	if err != nil {
 		return err
+	}
+	if replace {
+		return os.Rename(f.Name(), path)
 	}
 	return os.Link(f.Name(), path)
 }
@@ -191,15 +199,8 @@ func (s *Store) Propose(ctx context.Context, p Proposal) (Note, error) {
 		return Note{}, err
 	}
 	n := Note{Proposal: p, ID: fmt.Sprintf("%x", id), Status: "draft"}
-	meta, err := yaml.Marshal(n)
-	if err != nil {
-		return Note{}, err
-	}
-	b := []byte("---\n" + string(meta) + "---\n" + p.Content)
-	n.Revision = hash(b)
-	return n, writeNew(s.path("drafts", keys[0], n.ID), b)
+	return s.saveDraft(keys[0], n, false)
 }
-
 func (s *Store) load(key, id string, draft bool) (Note, error) {
 	if !validID.MatchString(id) {
 		return Note{}, ErrNotFound
@@ -208,6 +209,13 @@ func (s *Store) load(key, id string, draft bool) (Note, error) {
 	if draft {
 		dir = "drafts"
 	}
+	return s.read(dir, key, id)
+}
+func (s *Store) read(dir, key, id string) (Note, error) {
+	if !validID.MatchString(id) {
+		return Note{}, ErrNotFound
+	}
+	draft := dir == "drafts"
 	path := s.path(dir, key, id)
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -239,22 +247,31 @@ func (s *Store) load(key, id string, draft bool) (Note, error) {
 	n.Scope = scopeName(key)
 	n.Revision = rev
 	n.Status = "published"
+	if dir == "trash" {
+		n.Status = "trash"
+	}
 	if draft {
 		n.Status = "draft"
+		if n.Reason != "" {
+			n.Status = "rejected"
+		}
 	}
 	return n, nil
 }
 
 func (s *Store) List(ctx context.Context, scope string, draft bool) ([]Note, error) {
+	dir := "notes"
+	if draft {
+		dir = "drafts"
+	}
+	return s.list(ctx, scope, dir)
+}
+func (s *Store) list(ctx context.Context, scope, dir string) ([]Note, error) {
 	keys, err := s.scopes(scope)
 	if err != nil {
 		return nil, err
 	}
 	out := []Note{}
-	dir := "notes"
-	if draft {
-		dir = "drafts"
-	}
 	for _, k := range keys {
 		entries, e := os.ReadDir(filepath.Join(s.home, dir, k))
 		if errors.Is(e, os.ErrNotExist) {
@@ -271,7 +288,7 @@ func (s *Store) List(ctx context.Context, scope string, draft bool) ([]Note, err
 			if !ok || !validID.MatchString(id) {
 				continue
 			}
-			n, e := s.load(k, id, draft)
+			n, e := s.read(dir, k, id)
 			if errors.Is(e, os.ErrNotExist) || errors.Is(e, ErrConflict) {
 				continue
 			}
@@ -300,43 +317,4 @@ func (s *Store) Get(ctx context.Context, id, scope string) (Note, error) {
 		return n, e
 	}
 	return Note{}, ErrNotFound
-}
-
-// Approve only the bytes actually displayed to the reviewer.
-func (s *Store) Approve(ctx context.Context, n Note) error {
-	keys, err := s.scopes(n.Scope)
-	if err != nil {
-		return err
-	}
-	k := keys[0]
-	if !validID.MatchString(n.ID) {
-		return ErrInvalid
-	}
-	src := s.path("drafts", k, n.ID)
-	b, err := os.ReadFile(src)
-	if err != nil {
-		return err
-	}
-	if hash(b) != n.Revision {
-		return ErrConflict
-	}
-	if err = ctx.Err(); err != nil {
-		return err
-	}
-	dst := s.path("notes", k, n.ID)
-	if err = writeNew(dst, b); errors.Is(err, os.ErrExist) {
-		old, e := os.ReadFile(dst)
-		if e != nil || !bytes.Equal(old, b) {
-			return ErrConflict
-		}
-	} else if err != nil {
-		return err
-	}
-	if err = writeNew(s.path("approvals", k, n.ID), []byte(n.Revision)); err != nil {
-		return err
-	}
-	if err = os.Remove(src); err != nil {
-		return err
-	}
-	return s.Index(ctx, n.Scope, false)
 }

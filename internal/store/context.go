@@ -20,7 +20,7 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 		return ContextResult{}, ErrInvalid
 	}
 	if o.Budget == 0 {
-		o.Budget = 1500
+		o.Budget = s.Config.Budget
 	}
 	var notes []Note
 	if o.Task == "" {

@@ -1,0 +1,170 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+
+	"github.com/sanm00/dayKnow/internal/store"
+	"github.com/spf13/cobra"
+	"golang.org/x/term"
+)
+
+func (c *cli) writing(cmd *cobra.Command) {
+	f := cmd.Flags()
+	f.StringVar(&c.kind, "type", "", "知识类型")
+	f.StringSliceVar(&c.tags, "tags", nil, "标签")
+	f.StringSliceVar(&c.files, "files", nil, "项目相对路径")
+	f.StringVar(&c.task, "task", "", "任务编号")
+	f.StringVar(&c.commit, "commit", "", "Git commit")
+	f.StringVar(&c.date, "review-after", "", "复核日期 YYYY-MM-DD")
+	f.BoolVar(&c.pin, "pin", false, "置顶")
+}
+func (c *cli) compose(cmd *cobra.Command, s *store.Store, arg string) (store.Note, error) {
+	ctx := cmd.Context()
+	var n store.Note
+	var e error
+	if cmd.Name() == "edit" {
+		if c.draft {
+			n, e = s.Draft(ctx, arg, c.scope)
+		} else {
+			n, e = s.Get(ctx, arg, c.scope)
+		}
+		if e != nil {
+			return n, e
+		}
+		if c.rev != "" && n.Revision != c.rev {
+			return n, store.ErrConflict
+		}
+	} else {
+		n.Scope = c.scope
+	}
+	p := n.Proposal
+	if cmd.Name() == "new" {
+		p.Title = arg
+		p.Content = "# " + arg + "\n\n"
+	}
+	if c.title != "" {
+		p.Title = c.title
+	}
+	f := cmd.Flags()
+	if f.Changed("type") {
+		p.Type = c.kind
+	}
+	if f.Changed("tags") {
+		p.Tags = c.tags
+	}
+	if f.Changed("task") {
+		p.Task = c.task
+	}
+	if f.Changed("files") {
+		p.Files = c.files
+	}
+	if f.Changed("commit") {
+		p.Commit = c.commit
+	}
+	if f.Changed("review-after") {
+		p.ReviewAfter = c.date
+	}
+	if f.Changed("pin") {
+		p.Pinned = c.pin
+	}
+	if cmd.Name() == "add" {
+		c.file = arg
+	}
+	var b []byte
+	switch c.file {
+	case "-":
+		b, e = io.ReadAll(os.Stdin)
+	case "":
+		b, e = editor(ctx, p.Content)
+	default:
+		b, e = os.ReadFile(c.file)
+	}
+	if e != nil {
+		return n, e
+	}
+	p.Content = string(b)
+	if cmd.Name() == "edit" {
+		n, e = s.Revise(ctx, n.ID, n.Revision, p, c.draft)
+	} else {
+		n, e = s.Propose(ctx, p)
+	}
+	n.Content = ""
+	return n, e
+}
+func editor(ctx context.Context, body string) ([]byte, error) {
+	args := strings.Fields(os.Getenv("EDITOR"))
+	if len(args) == 0 {
+		args = []string{"vi"}
+	}
+	f, e := os.CreateTemp("", "dk-*.md")
+	if e != nil {
+		return nil, e
+	}
+	defer os.Remove(f.Name())
+	_, e = f.WriteString(body)
+	if err := f.Close(); e == nil {
+		e = err
+	}
+	if e != nil {
+		return nil, e
+	}
+	cmd := exec.CommandContext(ctx, args[0], append(args[1:], f.Name())...)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stderr
+	cmd.Stderr = os.Stderr
+	if e = cmd.Run(); e != nil {
+		return nil, e
+	}
+	return os.ReadFile(f.Name())
+}
+func (c *cli) move(ctx context.Context, s *store.Store, id string) error {
+	rev := c.rev
+	if c.yes {
+		if rev == "" {
+			return fmt.Errorf("%w: --yes requires --revision", store.ErrInvalid)
+		}
+	} else {
+		if c.json || !term.IsTerminal(int(os.Stdin.Fd())) {
+			return fmt.Errorf("%w: require --yes --revision", store.ErrInvalid)
+		}
+		notes, e := s.List(ctx, c.scope, false)
+		if c.restore {
+			notes, e = s.Trash(ctx, c.scope)
+		}
+		if e != nil {
+			return e
+		}
+		var item store.Note
+		for _, n := range notes {
+			if n.ID == id {
+				item = n
+			}
+		}
+		if item.ID == "" {
+			return store.ErrNotFound
+		}
+		if rev != "" && rev != item.Revision {
+			return store.ErrConflict
+		}
+		rev = item.Revision
+		action := "移入回收站"
+		if c.restore {
+			action = "恢复"
+		}
+		fmt.Fprintf(os.Stderr, "%s %s [%s]？输入 yes 确认 > ", action, safe(item.Title), item.ID)
+		answer, e := bufio.NewReader(os.Stdin).ReadString('\n')
+		if e != nil {
+			return e
+		}
+		if strings.TrimSpace(answer) != "yes" {
+			return fmt.Errorf("已取消")
+		}
+	}
+	return s.Move(ctx, id, c.scope, rev, c.restore)
+}

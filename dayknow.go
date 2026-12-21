@@ -61,3 +61,14 @@ func Init(ctx context.Context, o Options) error {
 	}
 	return s.Close()
 }
+
+const Version = "0.1.0"
+
+// ProposeUpdate takes the current revision and the complete replacement proposal.
+// Fetch the existing note and edit its Proposal to preserve metadata.
+func (c *Client) ProposeUpdate(ctx context.Context, id, revision string, p Proposal) (Note, error) {
+	if p.Scope == "personal" {
+		return Note{}, ErrInvalid
+	}
+	return c.s.Revise(ctx, id, revision, p, false)
+}
