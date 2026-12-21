@@ -11,7 +11,7 @@ for os in linux darwin; do
     file="dayknow_${version}_${os}_${arch}.tar.gz"
     echo "$file"
     GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$stage/dk" ./cmd/dk
-    tar -czf "dist/$file" README.md README.en.md docs skills -C "$stage" dk
+    tar -czf "dist/$file" LICENSE README.md README.en.md CHANGELOG*.md ROADMAP*.md CONTRIBUTING*.md SECURITY*.md CODE_OF_CONDUCT*.md docs skills examples -C "$stage" dk
     files+=("$file")
   done
 done

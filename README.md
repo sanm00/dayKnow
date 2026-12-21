@@ -2,22 +2,28 @@
 
 **简体中文** | [English](README.en.md)
 
+[![CI](https://github.com/sanm00/dayKnow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sanm00/dayKnow/actions/workflows/ci.yml)
+[![Go 1.25+](https://img.shields.io/badge/Go-1.25%2B-00ADD8)](https://go.dev/dl/)
+[![MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 DayKnow 是面向人和 AI Agent 的本地优先知识库。用 Markdown 保存知识，用可重建的 SQLite FTS5 索引检索。CLI、终端界面、Go SDK 和 MCP 共享同一份数据。默认离线，标准流程无需模型、密钥或后台服务。
 
-[配置远程向量模型、混合检索与 Rerank](#远程向量模型混合检索与-rerank)
+[五分钟上手](#五分钟上手) · [批量导入](#批量导入-markdown) · [参与贡献](CONTRIBUTING.md) · [配置远程向量模型、混合检索与 Rerank](#远程向量模型混合检索与-rerank)
 
 ## 安装
 
 在 macOS 或 Linux 上用 Go 1.25+ 从源码安装。项目范围需要支持 `--path-format=absolute` 的 Git。
 
 ```sh
+git clone https://github.com/sanm00/dayKnow.git
+cd dayKnow
 go test ./...
 CGO_ENABLED=0 go install ./cmd/dk
 export PATH="$(go env GOPATH)/bin:$PATH"
 dk --version
 ```
 
-如果设置了 GOBIN，将它加入 PATH。也可使用 `make build` 生成 `bin/dk`。预编译包、Homebrew 配方及校验方法见[安装与发布](docs/distribution.md)。
+使用 `dk import` 请从当前源码构建。Homebrew 配方锁定的 1.0.0 尚无批量导入功能。如果设置了 GOBIN，将它加入 PATH。也可使用 `make build` 生成 `bin/dk`。预编译包、Homebrew 配方及校验方法见[安装与发布](docs/distribution.md)。
 
 ## 五分钟上手
 
@@ -38,6 +44,31 @@ dk
 ```
 
 直接运行 `dk` 打开 TUI。按 `/` 搜索，方向键选择，Enter 查看，Tab 切换审核，详情页按 a 批准或 r 驳回。按 s 切换范围，p 输入项目目录，i 查看索引与配置摘要，u 更新索引，q 退出。
+
+## 批量导入 Markdown
+
+已有 Obsidian 笔记、项目文档或其他 Markdown 文件时，可以直接复制为待审草稿。导入不会修改源文件、自动发布或调用远程模型。先执行 `dk init`，再把示例目录换成你的知识库路径。
+
+```sh
+dk import "$HOME/Knowledge" --scope global --tags imported --dry-run
+dk import "$HOME/Knowledge" --scope global --tags imported --json
+dk review --scope global
+```
+
+运行 `dk review ID --scope global` 检查内容并输入 `publish`。在 Git 仓库中可合并多个输入，例如 `dk import ./docs ./README.md --scope project`。项目由运行命令的工作目录决定。个人知识使用 `--scope personal`，审核时也要指定相同范围。
+
+| 需求 | 做法 |
+| --- | --- |
+| 只预览计划 | `--dry-run` 不写入，计数表示预计操作 |
+| 仅扫描当前层 | `--recursive=false`。默认递归查找 .md、.markdown，忽略点文件、隐藏子目录、符号链接和当前知识库目录 |
+| 合并标签或指定类型 | `--tags go,sqlite --type guide`。读取 YAML 文件头的 title、tags、type，类型参数优先。无标题时用首个一级标题或文件名 |
+| 保留不同路径下的相同副本 | `--dedup=false`。默认在目标范围按原始字节去重，包含待审、已发布和回收站中的笔记 |
+
+**再次导入**时，相同路径且内容没变的文件会跳过，即使更换了标签参数。已发布的源文件变化后生成同一 ID 的修订草稿。已有待审、被驳回或已删除的版本遇到源文件变化会报冲突，原文保持不变。删除源文件不会删除知识库中的副本。路径变化按新来源处理。
+
+`--json` 的 `data` 包含 `created`、`revised`、`skipped`、`failed` 和逐文件 `items`。部分失败时退出码为 1，已成功的草稿保留。检查 `items[].error`，修复后重跑同一命令即可。输出包含本地路径，分享前请脱敏。
+
+> 原始文件头也保留在正文中。外部文件不能指定受管 ID、审批状态或外发授权。启用远程模型前请检查正文和文件头是否含敏感信息。`dk import` 不会持续监控目录，也不会复制附件。
 
 ## 远程向量模型、混合检索与 Rerank
 
@@ -112,3 +143,9 @@ dk search "SQLite" --hybrid --rerank --limit 5 --json
 在目标仓库启动 `dk mcp`，通过 stdio 接入。可参考[中文说明](skills/dayknow/SKILL.zh.md)，将 [Skill](skills/dayknow/SKILL.md) 复制到 Agent 的技能目录。Go 1.25+ 项目可导入 `github.com/sanm00/dayKnow`，参考 [DevFlow 示例](examples/devflow/context.go) 和 [SDK、CLI、MCP 契约](docs/api.md)。SDK 不包含人工审批接口。
 
 [更新记录](CHANGELOG.md) · [开发计划](ROADMAP.md) · [源码研究](docs/research.md) · [产品草案](docs/product.md) · [架构草案](docs/architecture.md)
+
+## 社区与许可
+
+[贡献指南](CONTRIBUTING.md)介绍了如何运行测试和提交 PR。缺陷与功能建议请提交到 [Issues](https://github.com/sanm00/dayKnow/issues)。安全问题请[私下报告](SECURITY.md)。参与协作时请遵守[行为准则](CODE_OF_CONDUCT.md)。
+
+DayKnow 采用 [MIT 许可证](LICENSE)。分发副本或代码的重要部分时，请保留版权和许可声明。第三方依赖遵循各自的许可证。

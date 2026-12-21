@@ -2,6 +2,11 @@
 
 [简体中文](CHANGELOG.md) | **English**
 
+## Unreleased
+
+- Added `dk import` and `Client.Import` with preview, deduplication, source tracking, draft revisions and per-file error reporting.
+- Added the MIT license and contribution, conduct and security guidance.
+
 ## 0.1.0
 
 - Added local notes, project scopes, review, revision checks, trash and restore.

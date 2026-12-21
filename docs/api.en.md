@@ -35,11 +35,24 @@ one Git common directory without changing the process working directory.
 | BuildContext(ctx, ContextOptions) | Task keywords, Files, Budget in code points and Tokens as a local estimate |
 | Propose(ctx, Proposal) | Creates a new draft |
 | ProposeUpdate(ctx, id, revision, proposal) | Submit the complete replacement Proposal. Start from the published note's Proposal to retain its metadata |
+| Import(ctx, paths, opts) | Copy local Markdown into drafts. Check ImportReport.Failed even when err is nil |
 | Close() | Release the database connection |
 
 Use errors.Is with ErrInvalid, ErrNotFound and ErrConflict. Re-read after
 a conflict. Never silently retry with an updated revision. The SDK has no
 personal-scope, approval, grant, or deletion methods.
+
+### Bulk import
+
+Relative input paths resolve from the calling process. WorkDir selects the project. The zero value of ImportOptions enables recursion and deduplication. Set Shallow or AllowDuplicates to override these defaults. Remove DryRun after reviewing the plan. The SDK does not allow personal scope. MCP has no filesystem import tool.
+
+```go
+report, err := client.Import(ctx, []string{"./docs", "./README.md"}, dk.ImportOptions{
+    Scope: "project", Tags: []string{"guide"}, DryRun: true,
+})
+if err != nil { return err }
+if report.Failed > 0 { return fmt.Errorf("%d import errors", report.Failed) }
+```
 
 ## CLI and JSON
 

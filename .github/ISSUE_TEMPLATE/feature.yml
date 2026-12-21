@@ -1,0 +1,16 @@
+name: 功能建议 / Feature request
+description: 描述使用场景和预期结果 / Describe a use case and desired outcome
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: 当前流程和困难 / Current workflow and problem
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 预期行为和替代方案 / Desired behavior and alternatives
+      description: 请说明对离线使用、隐私与兼容性的影响 / Note offline, privacy and compatibility implications.
+    validations:
+      required: true

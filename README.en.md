@@ -2,22 +2,28 @@
 
 [简体中文](README.md) | **English**
 
+[![CI](https://github.com/sanm00/dayKnow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sanm00/dayKnow/actions/workflows/ci.yml)
+[![Go 1.25+](https://img.shields.io/badge/Go-1.25%2B-00ADD8)](https://go.dev/dl/)
+[![MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 DayKnow is a local-first knowledge base for people and AI agents. Markdown stores your notes, and a rebuildable SQLite FTS5 index powers search. The CLI, terminal UI, Go SDK and MCP server share one library. The default workflow runs offline without models, credentials or background services.
 
-[Set up remote embeddings, hybrid search and reranking](#remote-embeddings-hybrid-search-and-reranking)
+[Quick start](#quick-start) · [Bulk import](#import-markdown-in-bulk) · [Contribute](CONTRIBUTING.en.md) · [Set up remote embeddings, hybrid search and reranking](#remote-embeddings-hybrid-search-and-reranking)
 
 ## Install
 
 Build from source on macOS or Linux with Go 1.25+. Project scopes require Git with support for `--path-format=absolute`.
 
 ```sh
+git clone https://github.com/sanm00/dayKnow.git
+cd dayKnow
 go test ./...
 CGO_ENABLED=0 go install ./cmd/dk
 export PATH="$(go env GOPATH)/bin:$PATH"
 dk --version
 ```
 
-If you set GOBIN, add that directory to PATH. Alternatively, `make build` creates `bin/dk`. See [distribution](docs/distribution.en.md) for archives, Homebrew and checksums.
+For `dk import`, build from this checkout. The pinned Homebrew 1.0.0 formula predates bulk import. If you set GOBIN, add that directory to PATH. Alternatively, `make build` creates `bin/dk`. See [distribution](docs/distribution.en.md) for archives, Homebrew and checksums.
 
 ## Quick start
 
@@ -38,6 +44,31 @@ dk
 ```
 
 The CLI prompts and TUI labels are currently in Chinese. In the TUI, press / to search, arrows to navigate, Enter for details and Tab for review. In draft details use a to approve or r to reject. Use s to switch scope, p to enter a project directory, i for diagnostics, u to refresh the index and q to quit.
+
+## Import Markdown in bulk
+
+Copy Markdown from Obsidian, project documentation or other folders into reviewable drafts. Import leaves the original files untouched, publishes nothing and makes no remote calls. Run `dk init` first and replace the sample folder with your own.
+
+```sh
+dk import "$HOME/Knowledge" --scope global --tags imported --dry-run
+dk import "$HOME/Knowledge" --scope global --tags imported --json
+dk review --scope global
+```
+
+Inspect each draft with `dk review ID --scope global` and type `publish` to approve it. Inside a Git repository you can combine inputs with `dk import ./docs ./README.md --scope project`. The working directory determines the project. For personal notes use `--scope personal` for both import and review.
+
+| Goal | Option |
+| --- | --- |
+| Preview without writes | `--dry-run` reports projected counts |
+| Scan only the top level | `--recursive=false`. By default DayKnow finds .md and .markdown recursively and skips dotfiles, hidden subdirectories, symlinks and the active library |
+| Merge tags or override the type | `--tags go,sqlite --type guide`. Import reads title, tags and type from YAML front matter. The type flag takes precedence. The first level-one heading or filename supplies a missing title |
+| Keep identical copies at different paths | `--dedup=false`. By default exact file bytes are deduplicated against drafts, published notes and trash within the destination scope |
+
+**On subsequent runs**, unchanged files at the same path are skipped even if the tag flags change. Changing a previously published source creates a draft revision with the same ID. If the source changes while a draft, rejected revision or trashed note exists, DayKnow reports a conflict and preserves the existing copy. Removing a source file never deletes the managed copy. A new path counts as a new source.
+
+With `--json`, `data` includes `created`, `revised`, `skipped`, `failed` and per-file `items`. Partial failures return exit code 1 and preserve successful drafts. Check `items[].error`, fix the affected files and rerun the same command. Redact local paths before sharing output.
+
+> Original front matter stays in the body. External files cannot set managed IDs, approval state or outbound grants. Check the body and front matter for sensitive data before enabling remote processing. Import does not watch directories or copy attachments.
 
 ## Remote embeddings, hybrid search and reranking
 
@@ -112,3 +143,9 @@ Use `--commit SHA --files path1,path2` on project notes and `--review-after YYYY
 Start `dk mcp` in the target repository using stdio. Copy the [skill](skills/dayknow/SKILL.md) into your agent's skills directory. Go 1.25+ applications can import `github.com/sanm00/dayKnow`. See the [DevFlow example](examples/devflow/context.go) and [SDK, CLI and MCP contracts](docs/api.en.md). The SDK has no approval API.
 
 [Changelog](CHANGELOG.en.md) · [Roadmap](ROADMAP.en.md) · [Research](docs/research.en.md) · [Product draft](docs/product.en.md) · [Architecture draft](docs/architecture.en.md).
+
+## Community and license
+
+See [Contributing](CONTRIBUTING.en.md) for tests and PR guidance. Use [Issues](https://github.com/sanm00/dayKnow/issues) for bugs and feature requests. Report vulnerabilities [privately](SECURITY.en.md) and follow our [code of conduct](CODE_OF_CONDUCT.en.md).
+
+DayKnow is distributed under the [MIT license](LICENSE). Keep the copyright and license notice in copies or substantial portions. Dependencies retain their own licenses.

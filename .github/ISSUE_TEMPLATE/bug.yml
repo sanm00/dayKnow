@@ -1,0 +1,28 @@
+name: 缺陷报告 / Bug report
+description: 用虚构数据复现问题 / Reproduce a defect with synthetic data
+body:
+  - type: markdown
+    attributes:
+      value: |
+        安全问题请参阅 [SECURITY.md](https://github.com/sanm00/dayKnow/blob/main/SECURITY.md)。
+        Report vulnerabilities [privately](https://github.com/sanm00/dayKnow/blob/main/SECURITY.en.md).
+        不要粘贴密钥或真实笔记。 Omit secrets and private notes.
+  - type: input
+    id: environment
+    attributes:
+      label: 版本、系统和架构 / dk version, OS and architecture
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 最小复现步骤 / Minimal reproduction
+      description: 请使用临时 DAYKNOW_HOME / Use a temporary DAYKNOW_HOME.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 预期与实际行为 / Expected and observed behavior
+    validations:
+      required: true

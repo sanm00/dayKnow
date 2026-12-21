@@ -31,9 +31,22 @@ fmt.Println(draft.ID)
 | BuildContext(ctx, ContextOptions) | 使用任务关键词 Task、关联路径 Files、码点预算 Budget 和估算上限 Tokens |
 | Propose(ctx, Proposal) | 提交新草稿 |
 | ProposeUpdate(ctx, id, revision, proposal) | 提交完整替换内容。以原笔记的 Proposal 为基础编辑可保留元数据 |
+| Import(ctx, paths, opts) | 批量复制本地 Markdown 为草稿。即使 err 为 nil 也要检查 ImportReport.Failed |
 | Close() | 释放数据库连接 |
 
 使用 errors.Is 判断 ErrInvalid、ErrNotFound 和 ErrConflict。发生冲突时重新读取，不要自动替换版本号后静默重试。SDK 不开放个人范围、审批、外发授权或删除接口。
+
+### 批量导入
+
+输入相对路径按调用进程的工作目录解析，WorkDir 选择目标项目。ImportOptions 默认递归并去重，可通过 Shallow 或 AllowDuplicates 改变默认行为。检查计划后去掉 DryRun。SDK 禁止个人范围。MCP 不开放文件系统导入。
+
+```go
+report, err := client.Import(ctx, []string{"./docs", "./README.md"}, dk.ImportOptions{
+    Scope: "project", Tags: []string{"guide"}, DryRun: true,
+})
+if err != nil { return err }
+if report.Failed > 0 { return fmt.Errorf("%d import errors", report.Failed) }
+```
 
 ## CLI 与 JSON
 
