@@ -21,8 +21,11 @@ import (
 	"golang.org/x/term"
 )
 
+var errStopReview = errors.New("review stopped")
+
 type object map[string]any
 type cli struct {
+	archived, batch, links          bool
 	tokens                          int
 	stale                           bool
 	hybrid, rerank, embed, revoke   bool
@@ -55,7 +58,7 @@ func main() {
 	root.SetArgs(normalizeArgs(os.Args[1:]))
 	err := root.ExecuteContext(ctx)
 	stop()
-	if err == nil {
+	if err == nil || errors.Is(err, errStopReview) {
 		return
 	}
 	code, name := 1, "failure"
@@ -116,6 +119,12 @@ func (c *cli) root() *cobra.Command {
 	r.PersistentFlags().BoolVar(&c.personal, "personal", false, "仅个人知识")
 	r.PersistentPreRunE = c.selectTarget
 	r.AddCommand(c.importCommand())
+	add("backup DIR", "完整备份到新目录（包含个人知识）", 1, 1, false)
+	add("restore BACKUP DIR", "从可信备份恢复到新目录", 2, 2, false)
+	add("export DIR", "导出已发布 Markdown 到新目录", 1, 1, true)
+	space := add("space [NAME | rename OLD NEW | rm NAME | restore NAME | claim NAME]", "列出、查看或管理空间", 0, 3, false)
+	space.Flags().BoolVar(&c.archived, "archived", false, "列出已归档空间")
+	add("stats", "全局和活动空间统计（不含个人知识）", 0, 0, false)
 	add("init", "初始化知识库", 0, 0, false)
 	a := add("add FILE|-", "提交 Markdown 草稿", 1, 1, true)
 	a.Flags().StringVar(&c.title, "title", "", "默认取首行")
@@ -134,11 +143,11 @@ func (c *cli) root() *cobra.Command {
 	for _, cmd := range []*cobra.Command{rm, edit} {
 		cmd.Flags().StringVar(&c.rev, "revision", "", "预期版本")
 	}
-	add("review [ID]", "列出草稿或在终端审核指定草稿", 0, 1, true)
+	add("review [ID]", "列出草稿或在终端审核指定草稿", 0, 1, true).Flags().BoolVar(&c.batch, "batch", false, "在终端逐篇审核，输入 quit 停止")
 	list := add("ls", "列出已发布知识", 0, 0, true)
 	list.Flags().BoolVar(&c.stale, "stale", false, "待复核")
 	list.Flags().BoolVar(&c.trash, "trash", false, "列出回收站")
-	add("show ID", "读取笔记", 1, 1, true)
+	add("show ID", "读取笔记", 1, 1, true).Flags().BoolVar(&c.links, "links", false, "列出引用、反向链接和相关知识")
 	add("authorize ID embed|rerank", "授权当前版本正文或撤销授权", 2, 2, true).Flags().BoolVar(&c.revoke, "revoke", false, "撤销")
 	search := add("search QUERY", "全文或混合检索", 1, 1, true)
 	search.Flags().BoolVar(&c.hybrid, "hybrid", false, "允许远程向量化本次查询")
@@ -158,6 +167,20 @@ func (c *cli) root() *cobra.Command {
 
 func (c *cli) run(cmd *cobra.Command, args []string) error {
 	ctx := cmd.Context()
+	if cmd.Name() == "backup" || cmd.Name() == "restore" {
+		if c.global || len(c.spaces) > 0 {
+			return fmt.Errorf("%w: 备份和恢复作用于完整知识库", store.ErrInvalid)
+		}
+		if cmd.Name() == "restore" {
+			if cmd.Flags().Changed("home") {
+				return store.ErrInvalid
+			}
+			if e := store.Restore(ctx, args[0], args[1]); e != nil {
+				return e
+			}
+			return c.print(args[1])
+		}
+	}
 	if cmd.Name() == "mcp" {
 		return agent.Serve(ctx, c.options())
 	}
@@ -172,6 +195,13 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 	}
 	var data any
 	switch cmd.Name() {
+	case "space", "stats":
+		return c.spacesCommand(ctx, s, args, cmd.Name() == "stats")
+	case "backup":
+		err = s.Backup(ctx, arg)
+		data = arg
+	case "export":
+		data, err = s.Export(ctx, c.scope, arg)
 	case "init":
 		data = "知识库已初始化"
 	case "doctor":
@@ -193,7 +223,11 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 		err = c.move(ctx, s, arg)
 		data = object{"id": arg, "restored": c.restore}
 	case "show":
-		data, err = s.Get(ctx, arg, c.scope)
+		if c.links {
+			data, err = s.Links(ctx, arg, c.scope)
+		} else {
+			data, err = s.Get(ctx, arg, c.scope)
+		}
 	case "ls", "review":
 		var notes []store.Note
 		if c.trash {
@@ -204,6 +238,12 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
+		if c.batch {
+			if len(args) > 0 || c.json {
+				return store.ErrInvalid
+			}
+			return reviewBatch(ctx, s, notes)
+		}
 		if arg != "" {
 			for _, n := range notes {
 				if n.ID != arg {
@@ -212,7 +252,7 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 				if c.json {
 					return c.print(n)
 				}
-				return review(ctx, s, n)
+				return review(ctx, s, n, bufio.NewReader(os.Stdin))
 			}
 			return store.ErrNotFound
 		}
@@ -266,7 +306,7 @@ func safe(t string) string {
 		return r
 	}, t)
 }
-func review(ctx context.Context, s *store.Store, n store.Note) error {
+func review(ctx context.Context, s *store.Store, n store.Note, in *bufio.Reader) error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return errors.New("请在交互终端审核")
 	}
@@ -288,10 +328,13 @@ func review(ctx context.Context, s *store.Store, n store.Note) error {
 		fmt.Printf("导入来源 %q\n", n.Source)
 	}
 	fmt.Println("草稿", safe(n.Type), safe(strings.Join(n.Tags, ",")), safe(n.Task), safe(n.Commit), safe(strings.Join(n.Files, ",")), safe(n.ReviewAfter), "pin", n.Pinned)
-	fmt.Printf("%s [%s] %s\n%s\n\n输入 publish 确认发布，reject 理由 驳回，其他输入取消 > ", n.ID, safe(n.Location()), safe(n.Title), safe(n.Content))
-	line, e := bufio.NewReader(os.Stdin).ReadString('\n')
+	fmt.Printf("%s [%s] %s\n%s\n\n输入 publish 确认发布，reject 理由 驳回，quit 退出，其他输入跳过 > ", n.ID, safe(n.Location()), safe(n.Title), safe(n.Content))
+	line, e := in.ReadString('\n')
 	if e != nil {
 		return e
+	}
+	if strings.TrimSpace(line) == "quit" {
+		return errStopReview
 	}
 	if reason, ok := strings.CutPrefix(strings.TrimSpace(line), "reject "); ok {
 		return s.Reject(ctx, n, reason)
@@ -314,6 +357,16 @@ func (c *cli) print(v any) error {
 		fmt.Printf("%s [%s] %s\n", n.ID, safe(n.Location())+"/"+n.Status+"/"+n.Freshness, safe(n.Title))
 	}
 	switch x := v.(type) {
+	case store.Relations:
+		for _, group := range []struct {
+			label string
+			notes []store.Note
+		}{{"引用", x.Outgoing}, {"反向链接", x.Backlinks}, {"相关", x.Related}} {
+			for _, n := range group.notes {
+				fmt.Print(group.label, " ")
+				show(n)
+			}
+		}
 	case []store.Note:
 		for _, n := range x {
 			show(n)

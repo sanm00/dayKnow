@@ -15,3 +15,5 @@ Before saving, check for duplicates. Pipe a concise Markdown conclusion with
 evidence to `dk add - -space SPACE --type solution --json`. For changes use
 `dk edit -space SPACE ID --revision REV --file - --json`. Report the draft ID to the human.
 Never approve, authorize remote access, delete notes or store secrets.
+
+For cross-space reads select only requested sources, e.g. `dk context QUERY -space web -space api --json`. Verify references via `dk show ID -space web -space api --links --json` or MCP `get_links`. Keep combined access read-only and select one explicit space for drafts.

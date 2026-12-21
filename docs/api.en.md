@@ -53,6 +53,8 @@ if err != nil { return err }
 if report.Failed > 0 { return fmt.Errorf("%d import errors", report.Failed) }
 ```
 
+`Client.Links(ctx, id)` returns references, backlinks and recommendations in the selected sources. `ImportOptions{Sync:true}` remembers sources. Pass nil paths to rescan. The `SpaceReferences` example builds a DevFlow task context across explicit spaces.
+
 ## CLI and JSON
 
 Use `dk search OAuth -space web -space api --global` for combined reads. Results use `scope` and an optional `space`. Reads default to global. Creation and import require one destination. Legacy `--scope global` and `--scope personal` still work. `--scope project` alone fails.
@@ -98,14 +100,14 @@ from backup or import a fresh draft rather than editing receipts.
 
 ## MCP
 
-Initialize first. Use one explicit space to enable draft proposals. With multiple spaces or `--global` only the four read tools are exposed.
+Initialize first. Use one explicit space to enable draft proposals. With multiple spaces or `--global` only the five read tools are exposed.
 
 ```json
 {"mcpServers":{"dayknow":{"command":"dk","args":["mcp","-space","web"]}}}
 ```
 
 Tools are get_context(query?, tokens?), list_knowledge(), search_knowledge(query),
-get_knowledge(id), propose_knowledge(content), and propose_update(id, revision,
+get_knowledge(id), get_links(id), propose_knowledge(content), and propose_update(id, revision,
 content). Writes are project drafts only. The service does not run a listener
 or allow arbitrary file reads. Review proposed content in a local terminal.
 Client applications remain responsible for any forwarding of tool results.

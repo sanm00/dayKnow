@@ -209,7 +209,8 @@ func (s *Store) Propose(ctx context.Context, p Proposal) (Note, error) {
 		return Note{}, err
 	}
 	n := Note{Proposal: p, ID: fmt.Sprintf("%x", id), Status: "draft"}
-	return s.saveDraft(keys[0], n, false)
+	err = s.mutate(ctx, func() error { var e error; n, e = s.saveDraft(keys[0], n, false); return e })
+	return n, err
 }
 func (s *Store) load(key, id string, draft bool) (Note, error) {
 	if !validID.MatchString(id) {

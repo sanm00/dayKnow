@@ -30,6 +30,9 @@ func (s *Store) mutate(ctx context.Context, fn func() error) error {
 		}
 		e = unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
 		if e == nil {
+			if e = s.checkSpaces(true); e != nil {
+				return e
+			}
 			return fn()
 		}
 		if !errors.Is(e, unix.EWOULDBLOCK) {

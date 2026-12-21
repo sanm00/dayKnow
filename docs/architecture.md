@@ -11,6 +11,8 @@
 ```text
 ~/.dayknow/
   config.yaml
+  spaces.json
+  sync/<owner>.json
   notes/{global,personal,project-<key>}/
   drafts/<owner>/
   trash/<owner>/
@@ -21,7 +23,7 @@
 
 目录权限 0700，文件 0600。Markdown 保存正文及元数据，审核摘要和外发授权保存在独立的本地策略文件中。备份需包含这些文件，SQLite 可丢弃。授权文件缺失时禁止外发，已发布文件的审核摘要缺失时需重新确认。
 
-普通 `-space` 名称映射为 `project-name-` 加名称的 SHA-256 摘要。仅显式指定 Git 路径时，才按旧版规则从规范化的 Git 公共目录计算标识。合并查询先按选定的归属过滤，再限制结果数量。写入只能选择一个目标。
+`spaces.json` 保存名称、归档状态和稳定目录标识的映射。首次写入时，普通 `-space` 名称默认映射为 `project-name-` 加名称的 SHA-256 摘要。仅显式指定 Git 路径时，才按旧版规则从规范化的 Git 公共目录计算标识。合并查询先按选定的归属过滤，再限制结果数量。写入只能选择一个目标。
 
 ### 受管 Markdown 示例
 

@@ -35,6 +35,7 @@ func Serve(ctx context.Context, opts dk.Options) error {
 		return c.Search(ctx, dk.SearchOptions{Query: r.GetString("query", "")})
 	}, mcp.WithString("query", mcp.Required()))
 	add("get_knowledge", "Read a published note", func(ctx context.Context, r request) (any, error) { return c.Get(ctx, r.GetString("id", "")) }, id)
+	add("get_links", "Visible references, backlinks and related metadata", func(ctx context.Context, r request) (any, error) { return c.Links(ctx, r.GetString("id", "")) }, id)
 	add("list_knowledge", "List visible metadata", func(ctx context.Context, r request) (any, error) {
 		notes, e := c.List(ctx)
 		for i := range notes {

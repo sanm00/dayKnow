@@ -2,7 +2,9 @@
 
 [简体中文](CHANGELOG.md) | **English**
 
-## Unreleased
+## 1.1.0 (Unreleased)
+
+- Added space inventory, rename and archive, on-demand sync, batch review, backlinks, backup, restore, export and TUI space selection.
 
 - Explicit `-space` selection replaces Git auto-detection. Reads default to global. Use one target for creation and repeat the flag for combined searches.
 - Added `dk import` and `Client.Import` with preview, deduplication, source tracking, draft revisions and per-file error reporting.

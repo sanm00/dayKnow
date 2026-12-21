@@ -10,6 +10,10 @@ import (
 	"github.com/sanm00/dayKnow/internal/project"
 )
 
+func validSelector(name string) bool {
+	return name != "" && !strings.HasPrefix(name, "-") && strings.TrimSpace(name) == name && utf8.ValidString(name) && strings.IndexFunc(name, unicode.IsControl) < 0
+}
+
 type target struct{ name, dir string }
 
 // Bare names never depend on what exists in the current directory.
@@ -28,16 +32,26 @@ func (s *Store) selectSpaces(ctx context.Context, o Options) error {
 			s.keys = append(s.keys, key)
 		}
 	}
+	c, e := s.catalog()
+	if e != nil {
+		return e
+	}
 	for _, name := range o.Spaces {
-		if name == "" || strings.HasPrefix(name, "-") || strings.TrimSpace(name) != name || !utf8.ValidString(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		if !validSelector(name) {
 			return fmt.Errorf("%w: invalid space name", ErrInvalid)
 		}
-		key, dir := "project-name-"+hash([]byte(name)), ""
+		key, dir := "", ""
 		if name == "." || name == ".." || strings.Contains(name, "/") {
 			var err error
 			dir, key, err = project.Resolve(ctx, name)
 			if err != nil {
 				return fmt.Errorf("%w: %v", ErrInvalid, err)
+			}
+		}
+		if dir == "" {
+			key, e = c.key(name)
+			if e != nil {
+				return e
 			}
 		}
 		if _, ok := s.targets[key]; !ok {
@@ -52,6 +66,9 @@ func (s *Store) selectSpaces(ctx context.Context, o Options) error {
 }
 
 func (s *Store) scopes(scope string) ([]string, error) {
+	if e := s.checkSpaces(false); e != nil {
+		return nil, e
+	}
 	if scope == "" {
 		return s.keys, nil
 	}

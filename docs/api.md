@@ -48,6 +48,8 @@ if err != nil { return err }
 if report.Failed > 0 { return fmt.Errorf("%d import errors", report.Failed) }
 ```
 
+`Client.Links(ctx, id)` 返回选定范围的引用、反向链接和相关推荐。`ImportOptions{Sync:true}` 可保存来源，传 nil 路径重扫。`SpaceReferences` 示例演示 DevFlow 在指定空间中构建任务上下文。
+
 ## CLI 与 JSON
 
 `dk search OAuth -space web -space api --global` 合并检索。结果含 `scope`，项目笔记另含 `space`。默认读取全局，创建和导入必须指定唯一目标。兼容旧版 `--scope global` 和 `--scope personal`，单独传 `--scope project` 会报错。
@@ -74,10 +76,10 @@ YAML 文件头保存 id、title、type 和可选的 tags、task、commit、files
 
 ## MCP
 
-先初始化知识库。指定一个空间时允许提交草稿。多个空间或带 `--global` 时只提供四个读取工具。
+先初始化知识库。指定一个空间时允许提交草稿。多个空间或带 `--global` 时只提供五个读取工具。
 
 ```json
 {"mcpServers":{"dayknow":{"command":"dk","args":["mcp","-space","web"]}}}
 ```
 
-工具包括 get_context(query?, tokens?)、list_knowledge()、search_knowledge(query)、get_knowledge(id)、propose_knowledge(content) 和 propose_update(id, revision, content)。写入仅限项目草稿。服务使用标准输入输出，不监听网络端口，也不允许任意读取文件。请在本地终端审核。客户端负责控制工具结果的对外转发。
+工具包括 get_context(query?, tokens?)、list_knowledge()、search_knowledge(query)、get_knowledge(id)、get_links(id)、propose_knowledge(content) 和 propose_update(id, revision, content)。写入仅限项目草稿。服务使用标准输入输出，不监听网络端口，也不允许任意读取文件。请在本地终端审核。客户端负责控制工具结果的对外转发。

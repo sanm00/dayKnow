@@ -88,3 +88,59 @@ func TestHybridPrivacy(t *testing.T) {
 		t.Fatal("cross-model leak")
 	}
 }
+
+// Synthetic embeddings make nearest-neighbor, RRF and reranking checks
+// reproducible offline, without provider credentials or real notes.
+func TestChineseRanking(t *testing.T) {
+	ctx := t.Context()
+	db := library(t, t.TempDir(), "demo")
+	db.Config.Remote.Enabled = true
+	db.Config.Remote.KeyEnv = "DK_TEST_KEY"
+	db.Config.Remote.BaseURL = "https://test.invalid/v1"
+	t.Setenv("DK_TEST_KEY", "synthetic")
+	prev := http.DefaultTransport
+	defer func() { http.DefaultTransport = prev }()
+	http.DefaultTransport = transport(func(r *http.Request) (*http.Response, error) {
+		body, err := io.ReadAll(r.Body)
+		must(t, err)
+		out := `{"data":[{"embedding":[1,0]}]}`
+		if r.URL.Path == "/v1/rerank" {
+			out = `{"results":[{"index":1,"relevance_score":1},{"index":0,"relevance_score":0}]}`
+		} else if strings.Contains(string(body), "sqlite") {
+			out = `{"data":[{"embedding":[0,1]}]}`
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(out))}, nil
+	})
+	exact := publish(t, db, Proposal{Content: "数据库写锁 sqlite"})
+	semantic := publish(t, db, Proposal{Content: "并发事务串行提交"})
+	for _, n := range []Note{exact, semantic} {
+		must(t, db.Authorize(ctx, n, "embed", false))
+		must(t, db.Authorize(ctx, n, "rerank", false))
+	}
+	count, e := db.Embed(ctx, "")
+	must(t, e)
+	if count != 2 {
+		t.Fatal(count)
+	}
+	opts := SearchOptions{Query: "写锁"}
+	hits, e := db.Search(ctx, opts)
+	must(t, e)
+	if len(hits) != 1 || hits[0].ID != exact.ID {
+		t.Fatal(hits)
+	}
+	for _, tc := range []struct {
+		q        string
+		rerank   bool
+		mode, id string
+	}{
+		{"事务隔离级别", false, "hybrid", semantic.ID},
+		{"写锁", false, "hybrid", exact.ID},
+		{"写锁", true, "reranked", semantic.ID},
+	} {
+		result, e := db.Hybrid(ctx, SearchOptions{Query: tc.q, Limit: 1}, tc.rerank)
+		must(t, e)
+		if result.Mode != tc.mode || len(result.Items) != 1 || result.Items[0].ID != tc.id {
+			t.Fatal(tc, result)
+		}
+	}
+}

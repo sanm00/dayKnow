@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +21,7 @@ import (
 // ImportOptions controls local draft creation. The zero value scans recursively
 // and deduplicates exact content in the destination scope.
 type ImportOptions struct {
+	Sync                             bool
 	Scope, Type                      string
 	Tags                             []string
 	DryRun, Shallow, AllowDuplicates bool
@@ -48,6 +50,11 @@ func ImportFiles(ctx context.Context, lib Options, paths []string, o ImportOptio
 	return s.Import(ctx, paths, o)
 }
 
+type syncPlan struct {
+	Paths   []string
+	Options ImportOptions
+}
+
 type sourceRecord struct {
 	id, revision, digest, status string
 }
@@ -64,7 +71,7 @@ func (s *Store) Import(ctx context.Context, paths []string, o ImportOptions) (Im
 	if err := s.singleTarget(); err != nil {
 		return ImportReport{}, err
 	}
-	if len(paths) == 0 {
+	if len(paths) == 0 && !o.Sync {
 		return ImportReport{}, ErrInvalid
 	}
 	if o.Scope == "" {
@@ -84,6 +91,22 @@ func (s *Store) Import(ctx context.Context, paths []string, o ImportOptions) (Im
 		report: ImportReport{DryRun: o.DryRun, Items: []ImportItem{}},
 	}
 	run := func() error {
+		syncFile := filepath.Join(s.home, "sync", b.key+".json")
+		remember := o.Sync && len(paths) > 0 && !o.DryRun
+		if o.Sync && len(paths) == 0 {
+			raw, err := os.ReadFile(syncFile)
+			if err != nil {
+				return fmt.Errorf("%w: specify import paths for first sync: %v", ErrInvalid, err)
+			}
+			var saved syncPlan
+			if err = json.Unmarshal(raw, &saved); err != nil || len(saved.Paths) == 0 {
+				return ErrInvalid
+			}
+			paths = saved.Paths
+			o.Shallow, o.AllowDuplicates, o.Type, o.Tags = saved.Options.Shallow, saved.Options.AllowDuplicates, saved.Options.Type, saved.Options.Tags
+			b.opt = o
+		}
+
 		// Pending revisions take precedence over their published versions.
 		for _, dir := range []string{"notes", "trash", "drafts"} {
 			entries, e := os.ReadDir(filepath.Join(home, dir, b.key))
@@ -123,6 +146,21 @@ func (s *Store) Import(ctx context.Context, paths []string, o ImportOptions) (Im
 				}
 				b.failure(path, e)
 			}
+		}
+		if remember && b.report.Failed == 0 {
+			roots := make([]string, len(paths))
+			for i, path := range paths {
+				p, e := filepath.Abs(path)
+				if e != nil {
+					return e
+				}
+				roots[i] = p
+			}
+			raw, e := json.Marshal(syncPlan{roots, o})
+			if e != nil {
+				return e
+			}
+			return write(syncFile, raw, true)
 		}
 		return nil
 	}

@@ -62,7 +62,7 @@ func Init(ctx context.Context, o Options) error {
 	return s.Close()
 }
 
-const Version = "1.0.0"
+const Version = "1.1.0"
 
 // ProposeUpdate takes the current revision and the complete replacement proposal.
 // Fetch the existing note and edit its Proposal to preserve metadata.
@@ -95,4 +95,11 @@ func (c *Client) Import(ctx context.Context, paths []string, o ImportOptions) (I
 		return ImportReport{}, ErrInvalid
 	}
 	return c.s.Import(ctx, paths, o)
+}
+
+type Relations = store.Relations
+
+// Links lists visible references, backlinks and related metadata.
+func (c *Client) Links(ctx context.Context, id string) (Relations, error) {
+	return c.s.Links(ctx, id, "")
 }

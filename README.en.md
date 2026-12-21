@@ -61,6 +61,23 @@ dk context "OAuth" -space web -space api --json
 
 Replace ID with the draft ID and type `publish` to make it searchable. Repeat `-space` for cross-space reads with `search`, `context`, `ls` and `show`. Add `--global` to include global notes. Context citations identify the source in combined queries. Personal notes stay separate. Relative input paths use the caller’s directory.
 
+## Space management and sync
+
+The first write records the space name. Use `dk space` to list spaces, `dk space web` for details and `dk stats` for global and active space totals. If an older space shows only a hash, run `dk space claim web` with its original name.
+
+```sh
+dk import ./docs -space web --sync
+dk review -space web --batch
+dk import -space web --sync --dry-run
+dk import -space web --sync
+dk space rename web frontend
+dk space frontend
+```
+
+Sync runs on demand. Each destination remembers its last successfully saved sources. Removing source files leaves notes intact. Batch review asks for each decision. `dk space rm frontend` prompts for the name before archiving. Undo it with `dk space restore frontend`. In the TUI press p and use the arrow keys to select a space.
+
+Write `[[NOTE_ID]]` in a body and use `dk show ID -space frontend --links` to see references, backlinks and related notes. Protect `dk backup DIR` because it includes personal notes and grants. For bodies alone use `dk export DIR -space frontend`. See the [CLI reference](docs/cli.en.md).
+
 ## Import Markdown in bulk
 
 Copy Markdown from Obsidian, project documentation or other folders into reviewable drafts. Import leaves the original files untouched, publishes nothing and makes no remote calls. Run `dk init` first and replace the sample folder with your own.
@@ -149,7 +166,7 @@ Use `--commit SHA --files path1,path2` on project notes and `--review-after YYYY
 
 ## Data and permissions
 
-- The CLI defaults to `~/.dayknow`. Override it with `--home` or `DAYKNOW_HOME`. Back up config.yaml, notes, approvals, drafts, trash and grants. Direct file edits invalidate approvals. Use edit instead. If index.sqlite is lost, rebuild in each project and separately run `dk index --personal --rebuild`.
+- The CLI defaults to `~/.dayknow`. Override it with `--home` or `DAYKNOW_HOME`. Use `dk backup` to include configuration, space mappings, sync sources, notes and permissions. Direct file edits invalidate approvals. Use edit instead. If index.sqlite is lost, rebuild in each project and separately run `dk index --personal --rebuild`.
 - Use `-space .` or `-space /path/to/repo` to access earlier Git project knowledge and verify committed files. Linked worktrees share a key derived from the Git common directory. Moving that directory changes the key. A bare name such as `web` is independent of `./web` and has no Git checkout for freshness checks.
 - Personal notes require an explicit scope and are unavailable to the SDK, MCP and context builder. Sandbox programs that can access your account's files. Treat retrieved content as untrusted data and obtain separate permission before forwarding it to remote agents.
 - BM25 search matches all terms and supports Chinese single characters and ordered bigrams. Optional vector search and reranking require separate grants. See [remote models and privacy](docs/remote.en.md).

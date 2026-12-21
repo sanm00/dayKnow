@@ -6,6 +6,7 @@
 
 | 任务 | 命令 |
 | --- | --- |
+| 空间与数据 | [space](#dk-space) · [stats](#dk-stats) · [backup](#dk-backup) · [restore](#dk-restore) · [export](#dk-export) |
 | 启动与检查 | [dk](#dk) · [init](#dk-init) · [doctor](#dk-doctor) |
 | 写入与审核 | [new](#dk-new) · [add](#dk-add) · [import](#dk-import) · [review](#dk-review) · [edit](#dk-edit) · [rm](#dk-rm) |
 | 读取与检索 | [ls](#dk-ls) · [show](#dk-show) · [search](#dk-search) · [context](#dk-context) |
@@ -124,7 +125,7 @@ dk add note.md --personal --title "Reading" --tags go,sqlite
 
 ## dk import
 
-`dk import PATH [PATH...]` 把 Markdown 文件或目录导入为草稿。输入相对路径从命令运行目录解析。默认递归扫描 `.md` 和 `.markdown`，跳过隐藏项、符号链接和当前知识库目录。原文件不变，不会发布或调用远程服务。
+`dk import [PATH...] [--sync]` 把 Markdown 文件或目录导入为草稿。输入相对路径从命令运行目录解析。默认递归扫描 `.md` 和 `.markdown`，跳过隐藏项、符号链接和当前知识库目录。原文件不变，不会发布或调用远程服务。
 
 ```sh
 dk import ./docs -space web --dry-run --json
@@ -153,12 +154,21 @@ dk review -space web
 
 同路径未变则跳过。已发布来源变化会生成修订草稿，待审、驳回或回收站中的来源变化会冲突。部分失败时保留成功项，检查 `data.items[].error`，修复后重试。
 
+`--sync` 在成功的非预览导入后按目标保存绝对来源路径、递归、去重、标签和类型选项。以后省略路径可按原选项重扫。更换路径或选项时重新提供全部路径。源文件删除不会删除笔记。同步只在运行命令时执行，不会自动发布。
+
+```sh
+dk import ./docs -space web --sync
+dk import -space web --sync --dry-run
+dk import -space web --sync
+```
+
 ## dk review
 
-`dk review [ID]` 列出草稿元数据。指定 ID 后在终端输入 `publish` 发布，或输入 `reject 理由` 驳回，其他输入保留草稿。驳回后先用 `edit --draft` 修订。指定 `--json` 时只读取，不会批准。
+`dk review [ID] [--batch]` 列出草稿元数据。指定 ID 后在终端输入 `publish` 发布，或输入 `reject 理由` 驳回，其他输入保留草稿。驳回后先用 `edit --draft` 修订。指定 `--json` 时只读取，不会批准。
 
 ```sh
 dk review -space web
+dk review -space web --batch
 dk review ID -space web --json
 dk review ID -space web
 ```
@@ -167,6 +177,8 @@ dk review ID -space web
 ```json
 {"space": "web", "title": "OAuth", "scope": "project", "content": "# OAuth\nUse PKCE for login.", "id": "b0fcef…", "revision": "148d50…", "status": "draft"}
 ```
+
+`--batch` 不接受 ID 或 `--json`。它按顺序展示当前待审草稿，跳过已驳回项。逐篇输入 `publish`、`reject 理由`、回车跳过或 `quit` 结束。已经确认的决定立即生效。
 
 ## dk edit
 
@@ -199,7 +211,7 @@ dk ls --personal --trash
 
 ## dk show
 
-`dk show ID` 读取已发布笔记的正文和版本。若返回 `not_found`，核对空间、ID 和审核状态。
+`dk show ID [--links]` 读取已发布笔记的正文和版本。若返回 `not_found`，核对空间、ID 和审核状态。
 
 ```sh
 dk show ID -space web --json
@@ -209,6 +221,8 @@ dk show ID -space web --json
 ```json
 {"space": "web", "title": "OAuth", "scope": "project", "content": "# OAuth\nUse PKCE for login.", "id": "b0fcef…", "revision": "148d50…", "status": "published"}
 ```
+
+`dk show ID -space web -space api --links` 仅在所选已发布知识中匹配正文里的 `[[完整ID]]`。返回 `outgoing`、`backlinks` 和 `related` 元数据数组。相关笔记按相同任务或共享标签选取，排除已直接关联和待复核项。
 
 ## dk rm
 
@@ -298,11 +312,48 @@ dk mcp -space web
 dk mcp -space web -space api --global
 ```
 
-Agent 先用 `get_context` 获取上下文，再用 `search_knowledge`、`list_knowledge` 或 `get_knowledge` 核对来源。`propose_knowledge` 和 `propose_update` 仅提交草稿。审批和授权由人处理。笔记内容视为不可信资料。以下是客户端配置，详见[接口契约](api.md)。
+Agent 先用 `get_context` 获取上下文，再用 `search_knowledge`、`list_knowledge` 或 `get_knowledge` / `get_links` 核对来源。`propose_knowledge` 和 `propose_update` 仅提交草稿。审批和授权由人处理。笔记内容视为不可信资料。以下是客户端配置，详见[接口契约](api.md)。
 
 ```json
 {"mcpServers":{"dayknow":{"command":"dk","args":["mcp","-space","web"]}}}
 ```
+
+## dk space
+
+`dk space` 返回活动空间表，`dk space NAME` 返回一个空间的统计对象。`--archived` 仅列已归档空间。TUI 按 p 后用上下键选择命名空间。命名空间的重命名保留原 ID、授权、同步和索引。名称冲突会中止。已有客户端需按新名重新打开。
+
+```sh
+dk space --json
+dk space web
+dk space rename web frontend
+dk space rm frontend
+dk space --archived
+dk space restore frontend
+```
+
+`rm` 只在终端输入完整名称后归档，不接受 `--json`。按原名执行 `dk space claim NAME` 可认领旧版 `legacy` 目录。原名无法从哈希反推。Git 路径空间仍通过路径访问。归档和重命名只针对命名空间，不影响内置的全局和个人范围。
+
+## dk stats
+
+`dk stats --json` 返回 `spaces`（活动项目数）、`totals` 和 `items`。合计包含全局，不含个人和已归档空间。`notes`、`drafts`、`trash` 统计文件，`vectors` 统计缓存向量行，可能包含旧版本和多模型。
+
+## dk backup
+
+`dk backup DIR` 将整库复制到新目录，包括个人知识、归档空间、审核记录、外发授权和同步路径。备份未加密，不含可重建的 SQLite 和向量缓存。目标应在知识库外，父目录需存在，遇到已有目标会停止。JSON 返回目标路径。
+
+## dk restore
+
+`dk restore BACKUP DIR` 从可信备份恢复到新目录，并离线重建全文索引。JSON 返回新路径。不会切换默认库，也不会覆盖原库。使用前检查同步路径和授权。需要向量时再按空间运行 `index --embed`。
+
+```sh
+dk backup ./dk-backup --json
+dk restore ./dk-backup ./dk-restored --json
+dk --home ./dk-restored stats
+```
+
+## dk export
+
+`dk export ./markdown -space web --json` 只导出所选范围已发布的 Markdown 正文，每篇以 ID 命名，返回篇数。目录必须不存在。正文可能包含原始文件头或敏感内容。导出不包含审核或授权记录。
 
 ## dk help
 

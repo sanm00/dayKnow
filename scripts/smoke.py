@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory() as home:
             send("notifications/initialized", {})
             tools = send("tools/list", {}, 2)["tools"]
             names = {item["name"] for item in tools}
-            reads = {"get_context", "list_knowledge", "get_knowledge", "search_knowledge"}
+            reads = {"get_links", "get_context", "list_knowledge", "get_knowledge", "search_knowledge"}
             if extra:
                 assert names == reads
                 p.stdin.close()
@@ -75,7 +75,7 @@ with tempfile.TemporaryDirectory() as home:
         note.write_text("# Project import", encoding="utf-8")
         args = ["import", os.path.relpath(note), "-space", space]
         assert run(*args, "--dry-run")["created"] == 1
-        assert run(*args, "--scope", "project")["created"] == 1
+        assert run(*args, "--sync", "--scope", "project")["created"] == 1
         assert len(run("review", "-space", space)) == 2
         assert len(run("review")) == 2
         assert not run("review", "--space", "other")
@@ -91,4 +91,16 @@ with tempfile.TemporaryDirectory() as home:
             fail = subprocess.run([binary, "import", str(note), *flags, "--json"],
                                   text=True, capture_output=True, timeout=15)
             assert fail.returncode == 2 and not json.loads(fail.stdout)["ok"]
-    print("CLI, import and MCP smoke tests passed")
+        assert run("import", "-space", space, "--sync")["skipped"] == 1
+        assert run("space", space)["drafts"] == 2
+        run("space", "rename", space, "frontend")
+        assert run("space", "frontend")["drafts"] == 2
+        assert run("stats")["totals"]["drafts"] == 5
+        assert not run("review", "-space", space)
+        assert run("import", "-space", "frontend", "--sync")["skipped"] == 1
+        backup, restored = Path(folder) / "backup", Path(folder) / "restored"
+        run("backup", str(backup))
+        run("restore", str(backup), str(restored))
+        assert run("stats", "--home", str(restored)) == run("stats")
+        assert len(run("review", "--home", str(restored), "--personal")) == 1
+    print("CLI, import, spaces, backup and MCP smoke tests passed")

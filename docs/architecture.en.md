@@ -11,6 +11,8 @@ One Go executable provides a Cobra CLI, a Bubble Tea and Glamour TUI and a stdio
 ```text
 ~/.dayknow/
   config.yaml
+  spaces.json
+  sync/<owner>.json
   notes/{global,personal,project-<key>}/
   drafts/<owner>/
   trash/<owner>/
@@ -21,7 +23,7 @@ One Go executable provides a Cobra CLI, a Bubble Tea and Glamour TUI and a stdio
 
 Use 0700 for directories and 0600 for files. Markdown stores content and metadata. Separate local policy files hold approval digests and outbound grants. Back up these files. SQLite can be discarded. Deny outbound use if grants are missing and require review if an approval digest is absent.
 
-A bare `-space` name maps to `project-name-` plus its SHA-256 digest. Only explicit Git paths use the legacy key derived from the canonical Git common directory. Combined reads filter by the selected owners before applying the result limit. All writes require a single destination.
+`spaces.json` maps names and archive status to stable directory keys. On first write a bare `-space` name defaults to `project-name-` plus its SHA-256 digest. Only explicit Git paths use the legacy key derived from the canonical Git common directory. Combined reads filter by the selected owners before applying the result limit. All writes require a single destination.
 
 ### Managed Markdown example
 

@@ -9,5 +9,6 @@
 | 0.3.0 | Skill, MCP, task context and freshness checks |
 | 0.4.0 | Terminal browsing and review |
 | 1.0.0 | API contracts, cross-platform builds, installation and release verification |
+| 1.1.0 | Space management, sync, review, retrieval validation, links and backups |
 
 See the [changelog](CHANGELOG.en.md) for delivered features and limitations.

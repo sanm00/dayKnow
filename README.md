@@ -61,6 +61,23 @@ dk context "OAuth" -space web -space api --json
 
 将 ID 换成草稿 ID，在终端输入 `publish` 后即可搜索。用 `search`、`context`、`ls` 和 `show` 跨空间读取时，重复指定 `-space`，需要全局知识时再加 `--global`。合并查询的上下文会标明引用来源。个人知识只能单独使用。相对输入路径始终按运行命令的目录解析。
 
+## 空间管理与同步
+
+首次写入会记录空间名。`dk space` 列出空间，`dk space web` 查看详情，`dk stats` 汇总全局和活动空间。旧版空间若只显示哈希，可用 `dk space claim web` 按原名认领。
+
+```sh
+dk import ./docs -space web --sync
+dk review -space web --batch
+dk import -space web --sync --dry-run
+dk import -space web --sync
+dk space rename web frontend
+dk space frontend
+```
+
+同步由命令触发，每个目标记住最近一次成功保存的来源。源文件删除不会删除笔记。批量审核仍需逐篇确认。`dk space rm frontend` 需要输入空间名确认归档，可用 `dk space restore frontend` 恢复。按 p 后用上下键选择 TUI 空间。
+
+正文写入 `[[笔记ID]]` 后，通过 `dk show ID -space frontend --links` 查看引用、反向链接和相关笔记。`dk backup DIR` 包含个人知识及授权，请保管好备份。仅需分享正文时用 `dk export DIR -space frontend`。详见[命令手册](docs/cli.md)。
+
 ## 批量导入 Markdown
 
 已有 Obsidian 笔记、项目文档或其他 Markdown 文件时，可以直接复制为待审草稿。导入不会修改源文件、自动发布或调用远程模型。先执行 `dk init`，再把示例目录换成你的知识库路径。
@@ -149,7 +166,7 @@ dk search "SQLite" --hybrid --rerank --limit 5 --json
 
 ## 数据与权限
 
-- 默认目录为 `~/.dayknow`，CLI 支持 `--home` 和 `DAYKNOW_HOME`。备份 config.yaml、notes、approvals、drafts、trash 和 grants。手改已发布文件会导致审核摘要失效，请使用 edit。丢失 index.sqlite 后在每个项目重建，个人范围单独执行 `dk index --personal --rebuild`。
+- 默认目录为 `~/.dayknow`，CLI 支持 `--home` 和 `DAYKNOW_HOME`。用 `dk backup` 一并保存配置、空间映射、同步来源、笔记和权限文件。手改已发布文件会导致审核摘要失效，请使用 edit。丢失 index.sqlite 后在每个项目重建，个人范围单独执行 `dk index --personal --rebuild`。
 - 访问旧版 Git 项目知识或核对提交文件时，用 `-space .` 或 `-space /path/to/repo`。同一仓库的 worktree 按 Git 公共目录共享知识，移动公共目录会改变标识。`web` 与 `./web` 是两个独立空间。纯名称空间没有关联仓库，无法核对 Git 文件版本。
 - 个人知识需要显式选择，SDK、MCP 和上下文不开放个人范围。能直接读写同一用户文件的程序仍需要系统沙箱。笔记应作为参考数据，发送给外部 Agent 前需另行核实授权。
 - 默认按 BM25 排序，支持中文单字和连续双字短语，多词同时匹配。可选向量搜索与重排需要独立授权。详见[远程模型与隐私](docs/remote.md)。

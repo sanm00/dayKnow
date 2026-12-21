@@ -13,7 +13,11 @@ import (
 	"github.com/sanm00/dayKnow/internal/store"
 )
 
+const spaceMode = "↑↓ 选择空间或输入名称/路径（留空返回全局）"
+
 type model struct {
+	choices                                     []string
+	pick                                        int
 	ctx                                         context.Context
 	db                                          *store.Store
 	opts                                        store.Options
@@ -99,7 +103,7 @@ func (m *model) render() {
 func (m *model) submit() {
 	var e error
 	switch m.mode {
-	case "空间名或 Git 路径（留空返回全局）":
+	case spaceMode:
 		opts := m.opts
 		opts.Spaces = nil
 		opts.IncludeGlobal = false
@@ -151,6 +155,17 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "enter":
 				m.submit()
 				return m, nil
+			case "up", "down":
+				if m.mode == spaceMode && len(m.choices) > 0 {
+					if key == "down" {
+						m.pick = (m.pick + 1) % len(m.choices)
+					} else if m.pick <= 0 {
+						m.pick = len(m.choices) - 1
+					} else {
+						m.pick--
+					}
+					m.entry = m.choices[m.pick]
+				}
 			case "backspace":
 				if r := []rune(m.entry); len(r) > 0 {
 					m.entry = string(r[:len(r)-1])
@@ -176,7 +191,20 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.entry = m.query
 			m.reload()
 		case "p":
-			m.mode = "空间名或 Git 路径（留空返回全局）"
+			spaces, err := m.db.Inventory(m.ctx, false, false)
+			if err != nil {
+				m.message = err.Error()
+				break
+			}
+			m.choices = nil
+			for _, i := range spaces {
+				if i.Kind == "space" {
+					m.choices = append(m.choices, i.Name)
+				}
+			}
+			m.pick = -1
+
+			m.mode = spaceMode
 		case "tab":
 			m.drafts = !m.drafts
 			m.query = ""
@@ -263,7 +291,7 @@ func (m *model) View() string {
 		content = []string{"暂无内容"}
 	}
 	b.WriteString(strings.Join(content[m.offset:min(len(content), m.offset+max(1, rows))], "\n"))
-	footer := "/ 搜索 · ↑↓ 移动 · Enter 详情 · Tab 审核 · s 范围 · p 空间 · i 状态 · u 索引 · q 退出"
+	footer := "/ 搜索 · ↑↓ 移动 · Enter 详情 · Tab 审核 · s 范围 · p 选空间 · i 状态 · u 索引 · q 退出"
 	if m.detail && m.drafts {
 		footer = "↑↓ 滚动 · a 批准 · r 驳回 · Enter 返回"
 	}

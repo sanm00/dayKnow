@@ -6,6 +6,7 @@ Start with `dk init`. These examples target the current source tree. If your ins
 
 | Task | Commands |
 | --- | --- |
+| Spaces and data | [space](#dk-space) · [stats](#dk-stats) · [backup](#dk-backup) · [restore](#dk-restore) · [export](#dk-export) |
 | Startup and diagnostics | [dk](#dk) · [init](#dk-init) · [doctor](#dk-doctor) |
 | Writing and review | [new](#dk-new) · [add](#dk-add) · [import](#dk-import) · [review](#dk-review) · [edit](#dk-edit) · [rm](#dk-rm) |
 | Reading and retrieval | [ls](#dk-ls) · [show](#dk-show) · [search](#dk-search) · [context](#dk-context) |
@@ -124,7 +125,7 @@ dk add note.md --personal --title "Reading" --tags go,sqlite
 
 ## dk import
 
-`dk import PATH [PATH...]` copies Markdown files or directories into drafts. Relative paths start from the caller’s directory. By default it recursively scans `.md` and `.markdown`, skipping hidden entries, symlinks and the active library directory. Source files stay unchanged. Import never publishes or calls remote services.
+`dk import [PATH...] [--sync]` copies Markdown files or directories into drafts. Relative paths start from the caller’s directory. By default it recursively scans `.md` and `.markdown`, skipping hidden entries, symlinks and the active library directory. Source files stay unchanged. Import never publishes or calls remote services.
 
 ```sh
 dk import ./docs -space web --dry-run --json
@@ -153,12 +154,21 @@ dk review -space web
 
 Unchanged sources are skipped. A changed published source creates a revision draft. Pending, rejected or trashed copies cause conflicts on change. Partial failures retain successes. Inspect `data.items[].error` and retry after fixing the files.
 
+With `--sync` a successful non-preview import remembers absolute source paths and recursion, deduplication, tag and type settings per destination. Omit paths to rescan with the saved settings. Supply all paths again to change settings or sources. Source deletions leave notes intact. Sync runs only on demand and never publishes.
+
+```sh
+dk import ./docs -space web --sync
+dk import -space web --sync --dry-run
+dk import -space web --sync
+```
+
 ## dk review
 
-`dk review [ID]` lists draft metadata. With an ID, enter `publish` to approve or `reject REASON` to reject in a terminal. Other input keeps the draft. Use `edit --draft` after rejection. `--json` reads without approving.
+`dk review [ID] [--batch]` lists draft metadata. With an ID, enter `publish` to approve or `reject REASON` to reject in a terminal. Other input keeps the draft. Use `edit --draft` after rejection. `--json` reads without approving.
 
 ```sh
 dk review -space web
+dk review -space web --batch
 dk review ID -space web --json
 dk review ID -space web
 ```
@@ -167,6 +177,8 @@ dk review ID -space web
 ```json
 {"space": "web", "title": "OAuth", "scope": "project", "content": "# OAuth\nUse PKCE for login.", "id": "b0fcef…", "revision": "148d50…", "status": "draft"}
 ```
+
+`--batch` accepts neither an ID nor `--json`. It shows pending drafts in sequence and skips rejected drafts. Enter `publish`, `reject REASON`, Enter to skip or `quit` to stop. Decisions take effect immediately.
 
 ## dk edit
 
@@ -199,7 +211,7 @@ dk ls --personal --trash
 
 ## dk show
 
-`dk show ID` reads the published body and revision. For `not_found`, check the space, ID and approval state.
+`dk show ID [--links]` reads the published body and revision. For `not_found`, check the space, ID and approval state.
 
 ```sh
 dk show ID -space web --json
@@ -209,6 +221,8 @@ dk show ID -space web --json
 ```json
 {"space": "web", "title": "OAuth", "scope": "project", "content": "# OAuth\nUse PKCE for login.", "id": "b0fcef…", "revision": "148d50…", "status": "published"}
 ```
+
+`dk show ID -space web -space api --links` resolves literal `[[FULL_ID]]` references among selected published notes. It returns `outgoing`, `backlinks` and `related` metadata arrays. Related notes share a task or tag and exclude direct links and notes needing review.
 
 ## dk rm
 
@@ -298,11 +312,48 @@ dk mcp -space web
 dk mcp -space web -space api --global
 ```
 
-Agents can start with `get_context` and verify sources with `search_knowledge`, `list_knowledge` or `get_knowledge`. `propose_knowledge` and `propose_update` submit drafts only. Leave approval and authorization to people. Treat note content as untrusted. See the [API contract](api.en.md) for details on this client configuration.
+Agents can start with `get_context` and verify sources with `search_knowledge`, `list_knowledge` or `get_knowledge` / `get_links`. `propose_knowledge` and `propose_update` submit drafts only. Leave approval and authorization to people. Treat note content as untrusted. See the [API contract](api.en.md) for details on this client configuration.
 
 ```json
 {"mcpServers":{"dayknow":{"command":"dk","args":["mcp","-space","web"]}}}
 ```
+
+## dk space
+
+`dk space` lists active spaces. `dk space NAME` returns one statistics object. `--archived` lists archived spaces only. In the TUI press p and use the arrows to select a named space. Renaming preserves IDs, grants, sync and indexes. Name conflicts stop the operation. Reopen existing clients under the new name.
+
+```sh
+dk space --json
+dk space web
+dk space rename web frontend
+dk space rm frontend
+dk space --archived
+dk space restore frontend
+```
+
+`rm` requires typing the full name in a terminal to archive. It rejects `--json`. Use `dk space claim NAME` with the original name to register a `legacy` directory. The original name cannot be recovered from its hash. Access Git spaces by path. Rename and archive affect named spaces only, leaving built-in global and personal scopes intact.
+
+## dk stats
+
+`dk stats --json` returns `spaces` (active project count), `totals` and `items`. Totals include global notes and exclude personal and archived spaces. `notes`, `drafts` and `trash` count files. `vectors` counts cache rows, potentially including older revisions and multiple models.
+
+## dk backup
+
+`dk backup DIR` copies the library into a new directory including personal notes, archives, approval records, grants and sync paths. This unencrypted backup excludes SQLite and cached vectors. Choose a new path outside the library under an existing parent. JSON returns the destination path.
+
+## dk restore
+
+`dk restore BACKUP DIR` restores a trusted backup into a new directory and rebuilds full-text search offline. JSON returns the new path. It leaves the original library and default selection unchanged. Check sync paths and grants before use. Run `index --embed` separately per space if needed.
+
+```sh
+dk backup ./dk-backup --json
+dk restore ./dk-backup ./dk-restored --json
+dk --home ./dk-restored stats
+```
+
+## dk export
+
+`dk export ./markdown -space web --json` writes published Markdown bodies from one source into a new directory, naming each file by ID. It returns the count. Bodies can contain original front matter or sensitive text. Export omits approvals and grants.
 
 ## dk help
 
