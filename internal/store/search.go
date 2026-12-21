@@ -11,6 +11,7 @@ import (
 const schema = `
 PRAGMA busy_timeout=5000;
 PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS vectors(space TEXT,owner TEXT,id TEXT,revision TEXT,chunk TEXT,vec BLOB,PRIMARY KEY(space,owner,id,revision,chunk));
 CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5(
  owner UNINDEXED, id UNINDEXED, revision UNINDEXED, title, body
 );`
@@ -75,7 +76,7 @@ type Hit struct {
 	Snippet string `json:"snippet"`
 }
 
-func (s *Store) Search(ctx context.Context, o SearchOptions) ([]Hit, error) {
+func (s *Store) keyword(ctx context.Context, o SearchOptions) ([]Hit, error) {
 	keys, err := s.scopes(o.Scope)
 	if err != nil {
 		return nil, err

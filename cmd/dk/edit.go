@@ -168,3 +168,31 @@ func (c *cli) move(ctx context.Context, s *store.Store, id string) error {
 	}
 	return s.Move(ctx, id, c.scope, rev, c.restore)
 }
+
+func (c *cli) authorize(ctx context.Context, s *store.Store, id, purpose string) error {
+	if c.json || !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+		return store.ErrInvalid
+	}
+	n, e := s.Get(ctx, id, c.scope)
+	if e != nil {
+		return e
+	}
+	r := s.Config.Remote
+	model := r.Embedding
+	if purpose == "rerank" {
+		model = r.Rerank
+	}
+	action := "authorize"
+	if c.revoke {
+		action = "revoke"
+	}
+	fmt.Printf("%q %q %q\n%s\n%s\n输入 %s 确认 > ", r.BaseURL, model, purpose, n.Revision, safe(n.Content), action)
+	line, e := bufio.NewReader(os.Stdin).ReadString('\n')
+	if e != nil {
+		return e
+	}
+	if strings.TrimSpace(line) != action {
+		return fmt.Errorf("已取消")
+	}
+	return s.Authorize(ctx, n, purpose, c.revoke)
+}

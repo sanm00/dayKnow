@@ -21,6 +21,7 @@ import (
 
 type object map[string]any
 type cli struct {
+	hybrid, rerank, embed, revoke   bool
 	rev, file, task, commit, date   string
 	pin, draft, yes, restore, trash bool
 	tags, files                     []string
@@ -95,9 +96,15 @@ func (c *cli) root() *cobra.Command {
 	add("review [ID]", "列出草稿或在终端审核指定草稿", 0, 1, true)
 	add("ls", "列出已发布知识", 0, 0, true).Flags().BoolVar(&c.trash, "trash", false, "列出回收站")
 	add("show ID", "读取笔记", 1, 1, true)
-	add("search QUERY", "本地全文检索", 1, 1, true).Flags().IntVar(&c.limit, "limit", 0, "最大结果数")
+	add("authorize ID embed|rerank", "授权当前版本正文或撤销授权", 2, 2, true).Flags().BoolVar(&c.revoke, "revoke", false, "撤销")
+	search := add("search QUERY", "全文或混合检索", 1, 1, true)
+	search.Flags().BoolVar(&c.hybrid, "hybrid", false, "允许远程向量化本次查询")
+	search.Flags().BoolVar(&c.rerank, "rerank", false, "允许重排查询和已授权片段，需 --hybrid")
+	search.Flags().IntVar(&c.limit, "limit", 0, "最大结果数")
 	add("context [QUERY]", "生成带引用的上下文", 0, 1, false).Flags().IntVar(&c.budget, "budget", 0, "最大字符数")
-	add("index", "更新检索索引", 0, 0, true).Flags().BoolVar(&c.rebuild, "rebuild", false, "重新索引全部可见笔记")
+	idx := add("index", "更新检索索引", 0, 0, true)
+	idx.Flags().BoolVar(&c.embed, "embed", false, "为已授权正文生成向量")
+	idx.Flags().BoolVar(&c.rebuild, "rebuild", false, "重新索引全部可见笔记")
 	add("doctor", "检查配置和 SQLite FTS5", 0, 0, false)
 	return r
 }
@@ -120,9 +127,16 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 	case "doctor":
 		_, err = s.Search(ctx, store.SearchOptions{Query: "dayknow"})
 		data = "配置和 SQLite FTS5 可用"
+	case "authorize":
+		return c.authorize(ctx, s, arg, args[1])
 	case "index":
 		err = s.Index(ctx, c.scope, c.rebuild)
 		data = "索引已更新"
+		if err == nil && c.embed {
+			var count int
+			count, err = s.Embed(ctx, c.scope)
+			data = object{"embedded_chunks": count}
+		}
 	case "add", "new", "edit":
 		data, err = c.compose(cmd, s, arg)
 	case "rm":
@@ -157,7 +171,24 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 		}
 		data = notes
 	case "search":
-		data, err = s.Search(ctx, store.SearchOptions{Query: arg, Limit: c.limit, Scope: c.scope})
+		o := store.SearchOptions{Query: arg, Limit: c.limit, Scope: c.scope}
+		if c.hybrid {
+			result, e := s.Hybrid(ctx, o, c.rerank)
+			if e != nil {
+				return e
+			}
+			if c.json {
+				return json.NewEncoder(os.Stdout).Encode(object{"schema_version": 1, "ok": true, "mode": result.Mode, "data": result.Items, "warnings": result.Warnings})
+			}
+			for _, w := range result.Warnings {
+				fmt.Fprintln(os.Stderr, w)
+			}
+			data = result.Items
+		} else if c.rerank {
+			return store.ErrInvalid
+		} else {
+			data, err = s.Search(ctx, o)
+		}
 	case "context":
 		data, err = s.BuildContext(ctx, store.ContextOptions{Task: arg, Budget: c.budget})
 	}

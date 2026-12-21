@@ -62,7 +62,7 @@ func Init(ctx context.Context, o Options) error {
 	return s.Close()
 }
 
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 // ProposeUpdate takes the current revision and the complete replacement proposal.
 // Fetch the existing note and edit its Proposal to preserve metadata.
@@ -71,4 +71,15 @@ func (c *Client) ProposeUpdate(ctx context.Context, id, revision string, p Propo
 		return Note{}, ErrInvalid
 	}
 	return c.s.Revise(ctx, id, revision, p, false)
+}
+
+type Results = store.Results
+
+// Hybrid permits sending this query to the configured embedding service.
+// Set rerank only when this query may also be sent to the reranker.
+func (c *Client) Hybrid(ctx context.Context, o SearchOptions, rerank bool) (Results, error) {
+	if o.Scope == "personal" {
+		return Results{}, ErrInvalid
+	}
+	return c.s.Hybrid(ctx, o, rerank)
 }
