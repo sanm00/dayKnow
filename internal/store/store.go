@@ -29,11 +29,18 @@ var (
 	validID     = regexp.MustCompile("^[a-f0-9]{32}$")
 )
 
-type Options struct{ Home, WorkDir string }
+type Options struct {
+	Home, WorkDir string
+	// Spaces selects named spaces or explicit Git paths. An empty selection reads global notes.
+	Spaces        []string
+	IncludeGlobal bool
+}
 type Store struct {
-	Config                 config.Config
-	home, project, workDir string
-	db                     *sql.DB
+	Config  config.Config
+	home    string
+	keys    []string
+	targets map[string]target
+	db      *sql.DB
 }
 type Proposal struct {
 	Tags        []string `yaml:"tags,omitempty" json:"tags,omitempty"`
@@ -49,6 +56,9 @@ type Proposal struct {
 	Content string `yaml:"-" json:"content,omitempty"`
 }
 type Note struct {
+	Space string `yaml:"-" json:"space,omitempty"`
+	owner string
+
 	Source     string `yaml:"source,omitempty" json:"source,omitempty"`
 	SourceKey  string `yaml:"source_key,omitempty" json:"-"`
 	SourceHash string `yaml:"source_hash,omitempty" json:"-"`
@@ -80,6 +90,10 @@ func openLibrary(ctx context.Context, o Options, init bool) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	s := &Store{home: home}
+	if err := s.selectSpaces(ctx, o); err != nil {
+		return nil, err
+	}
 	cfg := filepath.Join(home, "config.yaml")
 	if init {
 		if err = os.MkdirAll(home, 0700); err != nil {
@@ -98,11 +112,8 @@ func openLibrary(ctx context.Context, o Options, init bool) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
-	key, err := project.Key(ctx, o.WorkDir)
-	if err != nil {
-		return nil, err
-	}
-	return &Store{workDir: o.WorkDir, home: home, project: key, Config: cfgData}, nil
+	s.Config = cfgData
+	return s, nil
 }
 
 // Open loads the library and its derived search index.
@@ -158,22 +169,6 @@ func write(path string, b []byte, replace bool) error {
 	}
 	return os.Link(f.Name(), path)
 }
-func (s *Store) scopes(scope string) ([]string, error) {
-	switch scope {
-	case "global", "personal":
-		return []string{scope}, nil
-	case "project":
-		if s.project != "" {
-			return []string{s.project}, nil
-		}
-	case "":
-		if s.project != "" {
-			return []string{s.project, "global"}, nil
-		}
-		return []string{"global"}, nil
-	}
-	return nil, fmt.Errorf("%w: choose a valid scope (project requires Git)", ErrInvalid)
-}
 func scopeName(key string) string {
 	if strings.HasPrefix(key, "project-") {
 		return "project"
@@ -184,6 +179,9 @@ func (s *Store) path(dir, key, id string) string { return filepath.Join(s.home, 
 
 func (s *Store) Propose(ctx context.Context, p Proposal) (Note, error) {
 	if err := ctx.Err(); err != nil {
+		return Note{}, err
+	}
+	if err := s.singleTarget(); err != nil {
 		return Note{}, err
 	}
 	if p.Scope == "" {
@@ -257,6 +255,7 @@ func (s *Store) read(dir, key, id string) (Note, error) {
 	}
 	n.Content = string(body)
 	n.Scope = scopeName(key)
+	n.owner, n.Space = key, s.targets[key].name
 	n.Revision = rev
 	n.Status = "published"
 	if dir == "trash" {
@@ -340,5 +339,5 @@ func (s *Store) fresh(ctx context.Context, n *Note) {
 	if n.Scope != "project" {
 		commit = ""
 	}
-	n.Freshness = project.Freshness(ctx, s.workDir, n.ReviewAfter, commit, n.Files)
+	n.Freshness = project.Freshness(ctx, s.targets[n.owner].dir, n.ReviewAfter, commit, n.Files)
 }

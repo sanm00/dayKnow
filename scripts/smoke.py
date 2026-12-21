@@ -15,38 +15,46 @@ with tempfile.TemporaryDirectory() as home:
         return json.loads(out.stdout)["data"]
 
     run("init")
-    draft = run("new", "Test", "--file", "-", body="test")
-    run("edit", draft["id"], "--draft", "--file", "-", body="updated")
-    assert run("review", draft["id"])["content"] == "updated"
-    with subprocess.Popen([binary, "mcp"], text=True, stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE) as p:
-        def send(method, params, ident=None):
-            msg = dict(jsonrpc="2.0", method=method, params=params)
-            if ident is not None:
-                msg["id"] = ident
-            print(json.dumps(msg), file=p.stdin, flush=True)
-            if ident is not None:
-                return json.loads(p.stdout.readline())["result"]
-        send("initialize", dict(protocolVersion="2025-03-26", capabilities={},
-                                clientInfo=dict(name="smoke", version="1")), 1)
-        send("notifications/initialized", {})
-        tools = send("tools/list", {}, 2)["tools"]
-        assert {item["name"] for item in tools} == {
-            "get_context", "list_knowledge", "get_knowledge", "search_knowledge",
-            "propose_knowledge", "propose_update"}
-        result = send("tools/call", dict(name="propose_knowledge",
-                      arguments=dict(content="MCP draft")), 3)
-        assert not result.get("isError"), result
-        assert run("search", "MCP") == []
-        assert len(run("review")) == 2
-        p.stdin.close()
-        assert p.wait(timeout=5) == 0
+    draft = run("new", "Test", "-space", "first", "--file", "-", body="test")
+    run("-space", "first", "edit", draft["id"], "--draft", "--file", "-", body="updated")
+    assert run("review", "--space", "first", draft["id"])["content"] == "updated"
+    space = "smoke-target"
+    for extra in ([], ["-space", "first", "--global"]):
+        with subprocess.Popen([binary, "mcp", "-space", space, *extra], text=True, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE) as p:
+            def send(method, params, ident=None):
+                msg = dict(jsonrpc="2.0", method=method, params=params)
+                if ident is not None:
+                    msg["id"] = ident
+                print(json.dumps(msg), file=p.stdin, flush=True)
+                if ident is not None:
+                    return json.loads(p.stdout.readline())["result"]
+            send("initialize", dict(protocolVersion="2025-03-26", capabilities={},
+                                    clientInfo=dict(name="smoke", version="1")), 1)
+            send("notifications/initialized", {})
+            tools = send("tools/list", {}, 2)["tools"]
+            names = {item["name"] for item in tools}
+            reads = {"get_context", "list_knowledge", "get_knowledge", "search_knowledge"}
+            if extra:
+                assert names == reads
+                p.stdin.close()
+                assert p.wait(timeout=5) == 0
+                continue
+            assert names == reads | {"propose_knowledge", "propose_update"}
+            result = send("tools/call", dict(name="propose_knowledge",
+                          arguments=dict(content="MCP draft")), 3)
+            assert not result.get("isError"), result
+            assert run("search", "MCP") == []
+            assert not run("review")
+            assert len(run("-space", space, "review")) == 1
+            p.stdin.close()
+            assert p.wait(timeout=5) == 0
     with tempfile.TemporaryDirectory() as root:
         source = Path(root)
         (source / "nested").mkdir()
         (source / "nested" / "note.md").write_text("# Import test", encoding="utf-8")
         (source / "second.md").write_text("# Import test", encoding="utf-8")
-        args = ["import", root, "--scope", "global", "--tags", "test"]
+        args = ["import", root, "--global", "--tags", "test"]
         preview = run(*args, "--dry-run")
         assert preview["created"] == 1 and preview["skipped"] == 1
         assert not run("review", "--scope", "global")
@@ -62,4 +70,25 @@ with tempfile.TemporaryDirectory() as home:
         assert run(*args)["skipped"] == 3
         assert len(run("review", "--scope", "global")) == 2
         assert not run("search", "Import", "--scope", "global")
+    with tempfile.TemporaryDirectory(dir=".") as folder:
+        note = Path(folder) / "input.md"
+        note.write_text("# Project import", encoding="utf-8")
+        args = ["import", os.path.relpath(note), "-space", space]
+        assert run(*args, "--dry-run")["created"] == 1
+        assert run(*args, "--scope", "project")["created"] == 1
+        assert len(run("review", "-space", space)) == 2
+        assert len(run("review")) == 2
+        assert not run("review", "--space", "other")
+        assert run("import", str(note), "--personal")["created"] == 1
+        assert len(run("review", "--personal")) == 1
+        assert not run("search", "missing", "-space=web", "-space", "api", "--global")
+        for scope in ("global", "personal"):
+            fail = subprocess.run([binary, *args, "--scope", scope, "--json"],
+                                  text=True, capture_output=True, timeout=15)
+            assert fail.returncode == 2 and not json.loads(fail.stdout)["ok"]
+        for flags in ([], ["--scope", "project"], ["-space", ""],
+                      ["-space", "web", "-space", "api"], ["-space", "web", "--global"]):
+            fail = subprocess.run([binary, "import", str(note), *flags, "--json"],
+                                  text=True, capture_output=True, timeout=15)
+            assert fail.returncode == 2 and not json.loads(fail.stdout)["ok"]
     print("CLI, import and MCP smoke tests passed")

@@ -276,3 +276,75 @@ func TestImportSDK(t *testing.T) {
 		t.Fatal(a, b)
 	}
 }
+
+func TestExplicitSpaces(t *testing.T) {
+	ctx := t.Context()
+	home, repoA, repoB := t.TempDir(), repo(t), repo(t)
+	t.Chdir(repoA)
+	check(t, dk.Init(ctx, dk.Options{Home: home}))
+	open := func(global bool, spaces ...string) *store.Store {
+		s, err := store.Open(ctx, dk.Options{Home: home, Spaces: spaces, IncludeGlobal: global}, false)
+		check(t, err)
+		t.Cleanup(func() { s.Close() })
+		return s
+	}
+	publish := func(s *store.Store, scope, body string) string {
+		n, err := s.Propose(ctx, dk.Proposal{Scope: scope, Content: "sharedword " + body})
+		check(t, err)
+		check(t, s.Approve(ctx, n))
+		return n.ID
+	}
+	g := open(false)
+	if _, err := g.Propose(ctx, dk.Proposal{Content: "no automatic selection"}); !errors.Is(err, dk.ErrInvalid) {
+		t.Fatal(err)
+	}
+	global := publish(g, "global", "common")
+	publish(g, "personal", "secret")
+	legacy := publish(open(false, "."), "", "legacy")
+	web := publish(open(false, "web"), "", "frontend")
+	api := publish(open(false, "api"), "", "backend")
+	t.Chdir(repoB)
+	t.Setenv("GIT_DIR", filepath.Join(repoB, ".git"))
+	for _, tc := range []struct {
+		s    *store.Store
+		want []string
+	}{
+		{open(false), []string{global}},
+		{open(false, repoA), []string{legacy}},
+		{open(false, "."), nil},
+		{open(false, "web"), []string{web}},
+		{open(false, "web", "api"), []string{web, api}},
+		{open(true, "web", "api", "web"), []string{web, api, global}},
+	} {
+		hits, err := tc.s.Search(ctx, dk.SearchOptions{Query: "sharedword"})
+		check(t, err)
+		if len(hits) != len(tc.want) {
+			t.Fatalf("got %v want %v", hits, tc.want)
+		}
+		res, err := tc.s.BuildContext(ctx, dk.ContextOptions{Task: "sharedword"})
+		check(t, err)
+		for _, id := range tc.want {
+			if !strings.Contains(res.Markdown, id) {
+				t.Fatal(res)
+			}
+		}
+		if len(tc.want) > 1 {
+			for _, label := range []string{"space=web", "space=api"} {
+				if !strings.Contains(res.Markdown, label) {
+					t.Fatal(res)
+				}
+			}
+			if _, err = tc.s.Propose(ctx, dk.Proposal{Content: "ambiguous"}); !errors.Is(err, dk.ErrInvalid) {
+				t.Fatal(err)
+			}
+			if _, err = tc.s.Import(ctx, []string{"."}, dk.ImportOptions{DryRun: true}); !errors.Is(err, dk.ErrInvalid) {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, sel := range []string{"", " ", t.TempDir(), "./missing"} {
+		if _, err := dk.Open(ctx, dk.Options{Home: home, Spaces: []string{sel}}); !errors.Is(err, dk.ErrInvalid) {
+			t.Fatal(sel, err)
+		}
+	}
+}

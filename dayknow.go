@@ -21,7 +21,7 @@ var (
 
 type Client struct{ s *store.Store }
 
-// Open binds the client to WorkDir's repository. Empty Home uses ~/.dayknow.
+// Open reads global knowledge unless Spaces or a Git WorkDir is supplied. Empty Home uses ~/.dayknow.
 func Open(ctx context.Context, o Options) (*Client, error) {
 	s, e := store.Open(ctx, o, false)
 	if e != nil {

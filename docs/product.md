@@ -12,10 +12,10 @@
 
 ```sh
 dk init
-dk add - --scope project --json < lock-note.md
-dk review
-dk search "写锁" --json
-dk show 0195d9de-0df7-7509-bde9-813aad2c1c1a --json
+dk add - -space web --json < lock-note.md
+dk review -space web
+dk search "写锁" -space web --json
+dk show -space web 0195d9de-0df7-7509-bde9-813aad2c1c1a --json
 ```
 
 Agent 使用自己的生成能力撰写草稿。dk 无需生成模型，导入时也不会读取整段会话或自动上传项目代码。
@@ -24,11 +24,11 @@ Agent 使用自己的生成能力撰写草稿。dk 无需生成模型，导入�
 
 | 范围 | 用途 | 默认读取 |
 | --- | --- | --- |
-| project | 当前仓库的决策、故障处理、约定 | 在已识别的仓库内可读，同仓库 worktree 共享 |
+| project | 当前仓库的决策、故障处理、约定 | 通过 `-space` 显式选择 |
 | global | 可跨项目复用的知识 | 默认可读 |
 | personal | 个人备忘、偏好 | 仅人显式选择时读取，默认不给 MCP |
 
-在 Git 内新建默认属于 project。仓库外写入要求显式选择 global 或 personal，指定 project 但无法定位时返回错误。默认搜索为当前项目加全局，仓库外仅全局。显式 `--scope` 缩小或选择范围。不同 clone 默认隔离。全局知识也要遵守引用目标的可见性限制。
+默认读取全局。新建时明确选择一个目标。跨空间读取时重复使用 `-space`，需要全局知识时再加 `--global`。
 
 ## 命令契约
 
@@ -36,8 +36,8 @@ Agent 使用自己的生成能力撰写草稿。dk 无需生成模型，导入�
 | --- | --- |
 | `dk` | 在 TTY 启动 Bubble Tea，搜索、预览、查看来源和审核。无 TTY 时显示帮助，避免等待输入 |
 | `dk init` | 幂等创建本地目录与 YAML 配置，在 Git 内登记项目，不改仓库 |
-| `dk new "标题"` | 用编辑器新建草稿，保存后可进入审核 |
-| `dk add 文件或-` | 复制单个 Markdown 或从 stdin 导入，返回 ID、版本和状态，保留外部源文件 |
+| `dk new -space web "标题"` | 用编辑器新建草稿，保存后可进入审核 |
+| `dk add -space web 文件或-` | 复制单个 Markdown 或从 stdin 导入，返回 ID、版本和状态，保留外部源文件 |
 | `dk ls` | 按范围、标签、任务、状态过滤，支持 `--stale` |
 | `dk search "查询"` | 默认本地检索，支持 `--limit`、`--scope`、`--explain`，后续增加 `--hybrid` 和 `--rerank` |
 | `dk show ID` | 展示已发布正文、来源、关联和过期提示。人可显式查看草稿 |
@@ -46,7 +46,7 @@ Agent 使用自己的生成能力撰写草稿。dk 无需生成模型，导入�
 | `dk review [ID]` | 展示待审差异，支持修改、批准、驳回。远程授权单独操作，默认关闭 |
 | `dk index` | 扫描外部变化，默认增量更新。`--rebuild` 从文件重建本地索引，`--embed` 独立处理已授权内容 |
 | `dk doctor` | 本地检查目录权限、Git 归属、FTS5、索引一致性、模型配置与密钥是否存在，不打印密钥或发送请求 |
-| `dk mcp` | 后续提供 stdio 服务，启动时固定可访问的项目和工具能力 |
+| `dk mcp -space web` | 后续提供 stdio 服务，启动时固定可访问的项目和工具能力 |
 
 **审阅规则**　新稿和修订稿均不参与常规搜索。批准时比较基准版本，冲突时保留两份内容供人合并。驳回保留草稿和原因，可修改后再提交。到达复核日期仍可查，结果带提醒。删除后同一 ID 的待审稿不能自动恢复已删内容。人工批准要求交互确认，MCP 不提供批准工具。
 

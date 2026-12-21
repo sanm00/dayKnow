@@ -61,6 +61,9 @@ type batch struct {
 }
 
 func (s *Store) Import(ctx context.Context, paths []string, o ImportOptions) (ImportReport, error) {
+	if err := s.singleTarget(); err != nil {
+		return ImportReport{}, err
+	}
 	if len(paths) == 0 {
 		return ImportReport{}, ErrInvalid
 	}

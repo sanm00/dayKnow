@@ -30,6 +30,8 @@ type cli struct {
 	pin, draft, yes, restore, trash bool
 	tags, files                     []string
 
+	spaces                   []string
+	global, personal         bool
 	home, scope, title, kind string
 	json, rebuild            bool
 	limit, budget            int
@@ -49,7 +51,9 @@ func main() {
 		}
 	}
 	wantJSON := c.json
-	err := c.root().ExecuteContext(ctx)
+	root := c.root()
+	root.SetArgs(normalizeArgs(os.Args[1:]))
+	err := root.ExecuteContext(ctx)
 	stop()
 	if err == nil {
 		return
@@ -88,7 +92,7 @@ func (c *cli) root() *cobra.Command {
 			}
 			return cmd.Help()
 		}
-		return tui.Run(cmd.Context(), store.Options{Home: c.home})
+		return tui.Run(cmd.Context(), c.options())
 	}
 	r.PersistentFlags().StringVar(&c.home, "home", os.Getenv("DAYKNOW_HOME"), "知识库目录（默认 ~/.dayknow）")
 	r.PersistentFlags().BoolVar(&c.json, "json", false, "结构化输出")
@@ -101,11 +105,16 @@ func (c *cli) root() *cobra.Command {
 			return nil
 		}, RunE: c.run}
 		if scoped {
-			cmd.Flags().StringVar(&c.scope, "scope", "", "project, global 或 personal")
+			cmd.Flags().StringVar(&c.scope, "scope", "", "兼容旧版")
+			_ = cmd.Flags().MarkHidden("scope")
 		}
 		r.AddCommand(cmd)
 		return cmd
 	}
+	r.PersistentFlags().StringArrayVar(&c.spaces, "space", nil, "-space 名称或 Git 路径，跨项目检索时可重复指定")
+	r.PersistentFlags().BoolVar(&c.global, "global", false, "全局知识（默认读取）")
+	r.PersistentFlags().BoolVar(&c.personal, "personal", false, "仅个人知识")
+	r.PersistentPreRunE = c.selectTarget
 	r.AddCommand(c.importCommand())
 	add("init", "初始化知识库", 0, 0, false)
 	a := add("add FILE|-", "提交 Markdown 草稿", 1, 1, true)
@@ -150,9 +159,9 @@ func (c *cli) root() *cobra.Command {
 func (c *cli) run(cmd *cobra.Command, args []string) error {
 	ctx := cmd.Context()
 	if cmd.Name() == "mcp" {
-		return agent.Serve(ctx, c.home)
+		return agent.Serve(ctx, c.options())
 	}
-	s, err := store.Open(ctx, store.Options{Home: c.home}, cmd.Name() == "init")
+	s, err := store.Open(ctx, c.options(), cmd.Name() == "init")
 	if err != nil {
 		return err
 	}
@@ -279,7 +288,7 @@ func review(ctx context.Context, s *store.Store, n store.Note) error {
 		fmt.Printf("导入来源 %q\n", n.Source)
 	}
 	fmt.Println("草稿", safe(n.Type), safe(strings.Join(n.Tags, ",")), safe(n.Task), safe(n.Commit), safe(strings.Join(n.Files, ",")), safe(n.ReviewAfter), "pin", n.Pinned)
-	fmt.Printf("%s [%s] %s\n%s\n\n输入 publish 确认发布，reject 理由 驳回，其他输入取消 > ", n.ID, n.Scope, safe(n.Title), safe(n.Content))
+	fmt.Printf("%s [%s] %s\n%s\n\n输入 publish 确认发布，reject 理由 驳回，其他输入取消 > ", n.ID, safe(n.Location()), safe(n.Title), safe(n.Content))
 	line, e := bufio.NewReader(os.Stdin).ReadString('\n')
 	if e != nil {
 		return e
@@ -302,7 +311,7 @@ func (c *cli) print(v any) error {
 		return json.NewEncoder(os.Stdout).Encode(object{"schema_version": 1, "ok": true, "data": v, "warnings": []string{}})
 	}
 	show := func(n store.Note) {
-		fmt.Printf("%s [%s] %s\n", n.ID, n.Scope+"/"+n.Status+"/"+n.Freshness, safe(n.Title))
+		fmt.Printf("%s [%s] %s\n", n.ID, safe(n.Location())+"/"+n.Status+"/"+n.Freshness, safe(n.Title))
 	}
 	switch x := v.(type) {
 	case []store.Note:

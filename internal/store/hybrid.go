@@ -30,18 +30,13 @@ func (s *Store) space(purpose string) string {
 	return hash([]byte(strings.Join([]string{r.BaseURL, purpose, model, "chunks-v1"}, "\x00")))
 }
 func (s *Store) grant(n Note, purpose string) string {
-	keys, _ := s.scopes(n.Scope)
-	return s.path("grants", keys[0], n.ID+"-"+purpose)
+	return s.path("grants", n.owner, n.ID+"-"+purpose)
 }
 func (s *Store) allowed(n Note, purpose string) bool {
 	if !s.Config.Remote.Enabled || n.Status != "published" {
 		return false
 	}
-	keys, e := s.scopes(n.Scope)
-	if e != nil {
-		return false
-	}
-	current, e := s.load(keys[0], n.ID, false)
+	current, e := s.load(n.owner, n.ID, false)
 	if e != nil || current.Revision != n.Revision {
 		return false
 	}
@@ -66,7 +61,7 @@ func (s *Store) Authorize(ctx context.Context, n Note, purpose string, revoke bo
 				return e
 			}
 			if purpose == "embed" {
-				_, e = s.db.ExecContext(ctx, "DELETE FROM vectors WHERE id=?", n.ID)
+				_, e = s.db.ExecContext(ctx, "DELETE FROM vectors WHERE owner=? AND id=?", current.owner, n.ID)
 				return e
 			}
 			return nil
@@ -75,8 +70,7 @@ func (s *Store) Authorize(ctx context.Context, n Note, purpose string, revoke bo
 	})
 }
 func (s *Store) vector(ctx context.Context, n Note, chunk string, create bool) ([]float64, error) {
-	keys, _ := s.scopes(n.Scope)
-	args := []any{s.space("embed"), keys[0], n.ID, n.Revision, hash([]byte(chunk))}
+	args := []any{s.space("embed"), n.owner, n.ID, n.Revision, hash([]byte(chunk))}
 	var data []byte
 	e := s.db.QueryRowContext(ctx, "SELECT vec FROM vectors WHERE space=? AND owner=? AND id=? AND revision=? AND chunk=?", args...).Scan(&data)
 	if e == nil {
@@ -109,6 +103,9 @@ func (s *Store) vector(ctx context.Context, n Note, chunk string, create bool) (
 	return v, e
 }
 func (s *Store) Embed(ctx context.Context, scope string) (int, error) {
+	if err := s.singleTarget(); err != nil {
+		return 0, err
+	}
 	notes, e := s.List(ctx, scope, false)
 	if e != nil {
 		return 0, e
@@ -178,7 +175,7 @@ func (s *Store) Hybrid(ctx context.Context, o SearchOptions, rerank bool) (Resul
 	var q []float64
 outer:
 	for _, n := range notes {
-		byID[n.ID] = n
+		byID[n.identity()] = n
 		if !s.allowed(n, "embed") {
 			continue
 		}
@@ -197,10 +194,10 @@ outer:
 			if !ok {
 				continue
 			}
-			if prev, exists := vectors[n.ID]; !exists || sim > prev.score {
+			if prev, exists := vectors[n.identity()]; !exists || sim > prev.score {
 				h := Hit{Note: n, Snippet: chunk}
 				h.Content = ""
-				vectors[n.ID] = candidate{h, sim}
+				vectors[n.identity()] = candidate{h, sim}
 			}
 		}
 	}
@@ -208,14 +205,14 @@ outer:
 		result.Mode = "hybrid"
 		merged := map[string]candidate{}
 		for i, h := range hits {
-			merged[h.ID] = candidate{h, 1 / float64(61+i)}
+			merged[h.identity()] = candidate{h, 1 / float64(61+i)}
 		}
 		for i, v := range ranked(vectors) {
 			if i >= o.Limit {
 				break
 			}
-			v.score = merged[v.hit.ID].score + 1/float64(61+i)
-			merged[v.hit.ID] = v
+			v.score = merged[v.hit.identity()].score + 1/float64(61+i)
+			merged[v.hit.identity()] = v
 		}
 		result.Items = nil
 		for _, v := range ranked(merged) {
@@ -229,7 +226,7 @@ outer:
 		var docs []string
 		var selected []Hit
 		for i, h := range result.Items[:min(20, len(result.Items))] {
-			n, ok := byID[h.ID]
+			n, ok := byID[h.identity()]
 			if !ok || n.Revision != h.Revision || !s.allowed(n, "rerank") {
 				continue
 			}

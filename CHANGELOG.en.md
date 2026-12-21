@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- Explicit `-space` selection replaces Git auto-detection. Reads default to global. Use one target for creation and repeat the flag for combined searches.
 - Added `dk import` and `Client.Import` with preview, deduplication, source tracking, draft revisions and per-file error reporting.
 - Added the MIT license and contribution, conduct and security guidance.
 

@@ -2,7 +2,6 @@ package project
 
 import (
 	"context"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -19,7 +18,7 @@ func Freshness(ctx context.Context, dir, date, commit string, files []string) st
 	if len(files) == 0 || commit == "" {
 		return "current"
 	}
-	if !commitID.MatchString(commit) {
+	if dir == "" || !commitID.MatchString(commit) {
 		return "unknown"
 	}
 	for _, path := range files {
@@ -27,8 +26,8 @@ func Freshness(ctx context.Context, dir, date, commit string, files []string) st
 			return "unknown"
 		}
 		blob := func(ref string) string {
-			cmd := exec.CommandContext(ctx, "git", "rev-parse", "--verify", ref+":"+path)
-			cmd.Dir = dir
+			cmd := git(ctx, dir, "rev-parse", "--verify", ref+":"+path)
+
 			b, e := cmd.Output()
 			if e != nil {
 				return ""

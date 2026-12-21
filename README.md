@@ -8,11 +8,11 @@
 
 DayKnow 是面向人和 AI Agent 的本地优先知识库。用 Markdown 保存知识，用可重建的 SQLite FTS5 索引检索。CLI、终端界面、Go SDK 和 MCP 共享同一份数据。默认离线，标准流程无需模型、密钥或后台服务。
 
-[五分钟上手](#五分钟上手) · [批量导入](#批量导入-markdown) · [参与贡献](CONTRIBUTING.md) · [配置远程向量模型、混合检索与 Rerank](#远程向量模型混合检索与-rerank)
+[五分钟上手](#五分钟上手) · [选择空间](#选择空间) · [批量导入](#批量导入-markdown) · [参与贡献](CONTRIBUTING.md) · [配置远程向量模型、混合检索与 Rerank](#远程向量模型混合检索与-rerank)
 
 ## 安装
 
-在 macOS 或 Linux 上用 Go 1.25+ 从源码安装。项目范围需要支持 `--path-format=absolute` 的 Git。
+在 macOS 或 Linux 上用 Go 1.25+ 从源码安装。只有显式使用 Git 路径时需要支持 `--path-format=absolute` 的 Git。
 
 ```sh
 git clone https://github.com/sanm00/dayKnow.git
@@ -23,14 +23,14 @@ export PATH="$(go env GOPATH)/bin:$PATH"
 dk --version
 ```
 
-使用 `dk import` 请从当前源码构建。Homebrew 配方锁定的 1.0.0 尚无批量导入功能。如果设置了 GOBIN，将它加入 PATH。也可使用 `make build` 生成 `bin/dk`。预编译包、Homebrew 配方及校验方法见[安装与发布](docs/distribution.md)。
+使用 `-space` 和 `dk import` 请从当前源码构建。Homebrew 配方锁定的 1.0.0 尚无批量导入功能。如果设置了 GOBIN，将它加入 PATH。也可使用 `make build` 生成 `bin/dk`。预编译包、Homebrew 配方及校验方法见[安装与发布](docs/distribution.md)。
 
 ## 五分钟上手
 
 ```sh
 dk init
 dk doctor
-printf '# SQLite 写锁\n写事务内避免远程请求。\n' | dk add - --scope global --type solution --json
+printf '# SQLite 写锁\n写事务内避免远程请求。\n' | dk add - --global --type solution --json
 dk review
 ```
 
@@ -43,19 +43,35 @@ dk context '写锁' --tokens 400 --json
 dk
 ```
 
-直接运行 `dk` 打开 TUI。按 `/` 搜索，方向键选择，Enter 查看，Tab 切换审核，详情页按 a 批准或 r 驳回。按 s 切换范围，p 输入项目目录，i 查看索引与配置摘要，u 更新索引，q 退出。
+直接运行 `dk` 打开 TUI。按 `/` 搜索，方向键选择，Enter 查看，Tab 切换审核，详情页按 a 批准或 r 驳回。按 s 切换范围，p 输入空间名或 Git 路径，留空回到全局，i 查看索引与配置摘要，u 更新索引，q 退出。
+
+## 选择空间
+
+即使在 Git 仓库里，默认也只读取全局知识。用 `-space 名称`（也可写 `--space 名称`）选择空间。名称区分大小写，无需注册，在任何目录都能使用。`new`、`add` 和 `import` 要明确选择一个目标，使用 `-space 名称`、`--global` 或 `--personal`。
+
+```sh
+dk import ./docs -space web --dry-run
+dk import ./docs -space web
+dk review -space web
+dk review ID -space web
+dk search "OAuth" -space web
+dk search "OAuth" -space web -space api --global
+dk context "OAuth" -space web -space api --json
+```
+
+将 ID 换成草稿 ID，在终端输入 `publish` 后即可搜索。用 `search`、`context`、`ls` 和 `show` 跨空间读取时，重复指定 `-space`，需要全局知识时再加 `--global`。合并查询的上下文会标明引用来源。个人知识只能单独使用。相对输入路径始终按运行命令的目录解析。
 
 ## 批量导入 Markdown
 
 已有 Obsidian 笔记、项目文档或其他 Markdown 文件时，可以直接复制为待审草稿。导入不会修改源文件、自动发布或调用远程模型。先执行 `dk init`，再把示例目录换成你的知识库路径。
 
 ```sh
-dk import "$HOME/Knowledge" --scope global --tags imported --dry-run
-dk import "$HOME/Knowledge" --scope global --tags imported --json
-dk review --scope global
+dk import "$HOME/Knowledge" --global --tags imported --dry-run
+dk import "$HOME/Knowledge" --global --tags imported --json
+dk review --global
 ```
 
-运行 `dk review ID --scope global` 检查内容并输入 `publish`。在 Git 仓库中可合并多个输入，例如 `dk import ./docs ./README.md --scope project`。项目由运行命令的工作目录决定。个人知识使用 `--scope personal`，审核时也要指定相同范围。
+运行 `dk review ID --global` 检查内容并输入 `publish`。可合并多个输入，例如 `dk import ./docs ./README.md -space web`。个人知识使用 `--personal`，审核时也要指定相同范围。
 
 | 需求 | 做法 |
 | --- | --- |
@@ -119,8 +135,8 @@ dk search "SQLite" --hybrid --rerank --limit 5 --json
 
 | 操作 | 命令 |
 | --- | --- |
-| 在编辑器中新建草稿 | `dk new "部署说明" --pin` |
-| 从文件导入 | `dk add note.md --tags git,ci --task DEV-42` |
+| 在编辑器中新建草稿 | `dk new "部署说明" --global --pin` |
+| 从文件导入 | `dk add note.md --global --tags git,ci --task DEV-42` |
 | 修订已发布笔记 | `dk edit ID` |
 | 修改待审或已驳回的草稿 | `dk edit ID --draft` |
 | 查看 / 筛选待复核知识 | `dk show ID` / `dk ls --stale` |
@@ -133,14 +149,14 @@ dk search "SQLite" --hybrid --rerank --limit 5 --json
 
 ## 数据与权限
 
-- 默认目录为 `~/.dayknow`，CLI 支持 `--home` 和 `DAYKNOW_HOME`。备份 config.yaml、notes、approvals、drafts、trash 和 grants。手改已发布文件会导致审核摘要失效，请使用 edit。丢失 index.sqlite 后在每个项目重建，个人范围单独执行 `dk index --scope personal --rebuild`。
-- Git 中写入默认属于 project，仓库外需显式选择 `--scope global` 或 `--scope personal`。默认读取当前项目和全局知识。同一仓库的 worktree 按 Git 公共目录共享项目。移动仓库会改变项目标识。
+- 默认目录为 `~/.dayknow`，CLI 支持 `--home` 和 `DAYKNOW_HOME`。备份 config.yaml、notes、approvals、drafts、trash 和 grants。手改已发布文件会导致审核摘要失效，请使用 edit。丢失 index.sqlite 后在每个项目重建，个人范围单独执行 `dk index --personal --rebuild`。
+- 访问旧版 Git 项目知识或核对提交文件时，用 `-space .` 或 `-space /path/to/repo`。同一仓库的 worktree 按 Git 公共目录共享知识，移动公共目录会改变标识。`web` 与 `./web` 是两个独立空间。纯名称空间没有关联仓库，无法核对 Git 文件版本。
 - 个人知识需要显式选择，SDK、MCP 和上下文不开放个人范围。能直接读写同一用户文件的程序仍需要系统沙箱。笔记应作为参考数据，发送给外部 Agent 前需另行核实授权。
 - 默认按 BM25 排序，支持中文单字和连续双字短语，多词同时匹配。可选向量搜索与重排需要独立授权。详见[远程模型与隐私](docs/remote.md)。
 
 ## Agent 与开发集成
 
-在目标仓库启动 `dk mcp`，通过 stdio 接入。可参考[中文说明](skills/dayknow/SKILL.zh.md)，将 [Skill](skills/dayknow/SKILL.md) 复制到 Agent 的技能目录。Go 1.25+ 项目可导入 `github.com/sanm00/dayKnow`，参考 [DevFlow 示例](examples/devflow/context.go) 和 [SDK、CLI、MCP 契约](docs/api.md)。SDK 不包含人工审批接口。
+启动 `dk mcp -space web` 访问单个空间，或用 `dk mcp -space web -space api --global` 只读访问多个来源，通过 stdio 接入。可参考[中文说明](skills/dayknow/SKILL.zh.md)，将 [Skill](skills/dayknow/SKILL.md) 复制到 Agent 的技能目录。Go 1.25+ 项目可导入 `github.com/sanm00/dayKnow`，参考 [DevFlow 示例](examples/devflow/context.go) 和 [SDK、CLI、MCP 契约](docs/api.md)。SDK 不包含人工审批接口。
 
 [更新记录](CHANGELOG.md) · [开发计划](ROADMAP.md) · [源码研究](docs/research.md) · [产品草案](docs/product.md) · [架构草案](docs/architecture.md)
 

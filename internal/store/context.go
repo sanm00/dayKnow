@@ -35,9 +35,9 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 	var notes []Note
 	seen := map[string]bool{}
 	add := func(n Note) {
-		if !seen[n.ID] && n.Freshness == "current" {
+		if !seen[n.identity()] && n.Freshness == "current" {
 			notes = append(notes, n)
-			seen[n.ID] = true
+			seen[n.identity()] = true
 		}
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].Pinned && !all[j].Pinned })
@@ -69,7 +69,11 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 	var b strings.Builder
 	units := 0
 	for _, n := range notes {
-		for _, r := range fmt.Sprintf("## %s [%s]\n%s\n\n", n.Title, n.ID, n.Content) {
+		source := ""
+		if len(s.keys) > 1 {
+			source = " [" + n.Location() + "]"
+		}
+		for _, r := range fmt.Sprintf("## %s [%s]%s\n%s\n\n", n.Title, n.ID, source, n.Content) {
 			cost := 4
 			if r < 128 && (unicode.IsLetter(r) || unicode.IsSpace(r) || unicode.IsDigit(r)) {
 				cost = 1

@@ -99,9 +99,13 @@ func (m *model) render() {
 func (m *model) submit() {
 	var e error
 	switch m.mode {
-	case "项目路径":
+	case "空间名或 Git 路径（留空返回全局）":
 		opts := m.opts
-		opts.WorkDir = m.entry
+		opts.Spaces = nil
+		opts.IncludeGlobal = false
+		if m.entry != "" {
+			opts.Spaces = []string{m.entry}
+		}
 		var next *store.Store
 		next, e = store.Open(m.ctx, opts, false)
 		if e == nil {
@@ -172,13 +176,21 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.entry = m.query
 			m.reload()
 		case "p":
-			m.mode = "项目路径"
+			m.mode = "空间名或 Git 路径（留空返回全局）"
 		case "tab":
 			m.drafts = !m.drafts
 			m.query = ""
 			m.reload()
 		case "s":
-			m.scope = map[string]string{"": "project", "project": "global", "global": "personal", "personal": ""}[m.scope]
+			if len(m.opts.Spaces) > 0 {
+				m.message = "按 p 清空空间名后切换个人知识"
+				break
+			}
+			if m.scope == "personal" {
+				m.scope = ""
+			} else {
+				m.scope = "personal"
+			}
 			m.reload()
 		case "i":
 			m.message = m.db.Diagnostics(m.ctx)
@@ -221,11 +233,13 @@ func (m *model) View() string {
 	if m.drafts {
 		tab = "待审核"
 	}
-	scope := m.scope
-	if scope == "" {
-		scope = "项目 + 全局"
+	scope, target := "全局", ""
+	if len(m.opts.Spaces) > 0 {
+		scope, target = "空间", m.opts.Spaces[0]
+	} else if m.scope == "personal" {
+		scope = "个人"
 	}
-	header := fmt.Sprintf(" DayKnow  ·  %s (%d)  ·  %s  ·  %s  %s", tab, len(m.notes), scope, m.opts.WorkDir, m.query)
+	header := fmt.Sprintf(" DayKnow  ·  %s (%d)  ·  %s  ·  %s  %s", tab, len(m.notes), scope, clean(target), m.query)
 	title := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("87")).MaxWidth(w)
 	rows := max(1, m.height-6)
 	var b strings.Builder
@@ -249,7 +263,7 @@ func (m *model) View() string {
 		content = []string{"暂无内容"}
 	}
 	b.WriteString(strings.Join(content[m.offset:min(len(content), m.offset+max(1, rows))], "\n"))
-	footer := "/ 搜索 · ↑↓ 移动 · Enter 详情 · Tab 审核 · s 范围 · p 项目 · i 状态 · u 索引 · q 退出"
+	footer := "/ 搜索 · ↑↓ 移动 · Enter 详情 · Tab 审核 · s 范围 · p 空间 · i 状态 · u 索引 · q 退出"
 	if m.detail && m.drafts {
 		footer = "↑↓ 滚动 · a 批准 · r 驳回 · Enter 返回"
 	}

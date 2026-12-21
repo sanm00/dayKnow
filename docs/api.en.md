@@ -9,7 +9,7 @@ Use a local Go workspace until the version you need has a published Git tag.
 The [DevFlow example](../examples/devflow/context.go) is compiled during tests.
 
 ```go
-opts := dk.Options{Home: libraryDirectory, WorkDir: repositoryDirectory}
+opts := dk.Options{Home: libraryDirectory, Spaces: []string{"web"}}
 if err := dk.Init(ctx, opts); err != nil { return err }
 client, err := dk.Open(ctx, opts)
 if err != nil { return err }
@@ -23,12 +23,11 @@ fmt.Println(draft.ID)
 ```
 
 The caller provides a context and handles errors. Empty Home uses ~/.dayknow.
-Set Home explicitly to match a custom CLI home. WorkDir binds the client to
-one Git common directory without changing the process working directory.
+Set Home explicitly to match a custom CLI home. Select spaces explicitly. `dk.Options{Spaces: []string{"web", "api"}, IncludeGlobal: true}` reads both spaces and global notes in read-only mode. Empty options read global notes. The legacy WorkDir accepts a Git path and is mutually exclusive with Spaces.
 
 | Method | Contract |
 | --- | --- |
-| List(ctx) | Published project and global notes, including content |
+| List(ctx) | Published notes in the selected sources, including content |
 | Get(ctx, id) | One visible approved revision |
 | Search(ctx, SearchOptions) | Local hits with metadata and snippets. Set Query, Scope and Limit |
 | Hybrid(ctx, SearchOptions, rerank) | Permits remote query processing. Check Mode, Items and Warnings |
@@ -44,7 +43,7 @@ personal-scope, approval, grant, or deletion methods.
 
 ### Bulk import
 
-Relative input paths resolve from the calling process. WorkDir selects the project. The zero value of ImportOptions enables recursion and deduplication. Set Shallow or AllowDuplicates to override these defaults. Remove DryRun after reviewing the plan. The SDK does not allow personal scope. MCP has no filesystem import tool.
+Relative input paths resolve from the calling process. Spaces selects the destination. The zero value of ImportOptions enables recursion and deduplication. Set Shallow or AllowDuplicates to override these defaults. Remove DryRun after reviewing the plan. The SDK does not allow personal scope. MCP has no filesystem import tool.
 
 ```go
 report, err := client.Import(ctx, []string{"./docs", "./README.md"}, dk.ImportOptions{
@@ -55,6 +54,8 @@ if report.Failed > 0 { return fmt.Errorf("%d import errors", report.Failed) }
 ```
 
 ## CLI and JSON
+
+Use `dk search OAuth -space web -space api --global` for combined reads. Results use `scope` and an optional `space`. Reads default to global. Creation and import require one destination. Legacy `--scope global` and `--scope personal` still work. `--scope project` alone fails.
 
 Run `dk COMMAND --help` for the available flags. Use `--json` for automation.
 Keep IDs as opaque strings. A successful search without hits returns the following shape.
@@ -97,12 +98,10 @@ from backup or import a fresh draft rather than editing receipts.
 
 ## MCP
 
-Initialize the library first. Start the process in the target repository.
-A typical client configuration is shown below. Set the working directory
-in the client and use an absolute binary path if it cannot resolve dk.
+Initialize first. Use one explicit space to enable draft proposals. With multiple spaces or `--global` only the four read tools are exposed.
 
 ```json
-{"mcpServers":{"dayknow":{"command":"dk","args":["mcp"]}}}
+{"mcpServers":{"dayknow":{"command":"dk","args":["mcp","-space","web"]}}}
 ```
 
 Tools are get_context(query?, tokens?), list_knowledge(), search_knowledge(query),

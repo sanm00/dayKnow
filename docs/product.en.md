@@ -12,10 +12,10 @@ These commands illustrate the proposed interaction. Substitute the ID returned b
 
 ```sh
 dk init
-dk add - --scope project --json < lock-note.md
-dk review
-dk search "写锁" --json
-dk show 0195d9de-0df7-7509-bde9-813aad2c1c1a --json
+dk add - -space web --json < lock-note.md
+dk review -space web
+dk search "写锁" -space web --json
+dk show -space web 0195d9de-0df7-7509-bde9-813aad2c1c1a --json
 ```
 
 Agents use their own generation capabilities to draft notes. DayKnow needs no generative model. Importing a note does not read an entire session or automatically upload project code.
@@ -24,11 +24,11 @@ Agents use their own generation capabilities to draft notes. DayKnow needs no ge
 
 | Scope | Purpose | Default access |
 | --- | --- | --- |
-| project | Decisions, troubleshooting and conventions for one repository | Available in that repository and its linked worktrees |
+| project | Decisions, troubleshooting and conventions for one repository | Explicitly selected with `-space` |
 | global | Knowledge shared across projects | Readable by default |
 | personal | Private reminders and preferences | Explicit human selection only, excluded from MCP by default |
 
-New notes default to project inside Git. Outside Git, require global or personal explicitly. Return an error if a requested project cannot be resolved. Default search includes the current project and global notes, or only global notes outside Git. Use `--scope` to narrow or select the scope. Separate clones stay isolated by default. References from global notes must respect the target's visibility.
+Reads default to global. Choose one destination for new notes. Repeat `-space` for combined reads and add `--global` to include global notes.
 
 ## Command contract
 
@@ -36,8 +36,8 @@ New notes default to project inside Git. Outside Git, require global or personal
 | --- | --- |
 | `dk` | Open Bubble Tea in a TTY for search, preview, sources and review. Show help outside a terminal |
 | `dk init` | Create local directories and YAML configuration idempotently. Register a Git project without changing its files |
-| `dk new "Title"` | Open a draft in the editor and offer review on save |
-| `dk add FILE` or `dk add -` | Copy one Markdown file or stdin. Preserve external files and return ID, revision and status |
+| `dk new -space web "Title"` | Open a draft in the editor and offer review on save |
+| `dk add -space web FILE` or `dk add -space web -` | Copy one Markdown file or stdin. Preserve external files and return ID, revision and status |
 | `dk ls` | Filter by scope, tag, task and status, including `--stale` |
 | `dk search "query"` | Search locally with `--limit`, `--scope` and `--explain`. Add `--hybrid` and `--rerank` later |
 | `dk show ID` | Display the published body, sources, relationships and freshness warnings. Allow explicit human draft inspection |
@@ -46,7 +46,7 @@ New notes default to project inside Git. Outside Git, require global or personal
 | `dk review [ID]` | Compare drafts, edit, approve or reject. Manage outbound permissions separately, off by default |
 | `dk index` | Detect external changes incrementally. Rebuild locally with `--rebuild` or process authorized content with `--embed` |
 | `dk doctor` | Check permissions, Git scope, FTS5, consistency, model settings and key presence locally. Never print credentials or send requests |
-| `dk mcp` | Serve over stdio with project and tool capabilities fixed at startup |
+| `dk mcp -space web` | Serve over stdio with project and tool capabilities fixed at startup |
 
 **Review.** Exclude new drafts and pending revisions from normal search. Compare base revisions on approval and preserve both versions for manual merging on conflict. Keep rejected drafts and reasons for resubmission. Due notes remain searchable with warnings. A pending draft must never automatically restore a deleted note. Approval requires interactive confirmation and is unavailable through MCP.
 

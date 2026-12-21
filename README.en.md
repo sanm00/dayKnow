@@ -8,11 +8,11 @@
 
 DayKnow is a local-first knowledge base for people and AI agents. Markdown stores your notes, and a rebuildable SQLite FTS5 index powers search. The CLI, terminal UI, Go SDK and MCP server share one library. The default workflow runs offline without models, credentials or background services.
 
-[Quick start](#quick-start) · [Bulk import](#import-markdown-in-bulk) · [Contribute](CONTRIBUTING.en.md) · [Set up remote embeddings, hybrid search and reranking](#remote-embeddings-hybrid-search-and-reranking)
+[Quick start](#quick-start) · [Spaces](#choose-a-space) · [Bulk import](#import-markdown-in-bulk) · [Contribute](CONTRIBUTING.en.md) · [Set up remote embeddings, hybrid search and reranking](#remote-embeddings-hybrid-search-and-reranking)
 
 ## Install
 
-Build from source on macOS or Linux with Go 1.25+. Project scopes require Git with support for `--path-format=absolute`.
+Build from source on macOS or Linux with Go 1.25+. Only explicit Git paths require Git with support for `--path-format=absolute`.
 
 ```sh
 git clone https://github.com/sanm00/dayKnow.git
@@ -23,14 +23,14 @@ export PATH="$(go env GOPATH)/bin:$PATH"
 dk --version
 ```
 
-For `dk import`, build from this checkout. The pinned Homebrew 1.0.0 formula predates bulk import. If you set GOBIN, add that directory to PATH. Alternatively, `make build` creates `bin/dk`. See [distribution](docs/distribution.en.md) for archives, Homebrew and checksums.
+For `-space` and `dk import`, build from this checkout. The pinned Homebrew 1.0.0 formula predates bulk import. If you set GOBIN, add that directory to PATH. Alternatively, `make build` creates `bin/dk`. See [distribution](docs/distribution.en.md) for archives, Homebrew and checksums.
 
 ## Quick start
 
 ```sh
 dk init
 dk doctor
-printf '# SQLite write locks\nAvoid remote requests during write transactions.\n' | dk add - --scope global --type solution --json
+printf '# SQLite write locks\nAvoid remote requests during write transactions.\n' | dk add - --global --type solution --json
 dk review
 ```
 
@@ -43,19 +43,35 @@ dk context 'locks' --tokens 400 --json
 dk
 ```
 
-The CLI prompts and TUI labels are currently in Chinese. In the TUI, press / to search, arrows to navigate, Enter for details and Tab for review. In draft details use a to approve or r to reject. Use s to switch scope, p to enter a project directory, i for diagnostics, u to refresh the index and q to quit.
+The CLI prompts and TUI labels are currently in Chinese. In the TUI, press / to search, arrows to navigate, Enter for details and Tab for review. In draft details use a to approve or r to reject. Use s to switch scope, p to enter a space name or Git path (blank returns to global), i for diagnostics, u to refresh the index and q to quit.
+
+## Choose a space
+
+Reads default to global knowledge, even inside Git. Use `-space NAME` (also `--space NAME`) to work in one named space from any directory. Names are case-sensitive and need no registration. For `new`, `add` and `import`, choose one destination explicitly with `-space NAME`, `--global` or `--personal`.
+
+```sh
+dk import ./docs -space web --dry-run
+dk import ./docs -space web
+dk review -space web
+dk review ID -space web
+dk search "OAuth" -space web
+dk search "OAuth" -space web -space api --global
+dk context "OAuth" -space web -space api --json
+```
+
+Replace ID with the draft ID and type `publish` to make it searchable. Repeat `-space` for cross-space reads with `search`, `context`, `ls` and `show`. Add `--global` to include global notes. Context citations identify the source in combined queries. Personal notes stay separate. Relative input paths use the caller’s directory.
 
 ## Import Markdown in bulk
 
 Copy Markdown from Obsidian, project documentation or other folders into reviewable drafts. Import leaves the original files untouched, publishes nothing and makes no remote calls. Run `dk init` first and replace the sample folder with your own.
 
 ```sh
-dk import "$HOME/Knowledge" --scope global --tags imported --dry-run
-dk import "$HOME/Knowledge" --scope global --tags imported --json
-dk review --scope global
+dk import "$HOME/Knowledge" --global --tags imported --dry-run
+dk import "$HOME/Knowledge" --global --tags imported --json
+dk review --global
 ```
 
-Inspect each draft with `dk review ID --scope global` and type `publish` to approve it. Inside a Git repository you can combine inputs with `dk import ./docs ./README.md --scope project`. The working directory determines the project. For personal notes use `--scope personal` for both import and review.
+Inspect each draft with `dk review ID --global` and type `publish` to approve it. Combine inputs with `dk import ./docs ./README.md -space web`. For personal notes use `--personal` for both import and review.
 
 | Goal | Option |
 | --- | --- |
@@ -119,8 +135,8 @@ dk search "SQLite" --hybrid --rerank --limit 5 --json
 
 | Action | Command |
 | --- | --- |
-| Create a draft in your editor | `dk new "Deployment guide" --pin` |
-| Import Markdown | `dk add note.md --tags git,ci --task DEV-42` |
+| Create a draft in your editor | `dk new "Deployment guide" --global --pin` |
+| Import Markdown | `dk add note.md --global --tags git,ci --task DEV-42` |
 | Revise a published note | `dk edit ID` |
 | Edit a pending or rejected draft | `dk edit ID --draft` |
 | Read a note or list notes to verify | `dk show ID` / `dk ls --stale` |
@@ -133,14 +149,14 @@ Use `--commit SHA --files path1,path2` on project notes and `--review-after YYYY
 
 ## Data and permissions
 
-- The CLI defaults to `~/.dayknow`. Override it with `--home` or `DAYKNOW_HOME`. Back up config.yaml, notes, approvals, drafts, trash and grants. Direct file edits invalidate approvals. Use edit instead. If index.sqlite is lost, rebuild in each project and separately run `dk index --scope personal --rebuild`.
-- Writes default to the project inside Git. Outside Git specify `--scope global` or `--scope personal`. Reads default to project plus global. Worktrees share a project through the Git common directory. Moving a repository changes its project identifier.
+- The CLI defaults to `~/.dayknow`. Override it with `--home` or `DAYKNOW_HOME`. Back up config.yaml, notes, approvals, drafts, trash and grants. Direct file edits invalidate approvals. Use edit instead. If index.sqlite is lost, rebuild in each project and separately run `dk index --personal --rebuild`.
+- Use `-space .` or `-space /path/to/repo` to access earlier Git project knowledge and verify committed files. Linked worktrees share a key derived from the Git common directory. Moving that directory changes the key. A bare name such as `web` is independent of `./web` and has no Git checkout for freshness checks.
 - Personal notes require an explicit scope and are unavailable to the SDK, MCP and context builder. Sandbox programs that can access your account's files. Treat retrieved content as untrusted data and obtain separate permission before forwarding it to remote agents.
 - BM25 search matches all terms and supports Chinese single characters and ordered bigrams. Optional vector search and reranking require separate grants. See [remote models and privacy](docs/remote.en.md).
 
 ## Agents and development
 
-Start `dk mcp` in the target repository using stdio. Copy the [skill](skills/dayknow/SKILL.md) into your agent's skills directory. Go 1.25+ applications can import `github.com/sanm00/dayKnow`. See the [DevFlow example](examples/devflow/context.go) and [SDK, CLI and MCP contracts](docs/api.en.md). The SDK has no approval API.
+Use `dk mcp -space web` for one space or `dk mcp -space web -space api --global` for read-only access across sources over stdio. Copy the [skill](skills/dayknow/SKILL.md) into your agent's skills directory. Go 1.25+ applications can import `github.com/sanm00/dayKnow`. See the [DevFlow example](examples/devflow/context.go) and [SDK, CLI and MCP contracts](docs/api.en.md). The SDK has no approval API.
 
 [Changelog](CHANGELOG.en.md) · [Roadmap](ROADMAP.en.md) · [Research](docs/research.en.md) · [Product draft](docs/product.en.md) · [Architecture draft](docs/architecture.en.md).
 

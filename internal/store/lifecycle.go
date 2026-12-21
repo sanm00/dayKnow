@@ -16,6 +16,9 @@ import (
 
 // Serialize revision checks and renames across independent CLI and SDK processes.
 func (s *Store) mutate(ctx context.Context, fn func() error) error {
+	if e := s.singleTarget(); e != nil {
+		return e
+	}
 	f, e := os.OpenFile(filepath.Join(s.home, ".lock"), os.O_CREATE|os.O_RDWR, 0600)
 	if e != nil {
 		return e
@@ -44,6 +47,7 @@ func (s *Store) saveDraft(key string, n Note, replace bool) (Note, error) {
 			return Note{}, fmt.Errorf("%w: review_after must be YYYY-MM-DD", ErrInvalid)
 		}
 	}
+	n.owner, n.Space = key, s.targets[key].name
 	n.Updated = time.Now().UTC().Format(time.RFC3339Nano)
 	n.Status = "draft"
 	if n.Reason != "" {

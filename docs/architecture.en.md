@@ -11,17 +11,17 @@ One Go executable provides a Cobra CLI, a Bubble Tea and Glamour TUI and a stdio
 ```text
 ~/.dayknow/
   config.yaml
-  projects.yaml
-  grants.yaml
-  notes/{global,personal,projects/<project-id>}/
-  drafts/<id>/
-  trash/
+  notes/{global,personal,project-<key>}/
+  drafts/<owner>/
+  trash/<owner>/
+  approvals/<owner>/
+  grants/<owner>/
   index.sqlite
 ```
 
-Use 0700 for directories and 0600 for files. Markdown stores content and metadata. Separate local policy files hold project mappings, approval digests and outbound grants. Back up these files. SQLite can be discarded. Deny outbound use if grants are missing and require review if an approval digest is absent.
+Use 0700 for directories and 0600 for files. Markdown stores content and metadata. Separate local policy files hold approval digests and outbound grants. Back up these files. SQLite can be discarded. Deny outbound use if grants are missing and require review if an approval digest is absent.
 
-Resolve symlinks in the common directory from `git rev-parse --path-format=absolute --git-common-dir`. Map the result to a random UUID in projects.yaml. Avoid branch, working directory and remote URL as identifiers. Older Git can resolve a relative common directory to an absolute path. Explicitly rebind moved repositories to prevent collisions. Run Git with argument arrays, check path boundaries and never fetch automatically.
+A bare `-space` name maps to `project-name-` plus its SHA-256 digest. Only explicit Git paths use the legacy key derived from the canonical Git common directory. Combined reads filter by the selected owners before applying the result limit. All writes require a single destination.
 
 ### Managed Markdown example
 

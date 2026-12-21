@@ -19,7 +19,7 @@ func (c *cli) importCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "import PATH [PATH...]",
 		Short:   "批量导入 Markdown 文件或目录为待审核草稿",
-		Example: "  dk import ./docs --scope global --dry-run\n  dk import ./docs --tags guide --json",
+		Example: "  dk import ./docs --global --dry-run\n  dk import ./docs -space dayknow --tags guide --json",
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return fmt.Errorf("%w: missing import path", store.ErrInvalid)
@@ -27,9 +27,10 @@ func (c *cli) importCommand() *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			opt.Scope = c.scope
 			opt.Shallow = !recursive
 			opt.AllowDuplicates = !dedup
-			r, e := store.ImportFiles(cmd.Context(), store.Options{Home: c.home}, args, opt)
+			r, e := store.ImportFiles(cmd.Context(), c.options(), args, opt)
 			if e != nil {
 				return e
 			}
@@ -52,7 +53,8 @@ func (c *cli) importCommand() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&opt.Scope, "scope", "", "project, global 或 personal")
+	f.StringVar(&c.scope, "scope", "", "兼容旧版")
+	_ = f.MarkHidden("scope")
 	f.StringVar(&opt.Type, "type", "", "覆盖知识类型")
 	f.StringSliceVar(&opt.Tags, "tags", nil, "合并标签，逗号分隔")
 	f.BoolVar(&opt.DryRun, "dry-run", false, "预览导入，不写入")

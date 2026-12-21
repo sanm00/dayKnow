@@ -7,7 +7,7 @@
 将 `github.com/sanm00/dayKnow` 导入为 `dk`。Go 模块路径区分大小写。目标版本发布 Git 标签前可用本地 Go workspace。[DevFlow 示例](../examples/devflow/context.go)会随测试编译。
 
 ```go
-opts := dk.Options{Home: libraryDirectory, WorkDir: repositoryDirectory}
+opts := dk.Options{Home: libraryDirectory, Spaces: []string{"web"}}
 if err := dk.Init(ctx, opts); err != nil { return err }
 client, err := dk.Open(ctx, opts)
 if err != nil { return err }
@@ -20,11 +20,11 @@ if err != nil { return err }
 fmt.Println(draft.ID)
 ```
 
-调用方传入 context 并处理错误。Home 留空时使用 ~/.dayknow。CLI 使用自定义目录时需在 SDK 中显式设置同一 Home。WorkDir 将客户端绑定到一个 Git 公共目录，不改变进程工作目录。
+调用方传入 context 并处理错误。Home 留空时使用 ~/.dayknow。CLI 使用自定义目录时需在 SDK 中显式设置同一 Home。`Spaces` 显式选择空间。`dk.Options{Spaces: []string{"web", "api"}, IncludeGlobal: true}` 可只读检索两个空间和全局知识。留空默认读取全局。旧版 `WorkDir` 可显式绑定 Git 路径，与 Spaces 互斥。
 
 | 方法 | 行为 |
 | --- | --- |
-| List(ctx) | 返回已发布的项目和全局笔记，包含正文 |
+| List(ctx) | 返回所选范围内已发布的笔记，包含正文 |
 | Get(ctx, id) | 读取单篇可见且已批准的笔记版本 |
 | Search(ctx, SearchOptions) | 使用 Query、Scope、Limit 本地检索，返回元数据和片段 |
 | Hybrid(ctx, SearchOptions, rerank) | 允许远程处理本次查询，检查 Mode、Items 和 Warnings |
@@ -38,7 +38,7 @@ fmt.Println(draft.ID)
 
 ### 批量导入
 
-输入相对路径按调用进程的工作目录解析，WorkDir 选择目标项目。ImportOptions 默认递归并去重，可通过 Shallow 或 AllowDuplicates 改变默认行为。检查计划后去掉 DryRun。SDK 禁止个人范围。MCP 不开放文件系统导入。
+输入相对路径按调用进程的工作目录解析，Spaces 选择目标空间。ImportOptions 默认递归并去重，可通过 Shallow 或 AllowDuplicates 改变默认行为。检查计划后去掉 DryRun。SDK 禁止个人范围。MCP 不开放文件系统导入。
 
 ```go
 report, err := client.Import(ctx, []string{"./docs", "./README.md"}, dk.ImportOptions{
@@ -49,6 +49,8 @@ if report.Failed > 0 { return fmt.Errorf("%d import errors", report.Failed) }
 ```
 
 ## CLI 与 JSON
+
+`dk search OAuth -space web -space api --global` 合并检索。结果含 `scope`，项目笔记另含 `space`。默认读取全局，创建和导入必须指定唯一目标。兼容旧版 `--scope global` 和 `--scope personal`，单独传 `--scope project` 会报错。
 
 通过 `dk COMMAND --help` 查看参数。自动化调用使用 `--json`，将 ID 视为不透明字符串。搜索成功但无匹配时返回如下结构。
 
@@ -72,10 +74,10 @@ YAML 文件头保存 id、title、type 和可选的 tags、task、commit、files
 
 ## MCP
 
-先初始化知识库，在目标仓库目录中启动进程。以下是客户端配置示例。请在客户端设置工作目录，若无法定位 dk 则使用绝对路径。
+先初始化知识库。指定一个空间时允许提交草稿。多个空间或带 `--global` 时只提供四个读取工具。
 
 ```json
-{"mcpServers":{"dayknow":{"command":"dk","args":["mcp"]}}}
+{"mcpServers":{"dayknow":{"command":"dk","args":["mcp","-space","web"]}}}
 ```
 
 工具包括 get_context(query?, tokens?)、list_knowledge()、search_knowledge(query)、get_knowledge(id)、propose_knowledge(content) 和 propose_update(id, revision, content)。写入仅限项目草稿。服务使用标准输入输出，不监听网络端口，也不允许任意读取文件。请在本地终端审核。客户端负责控制工具结果的对外转发。

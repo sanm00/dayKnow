@@ -18,6 +18,9 @@ CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5(
 );`
 
 func (s *Store) Index(ctx context.Context, scope string, rebuild bool) error {
+	if e := s.singleTarget(); e != nil {
+		return e
+	}
 	keys, err := s.scopes(scope)
 	if err != nil {
 		return err
@@ -89,8 +92,13 @@ func (s *Store) keyword(ctx context.Context, o SearchOptions) ([]Hit, error) {
 	if o.Limit == 0 {
 		o.Limit = s.Config.Limit
 	}
+	args := []any{q}
+	for _, key := range keys {
+		args = append(args, key)
+	}
+	marks := strings.Repeat(",?", len(keys)-1)
 	rows, err := s.db.QueryContext(ctx, `SELECT owner,id,revision FROM docs
- WHERE docs MATCH ? AND owner IN (?,?) ORDER BY bm25(docs,0,0,0,5,1),id`, q, keys[0], keys[len(keys)-1])
+ WHERE docs MATCH ? AND owner IN (?`+marks+`) ORDER BY bm25(docs,0,0,0,5,1),id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -134,8 +142,13 @@ func (s *Store) keyword(ctx context.Context, o SearchOptions) ([]Hit, error) {
 
 func (s *Store) Diagnostics(ctx context.Context) string {
 	var docs, vectors int
-	if e := s.db.QueryRowContext(ctx, "SELECT (SELECT count(*) FROM docs),(SELECT count(*) FROM vectors)").Scan(&docs, &vectors); e != nil {
-		return e.Error()
+	for _, key := range s.keys {
+		var d, v int
+		if e := s.db.QueryRowContext(ctx, "SELECT (SELECT count(*) FROM docs WHERE owner=?),(SELECT count(*) FROM vectors WHERE owner=?)", key, key).Scan(&d, &v); e != nil {
+			return e.Error()
+		}
+		docs += d
+		vectors += v
 	}
 	return fmt.Sprintf("FTS5 %d · vectors %d · limit %d · budget %d · remote %t", docs, vectors, s.Config.Limit, s.Config.Budget, s.Config.Remote.Enabled)
 }
