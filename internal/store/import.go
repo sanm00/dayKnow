@@ -21,6 +21,7 @@ import (
 // ImportOptions controls local draft creation. The zero value scans recursively
 // and deduplicates exact content in the destination scope.
 type ImportOptions struct {
+	Embed                            bool `json:"-"` // Explicit per invocation, never saved in sync plans.
 	Sync                             bool
 	Scope, Type                      string
 	Tags                             []string
@@ -33,16 +34,25 @@ type ImportItem struct {
 	Error  string `json:"error,omitempty"`
 }
 type ImportReport struct {
-	DryRun  bool         `json:"dry_run"`
-	Created int          `json:"created"`
-	Revised int          `json:"revised"`
-	Skipped int          `json:"skipped"`
-	Failed  int          `json:"failed"`
-	Items   []ImportItem `json:"items"`
+	Embedding *ImportEmbedding `json:"embedding,omitempty"`
+	DryRun    bool             `json:"dry_run"`
+	Created   int              `json:"created"`
+	Revised   int              `json:"revised"`
+	Skipped   int              `json:"skipped"`
+	Failed    int              `json:"failed"`
+	Items     []ImportItem     `json:"items"`
 }
 
-// ImportFiles does not open SQLite. A preview never writes to the library.
+// Only real embedding imports need SQLite. Previews never write or call remote services.
 func ImportFiles(ctx context.Context, lib Options, paths []string, o ImportOptions) (ImportReport, error) {
+	if o.Embed && !o.DryRun {
+		db, err := Open(ctx, lib, false)
+		if err != nil {
+			return ImportReport{}, err
+		}
+		defer db.Close()
+		return db.Import(ctx, paths, o)
+	}
 	s, e := openLibrary(ctx, lib, false)
 	if e != nil {
 		return ImportReport{}, e
@@ -59,6 +69,7 @@ type sourceRecord struct {
 	id, revision, digest, status string
 }
 type batch struct {
+	published []Note
 	store     *Store
 	opt       ImportOptions
 	key, home string
@@ -81,6 +92,14 @@ func (s *Store) Import(ctx context.Context, paths []string, o ImportOptions) (Im
 	if e != nil {
 		return ImportReport{}, e
 	}
+	if o.Embed {
+		if o.Scope != "project" {
+			return ImportReport{}, fmt.Errorf("%w: --embed requires -space NAME", ErrInvalid)
+		}
+		if !o.DryRun && (!s.Config.Remote.Enabled || s.spaceGrant(keys[0]) == "") {
+			return ImportReport{}, fmt.Errorf("%w: enable remote and run dk authorize -space NAME --embed first", ErrInvalid)
+		}
+	}
 	home, e := filepath.EvalSymlinks(s.home)
 	if e != nil {
 		return ImportReport{}, e
@@ -91,6 +110,12 @@ func (s *Store) Import(ctx context.Context, paths []string, o ImportOptions) (Im
 		report: ImportReport{DryRun: o.DryRun, Items: []ImportItem{}},
 	}
 	run := func() error {
+		if o.Embed && !o.DryRun {
+			if s.spaceGrant(b.key) == "" {
+				return ErrConflict
+			}
+			b.report.Embedding = &ImportEmbedding{}
+		}
 		syncFile := filepath.Join(s.home, "sync", b.key+".json")
 		remember := o.Sync && len(paths) > 0 && !o.DryRun
 		if o.Sync && len(paths) == 0 {
@@ -147,6 +172,11 @@ func (s *Store) Import(ctx context.Context, paths []string, o ImportOptions) (Im
 				b.failure(path, e)
 			}
 		}
+		if b.report.Embedding != nil {
+			if err := b.planEmbeddings(); err != nil {
+				return err
+			}
+		}
 		if remember && b.report.Failed == 0 {
 			roots := make([]string, len(paths))
 			for i, path := range paths {
@@ -168,6 +198,23 @@ func (s *Store) Import(ctx context.Context, paths []string, o ImportOptions) (Im
 		e = run()
 	} else {
 		e = s.mutate(ctx, run)
+	}
+	if e == nil {
+		for _, n := range b.published {
+			if ctx.Err() != nil {
+				return b.report, ctx.Err()
+			}
+			current, err := s.Get(ctx, n.ID, n.Scope)
+			if err != nil || current.Revision != n.Revision || s.spaceGrant(b.key) == "" || !s.allowed(current, "embed") {
+				b.report.Embedding.Excluded++
+				continue
+			}
+			count, err := s.embedNote(ctx, current)
+			b.report.Embedding.Ready += count
+			if err != nil {
+				b.report.Embedding.Failed++
+			}
+		}
 	}
 	return b.report, e
 }

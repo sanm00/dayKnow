@@ -124,7 +124,7 @@ func (c *cli) root() *cobra.Command {
 	add("export DIR", "导出已发布 Markdown 到新目录", 1, 1, true)
 	space := add("space [NAME | rename OLD NEW | rm NAME | restore NAME | claim NAME]", "列出、查看或管理空间", 0, 3, false)
 	space.Flags().BoolVar(&c.archived, "archived", false, "列出已归档空间")
-	add("stats", "全局和活动空间统计（不含个人知识）", 0, 0, false)
+	add("stats", "查看总览或使用 -space NAME 查看向量化进度", 0, 0, false)
 	add("init", "初始化知识库", 0, 0, false)
 	a := add("add FILE|-", "提交 Markdown 草稿", 1, 1, true)
 	a.Flags().StringVar(&c.title, "title", "", "默认取首行")
@@ -148,7 +148,9 @@ func (c *cli) root() *cobra.Command {
 	list.Flags().BoolVar(&c.stale, "stale", false, "待复核")
 	list.Flags().BoolVar(&c.trash, "trash", false, "列出回收站")
 	add("show ID", "读取笔记", 1, 1, true).Flags().BoolVar(&c.links, "links", false, "列出引用、反向链接和相关知识")
-	add("authorize ID embed|rerank", "授权当前版本正文或撤销授权", 2, 2, true).Flags().BoolVar(&c.revoke, "revoke", false, "撤销")
+	auth := add("authorize [ID embed|rerank]", "授权单篇正文或用 -space NAME --embed 授权整个空间", 0, 2, true)
+	auth.Flags().BoolVar(&c.embed, "embed", false, "授权空间当前和未来发布的笔记用于向量化")
+	auth.Flags().BoolVar(&c.revoke, "revoke", false, "撤销")
 	search := add("search QUERY", "全文或混合检索", 1, 1, true)
 	search.Flags().BoolVar(&c.hybrid, "hybrid", false, "允许远程向量化本次查询")
 	search.Flags().BoolVar(&c.rerank, "rerank", false, "允许重排查询和已授权片段，需 --hybrid")
@@ -208,6 +210,12 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 		_, err = s.Search(ctx, store.SearchOptions{Query: "dayknow"})
 		data = s.Diagnostics(ctx)
 	case "authorize":
+		if c.embed && len(args) == 0 && len(c.spaces) == 1 {
+			return c.authorizeSpace(ctx, s)
+		}
+		if c.embed || len(args) != 2 {
+			return fmt.Errorf("%w: dk authorize ID embed|rerank 或 dk authorize -space NAME --embed", store.ErrInvalid)
+		}
 		return c.authorize(ctx, s, arg, args[1])
 	case "index":
 		err = s.Index(ctx, c.scope, c.rebuild)
@@ -323,6 +331,9 @@ func review(ctx context.Context, s *store.Store, n store.Note, in *bufio.Reader)
 	if n.Reason != "" {
 		fmt.Println("已驳回", safe(n.Reason), "请用 edit --draft 修改")
 		return nil
+	}
+	if s.Queued(n) {
+		fmt.Printf("发布后将自动向量化至 %q，模型 %q\n", s.Config.Remote.BaseURL, s.Config.Remote.Embedding)
 	}
 	if n.Source != "" {
 		fmt.Printf("导入来源 %q\n", n.Source)

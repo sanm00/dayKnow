@@ -125,7 +125,7 @@ dk add note.md --personal --title "Reading" --tags go,sqlite
 
 ## dk import
 
-`dk import [PATH...] [--sync]` copies Markdown files or directories into drafts. Relative paths start from the caller’s directory. By default it recursively scans `.md` and `.markdown`, skipping hidden entries, symlinks and the active library directory. Source files stay unchanged. Import never publishes or calls remote services.
+`dk import [PATH...] [--sync] [--embed]` copies Markdown files or directories into drafts. Relative paths start from the caller’s directory. By default it recursively scans `.md` and `.markdown`, skipping hidden entries, symlinks and the active library directory. Source files stay unchanged. Import never publishes and runs offline by default.
 
 ```sh
 dk import ./docs -space web --dry-run --json
@@ -161,6 +161,8 @@ dk import ./docs -space web --sync
 dk import -space web --sync --dry-run
 dk import -space web --sync
 ```
+
+`--embed` requires remote configuration and prior authorization of a single space with `dk authorize -space web --embed`. Drafts and revisions wait for human publication. Matching unchanged published notes can receive missing vectors immediately. Sync plans never save this flag. `--dry-run` does not write, queue or call models. `data.embedding` reports `queued_drafts`, `ready_chunks`, `excluded` and `failed_notes`. Published notes remain searchable locally after embedding failures. Retry with `dk index -space web --embed`.
 
 ## dk review
 
@@ -295,6 +297,8 @@ dk index -space web --embed --json
 
 ## dk authorize
 
+`dk authorize -space NAME --embed [--revoke]` requires one explicit space. Enter `authorize` to allow current and future published bodies to reach the selected endpoint and embedding model. Enter `revoke` to revoke bulk permission and clear the space’s vector cache. Independent note grants survive. Use `dk authorize ID embed -space NAME --revoke` to exclude a note. Reranking still requires per-note grants.
+
 `dk authorize ID embed|rerank [--revoke]` requires a human at an interactive terminal. Configure the service using the [remote guide](remote.en.md). Verify content, URL, model and revision before typing `authorize`. With `--revoke` type `revoke`. Grants are separate for each purpose. Renew after revision or model changes. `--json` is rejected and there is no JSON success response.
 
 ```sh
@@ -334,6 +338,8 @@ dk space restore frontend
 `rm` requires typing the full name in a terminal to archive. It rejects `--json`. Use `dk space claim NAME` with the original name to register a `legacy` directory. The original name cannot be recovered from its hash. Access Git spaces by path. Rename and archive affect named spaces only, leaving built-in global and personal scopes intact.
 
 ## dk stats
+
+`dk stats -space web --json` counts authorized chunks for the current model and published revisions. `ready_chunks` plus `pending_chunks` equals `total_chunks`. `excluded` counts published notes without permission. `queued_drafts` counts drafts scheduled for embedding after approval. Check `enabled` and `space_authorized` before interpreting a zero total.
 
 `dk stats --json` returns `spaces` (active project count), `totals` and `items`. Totals include global notes and exclude personal and archived spaces. `notes`, `drafts` and `trash` count files. `vectors` counts cache rows, potentially including older revisions and multiple models.
 

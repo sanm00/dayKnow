@@ -80,7 +80,7 @@ dk space frontend
 
 ## 批量导入 Markdown
 
-已有 Obsidian 笔记、项目文档或其他 Markdown 文件时，可以直接复制为待审草稿。导入不会修改源文件、自动发布或调用远程模型。先执行 `dk init`，再把示例目录换成你的知识库路径。
+已有 Obsidian 笔记、项目文档或其他 Markdown 文件时，可以直接复制为待审草稿。导入保留源文件，默认离线，不会自动发布。先执行 `dk init`，再把示例目录换成你的知识库路径。
 
 ```sh
 dk import "$HOME/Knowledge" --global --tags imported --dry-run
@@ -125,6 +125,20 @@ remote:
 ```
 
 ### 2. 授权正文并建立向量索引
+
+**批量导入时可选择空间授权。** 只有确认整个空间当前和未来发布的正文都能发送给指定服务时，才在终端输入 `authorize`。授权只涵盖 Embedding，不含 Rerank。对已经发布的知识，授权后直接执行 `dk index -space web --embed` 即可。
+
+```sh
+dk authorize -space web --embed
+dk import ./docs -space web --sync --embed
+dk review -space web --batch
+dk stats -space web --json
+dk import -space web --sync --embed
+```
+
+导入时仅处理本次匹配的已发布内容。新草稿和修订稿在人工输入 `publish` 后自动向量化。每次同步都要显式加 `--embed` 才会安排新任务。失败时用 `dk index -space web --embed` 补齐。用 `dk authorize -space web --embed --revoke` 撤销空间授权。独立单篇授权仍然有效。
+
+**逐篇授权**适合混有敏感资料的知识库。
 
 用 `dk ls` 找两篇已发布、可发往服务商的笔记，将下方的 `ID_A` 和 `ID_B` 换成实际 ID。每次授权请在交互终端核对正文、目标和模型，再输入 `authorize`。发布笔记不会自动授权外发。
 

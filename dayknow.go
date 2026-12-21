@@ -86,10 +86,13 @@ func (c *Client) Hybrid(ctx context.Context, o SearchOptions, rerank bool) (Resu
 
 type ImportOptions = store.ImportOptions
 type ImportReport = store.ImportReport
+type ImportEmbedding = store.ImportEmbedding
 type ImportItem = store.ImportItem
 
 // Import copies local Markdown into drafts. Check report.Failed for individual
-// file errors even when the overall scan completes successfully.
+// file errors even when the overall scan completes successfully. Embed
+// requires an existing space grant and may send published chunks remotely.
+// Check report.Embedding.Failed when report.Embedding is non-nil.
 func (c *Client) Import(ctx context.Context, paths []string, o ImportOptions) (ImportReport, error) {
 	if o.Scope == "personal" {
 		return ImportReport{}, ErrInvalid

@@ -1,0 +1,223 @@
+package store
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/sanm00/dayKnow/internal/search"
+)
+
+// A new grant gets a new generation so revoking and granting again cannot
+// restart old requests. The endpoint, model and chunker are part of space().
+func (s *Store) spaceGrant(owner string) string {
+	if !projectID.MatchString(owner) {
+		return ""
+	}
+	b, e := os.ReadFile(s.path("grants", owner, "space-embed"))
+	key, generation, _ := strings.Cut(string(b), ":")
+	if e != nil || key != s.space("embed") || !validID.MatchString(generation) {
+		return ""
+	}
+	return string(b)
+}
+
+func (s *Store) AuthorizeSpace(ctx context.Context, revoke bool) error {
+	if len(s.keys) != 1 || len(s.targets) != 1 {
+		return ErrInvalid
+	}
+	if !revoke && !s.Config.Remote.Enabled {
+		return fmt.Errorf("%w: remote.enabled is false", ErrInvalid)
+	}
+	k := s.keys[0]
+	return s.mutate(ctx, func() error {
+		path := s.path("grants", k, "space-embed")
+		if revoke {
+			if e := os.Remove(path); e != nil && !errors.Is(e, os.ErrNotExist) {
+				return e
+			}
+			_, e := s.db.ExecContext(ctx, "DELETE FROM vectors WHERE owner=?", k)
+			return e
+		}
+		if s.spaceGrant(k) != "" {
+			return nil
+		}
+		var nonce [16]byte
+		rand.Read(nonce[:])
+		return write(path, []byte(fmt.Sprintf("%s:%x", s.space("embed"), nonce)), true)
+	})
+}
+
+// A note-level opt-out overrides any space grant, even after a new revision.
+// Unreadable permission files fail closed.
+func (s *Store) permitted(n Note, purpose string) bool {
+	b, e := os.ReadFile(s.grant(n, purpose))
+	if e == nil {
+		if string(b) == "deny" {
+			return false
+		}
+		if string(b) == n.Revision+s.space(purpose) {
+			return true
+		}
+		if len(b) != 128 || strings.Trim(string(b), "0123456789abcdef") != "" {
+			return false
+		}
+	} else if !errors.Is(e, os.ErrNotExist) {
+		return false
+	}
+	return purpose == "embed" && s.spaceGrant(n.owner) != ""
+}
+
+func (s *Store) Queued(n Note) bool {
+	if n.Status != "draft" || n.SourceKey == "" || !s.Config.Remote.Enabled {
+		return false
+	}
+	grant := s.spaceGrant(n.owner)
+	if grant == "" || !s.permitted(n, "embed") {
+		return false
+	}
+	b, e := os.ReadFile(s.grant(n, "pending"))
+	return e == nil && string(b) == n.Revision+grant
+}
+
+var ErrPublishedEmbedding = errors.New("笔记已发布，但向量化失败")
+
+func (s *Store) embedNote(ctx context.Context, n Note) (int, error) {
+	count, failed := 0, 0
+	for _, chunk := range search.Chunks(n.Content) {
+		if ctx.Err() != nil {
+			return count, ctx.Err()
+		}
+		if _, e := s.vector(ctx, n, chunk, true); e != nil {
+			failed++
+		} else {
+			count++
+		}
+	}
+	if failed > 0 {
+		return count, fmt.Errorf("embedding failed for %d chunks", failed)
+	}
+	return count, nil
+}
+
+type EmbeddingStats struct {
+	Name       string `json:"name"`
+	Model      string `json:"model"`
+	Enabled    bool   `json:"enabled"`
+	Authorized bool   `json:"space_authorized"`
+	Published  int    `json:"published"`
+	Excluded   int    `json:"excluded"`
+	Queued     int    `json:"queued_drafts"`
+	Total      int    `json:"total_chunks"`
+	Ready      int    `json:"ready_chunks"`
+	Pending    int    `json:"pending_chunks"`
+}
+
+// Count unique cache keys of current permitted revisions, not old model rows.
+func (s *Store) EmbeddingProgress(ctx context.Context) (EmbeddingStats, error) {
+	var r EmbeddingStats
+	if len(s.keys) != 1 || len(s.targets) != 1 {
+		return r, ErrInvalid
+	}
+	k := s.keys[0]
+	r.Name = s.targets[k].name
+	r.Enabled = s.Config.Remote.Enabled
+	r.Model = s.Config.Remote.Embedding
+	r.Authorized = s.spaceGrant(k) != ""
+	drafts, e := s.List(ctx, "project", true)
+	if e != nil {
+		return r, e
+	}
+	for _, n := range drafts {
+		if s.Queued(n) {
+			r.Queued++
+		}
+	}
+	notes, e := s.List(ctx, "project", false)
+	if e != nil {
+		return r, e
+	}
+	r.Published = len(notes)
+	for _, n := range notes {
+		if !s.permitted(n, "embed") {
+			r.Excluded++
+			continue
+		}
+		hashes := map[string]bool{}
+		for _, chunk := range search.Chunks(n.Content) {
+			hashes[hash([]byte(chunk))] = true
+		}
+		r.Total += len(hashes)
+		rows, err := s.db.QueryContext(ctx, "SELECT chunk FROM vectors WHERE owner=? AND space=? AND id=? AND revision=?", k, s.space("embed"), n.ID, n.Revision)
+		if err != nil {
+			return r, err
+		}
+		for rows.Next() {
+			var key string
+			if err = rows.Scan(&key); err != nil {
+				rows.Close()
+				return r, err
+			}
+			if hashes[key] {
+				r.Ready++
+			}
+		}
+		if err = rows.Err(); err != nil {
+			return r, err
+		}
+	}
+	r.Pending = r.Total - r.Ready
+	return r, nil
+}
+
+type ImportEmbedding struct {
+	Queued   int `json:"queued_drafts"`
+	Ready    int `json:"ready_chunks"`
+	Excluded int `json:"excluded"`
+	Failed   int `json:"failed_notes"`
+}
+
+// Schedule only files matched by this import. Do not process other notes,
+// unrelated duplicates, trashed sources, rejected drafts or older revisions.
+func (b *batch) planEmbeddings() error {
+	s := b.store
+	grant := s.spaceGrant(b.key)
+	if grant == "" {
+		return ErrConflict
+	}
+	seen := map[string]bool{}
+	for _, item := range b.report.Items {
+		if item.ID == "" || seen[item.ID] || item.Action == "duplicate" {
+			continue
+		}
+		seen[item.ID] = true
+		n, e := s.load(b.key, item.ID, true)
+		if errors.Is(e, os.ErrNotExist) {
+			n, e = s.load(b.key, item.ID, false)
+		}
+		if errors.Is(e, os.ErrNotExist) {
+			b.report.Embedding.Excluded++
+			continue
+		}
+		if e != nil {
+			return e
+		}
+		if n.Status == "rejected" || !s.permitted(n, "embed") {
+			b.report.Embedding.Excluded++
+			continue
+		}
+		if n.Status == "draft" {
+			if e = write(s.grant(n, "pending"), []byte(n.Revision+grant), true); e != nil {
+				return e
+			}
+			b.report.Embedding.Queued++
+		} else {
+			n.Content = ""
+			b.published = append(b.published, n)
+		}
+	}
+	return nil
+}

@@ -33,15 +33,14 @@ func (s *Store) grant(n Note, purpose string) string {
 	return s.path("grants", n.owner, n.ID+"-"+purpose)
 }
 func (s *Store) allowed(n Note, purpose string) bool {
-	if !s.Config.Remote.Enabled || n.Status != "published" {
+	if !s.Config.Remote.Enabled || n.Status != "published" || s.checkSpaces(false) != nil {
 		return false
 	}
 	current, e := s.load(n.owner, n.ID, false)
 	if e != nil || current.Revision != n.Revision {
 		return false
 	}
-	b, e := os.ReadFile(s.grant(n, purpose))
-	return e == nil && string(b) == n.Revision+s.space(purpose)
+	return s.permitted(n, purpose)
 }
 func (s *Store) Authorize(ctx context.Context, n Note, purpose string, revoke bool) error {
 	if purpose != "embed" && purpose != "rerank" {
@@ -57,7 +56,11 @@ func (s *Store) Authorize(ctx context.Context, n Note, purpose string, revoke bo
 		}
 		path := s.grant(current, purpose)
 		if revoke {
-			if e = os.Remove(path); e != nil && !errors.Is(e, os.ErrNotExist) {
+			if purpose == "embed" && current.Scope == "project" {
+				if e = write(path, []byte("deny"), true); e != nil {
+					return e
+				}
+			} else if e = os.Remove(path); e != nil && !errors.Is(e, os.ErrNotExist) {
 				return e
 			}
 			if purpose == "embed" {
@@ -110,24 +113,23 @@ func (s *Store) Embed(ctx context.Context, scope string) (int, error) {
 	if e != nil {
 		return 0, e
 	}
-	count, failed := 0, 0
+	count := 0
+	failed := 0
 	for _, n := range notes {
 		if !s.allowed(n, "embed") {
 			continue
 		}
-		for _, chunk := range search.Chunks(n.Content) {
-			if ctx.Err() != nil {
-				return count, ctx.Err()
-			}
-			if _, e = s.vector(ctx, n, chunk, true); e != nil {
-				failed++
-			} else {
-				count++
-			}
+		done, err := s.embedNote(ctx, n)
+		count += done
+		if err != nil {
+			failed++
+		}
+		if ctx.Err() != nil {
+			return count, ctx.Err()
 		}
 	}
 	if failed > 0 {
-		return count, fmt.Errorf("embedding failed for %d chunks", failed)
+		return count, fmt.Errorf("embedding failed for %d notes", failed)
 	}
 	return count, nil
 }

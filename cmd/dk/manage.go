@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -13,6 +14,17 @@ import (
 )
 
 func (c *cli) spacesCommand(ctx context.Context, s *store.Store, args []string, stats bool) error {
+	if stats && len(c.spaces) == 1 {
+		r, e := s.EmbeddingProgress(ctx)
+		if e != nil {
+			return e
+		}
+		if c.json {
+			return c.print(r)
+		}
+		fmt.Printf("空间 %q · 模型 %q · 服务启用 %t · 空间授权 %t\n已发布 %d 篇 · 排除 %d 篇 · 待审后向量化 %d 篇\n向量就绪 %d/%d 块 · 待处理 %d 块\n", r.Name, r.Model, r.Enabled, r.Authorized, r.Published, r.Excluded, r.Queued, r.Ready, r.Total, r.Pending)
+		return nil
+	}
 	if len(c.spaces) > 0 || c.global || c.personal {
 		return store.ErrInvalid
 	}
@@ -100,6 +112,7 @@ func reviewBatch(ctx context.Context, s *store.Store, notes []store.Note) error 
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return store.ErrInvalid
 	}
+	failed := 0
 	in := bufio.NewReader(os.Stdin)
 	for i, n := range notes {
 		if n.Reason != "" {
@@ -107,8 +120,19 @@ func reviewBatch(ctx context.Context, s *store.Store, notes []store.Note) error 
 		}
 		fmt.Printf("\n[%d/%d] %s %s\n", i+1, len(notes), safe(n.Location()), n.ID)
 		if e := review(ctx, s, n, in); e != nil {
+			if errors.Is(e, store.ErrPublishedEmbedding) {
+				fmt.Fprintln(os.Stderr, e)
+				failed++
+				continue
+			}
+			if errors.Is(e, errStopReview) {
+				break
+			}
 			return e
 		}
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d 篇笔记发布成功但向量化失败，请在同一空间重试 dk index --embed", failed)
 	}
 	return nil
 }

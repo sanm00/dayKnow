@@ -50,6 +50,8 @@ if report.Failed > 0 { return fmt.Errorf("%d import errors", report.Failed) }
 
 `Client.Links(ctx, id)` 返回选定范围的引用、反向链接和相关推荐。`ImportOptions{Sync:true}` 可保存来源，传 nil 路径重扫。`SpaceReferences` 示例演示 DevFlow 在指定空间中构建任务上下文。
 
+`ImportOptions{Embed:true}` 仅适用于已有空间授权的显式项目。已发布的匹配项可能产生远程请求，草稿在人工发布后处理。检查 `report.Embedding` 非空时的 `Failed`。此选项不随同步保存。
+
 ## CLI 与 JSON
 
 `dk search OAuth -space web -space api --global` 合并检索。结果含 `scope`，项目笔记另含 `space`。默认读取全局，创建和导入必须指定唯一目标。兼容旧版 `--scope global` 和 `--scope personal`，单独传 `--scope project` 会报错。

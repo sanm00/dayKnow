@@ -15,6 +15,13 @@ with tempfile.TemporaryDirectory() as home:
         return json.loads(out.stdout)["data"]
 
     run("init")
+    assert not run("stats", "-space", "test")["space_authorized"]
+    for flags in (["-space", "test", "--embed"], ["--global", "--embed"],
+                  ["-space", "test", "-space", "other", "--embed"], []):
+        result = subprocess.run([binary, "authorize", *flags, "--json"],
+                                capture_output=True, text=True, timeout=15)
+        assert result.returncode == 2 and not json.loads(result.stdout)["ok"]
+
     draft = run("new", "Test", "-space", "first", "--file", "-", body="test")
     run("-space", "first", "edit", draft["id"], "--draft", "--file", "-", body="updated")
     assert run("review", "--space", "first", draft["id"])["content"] == "updated"
@@ -75,6 +82,10 @@ with tempfile.TemporaryDirectory() as home:
         note.write_text("# Project import", encoding="utf-8")
         args = ["import", os.path.relpath(note), "-space", space]
         assert run(*args, "--dry-run")["created"] == 1
+        assert run(*args, "--embed", "--dry-run")["created"] == 1
+        denied = subprocess.run([binary, *args, "--embed", "--json"],
+                                capture_output=True, text=True, timeout=15)
+        assert denied.returncode == 2 and not json.loads(denied.stdout)["ok"]
         assert run(*args, "--sync", "--scope", "project")["created"] == 1
         assert len(run("review", "-space", space)) == 2
         assert len(run("review")) == 2

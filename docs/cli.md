@@ -125,7 +125,7 @@ dk add note.md --personal --title "Reading" --tags go,sqlite
 
 ## dk import
 
-`dk import [PATH...] [--sync]` 把 Markdown 文件或目录导入为草稿。输入相对路径从命令运行目录解析。默认递归扫描 `.md` 和 `.markdown`，跳过隐藏项、符号链接和当前知识库目录。原文件不变，不会发布或调用远程服务。
+`dk import [PATH...] [--sync] [--embed]` 把 Markdown 文件或目录导入为草稿。输入相对路径从命令运行目录解析。默认递归扫描 `.md` 和 `.markdown`，跳过隐藏项、符号链接和当前知识库目录。原文件不变，不会自动发布。默认离线。
 
 ```sh
 dk import ./docs -space web --dry-run --json
@@ -161,6 +161,8 @@ dk import ./docs -space web --sync
 dk import -space web --sync --dry-run
 dk import -space web --sync
 ```
+
+`--embed` 需要启用远程配置并先对单个空间执行 `dk authorize -space web --embed`。新草稿或修订稿等待人工发布，已发布且未变更的匹配项立即补齐向量。此选项不会保存在同步计划里。`--dry-run` 不写入、不排队、不调用模型。`data.embedding` 包含 `queued_drafts`、`ready_chunks`、`excluded` 和 `failed_notes`。向量化失败时已发布内容仍可本地检索，用 `dk index -space web --embed` 重试。
 
 ## dk review
 
@@ -295,6 +297,8 @@ dk index -space web --embed --json
 
 ## dk authorize
 
+`dk authorize -space NAME --embed [--revoke]` 只支持单个显式空间。输入 `authorize` 即允许将当前及未来发布的正文发送给指定地址和嵌入模型。输入 `revoke` 撤销该空间的批量授权，并清除其向量缓存。独立的单篇授权保留。用 `dk authorize ID embed -space NAME --revoke` 单独排除笔记。Rerank 仍需逐篇授权。
+
 `dk authorize ID embed|rerank [--revoke]` 仅供人在交互终端使用。先按[远程检索指南](remote.md)配置服务。核对正文、地址、模型和版本后输入 `authorize`。撤销时加 `--revoke` 并输入 `revoke`。两项用途独立，版本或模型变化需重新授权。拒绝 `--json`，无成功 JSON 输出。
 
 ```sh
@@ -334,6 +338,8 @@ dk space restore frontend
 `rm` 只在终端输入完整名称后归档，不接受 `--json`。按原名执行 `dk space claim NAME` 可认领旧版 `legacy` 目录。原名无法从哈希反推。Git 路径空间仍通过路径访问。归档和重命名只针对命名空间，不影响内置的全局和个人范围。
 
 ## dk stats
+
+`dk stats -space web --json` 按当前模型统计授权范围内最新发布版本的分块。`ready_chunks` 为已缓存块数，`pending_chunks` 为待处理块数，二者之和为 `total_chunks`。`excluded` 是未获授权的已发布笔记数，`queued_drafts` 单独统计发布后将自动向量化的草稿。检查 `enabled` 和 `space_authorized`，分块总数为零不代表所有笔记都已向量化。
 
 `dk stats --json` 返回 `spaces`（活动项目数）、`totals` 和 `items`。合计包含全局，不含个人和已归档空间。`notes`、`drafts`、`trash` 统计文件，`vectors` 统计缓存向量行，可能包含旧版本和多模型。
 

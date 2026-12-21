@@ -55,6 +55,8 @@ if report.Failed > 0 { return fmt.Errorf("%d import errors", report.Failed) }
 
 `Client.Links(ctx, id)` returns references, backlinks and recommendations in the selected sources. `ImportOptions{Sync:true}` remembers sources. Pass nil paths to rescan. The `SpaceReferences` example builds a DevFlow task context across explicit spaces.
 
+`ImportOptions{Embed:true}` requires an explicitly selected space with an existing grant. Matching published notes may trigger remote requests. Drafts wait for human publication. Check `report.Embedding.Failed` when `report.Embedding` is non-nil. Sync does not persist this option.
+
 ## CLI and JSON
 
 Use `dk search OAuth -space web -space api --global` for combined reads. Results use `scope` and an optional `space`. Reads default to global. Creation and import require one destination. Legacy `--scope global` and `--scope personal` still work. `--scope project` alone fails.

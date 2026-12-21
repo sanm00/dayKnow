@@ -10,6 +10,9 @@ import (
 type importFailure struct{ report store.ImportReport }
 
 func (e *importFailure) Error() string {
+	if r := e.report.Embedding; r != nil && r.Failed > 0 {
+		return fmt.Sprintf("%d 个文件导入失败，%d 篇向量化失败，请在同一空间重试 dk index --embed", e.report.Failed, r.Failed)
+	}
 	return fmt.Sprintf("%d 个文件导入失败", e.report.Failed)
 }
 
@@ -50,7 +53,10 @@ func (c *cli) importCommand() *cobra.Command {
 				}
 				fmt.Printf("新增 %d · 修订 %d · 跳过 %d · 失败 %d\n", r.Created, r.Revised, r.Skipped, r.Failed)
 			}
-			if r.Failed > 0 {
+			if v := r.Embedding; !c.json && v != nil {
+				fmt.Printf("待发布后向量化 %d 篇 · 已就绪 %d 块 · 排除 %d 篇 · 失败 %d 篇\n", v.Queued, v.Ready, v.Excluded, v.Failed)
+			}
+			if r.Failed > 0 || r.Embedding != nil && r.Embedding.Failed > 0 {
 				return &importFailure{r}
 			}
 			if c.json {
@@ -64,6 +70,7 @@ func (c *cli) importCommand() *cobra.Command {
 	_ = f.MarkHidden("scope")
 	f.StringVar(&opt.Type, "type", "", "覆盖知识类型")
 	f.StringSliceVar(&opt.Tags, "tags", nil, "合并标签，逗号分隔")
+	f.BoolVar(&opt.Embed, "embed", false, "处理已授权空间的向量，草稿等待审核发布")
 	f.BoolVar(&opt.Sync, "sync", false, "保存本次来源和选项，省略路径时增量同步上次来源")
 	f.BoolVar(&opt.DryRun, "dry-run", false, "预览导入，不写入")
 	f.BoolVar(&recursive, "recursive", true, "递归扫描子目录")

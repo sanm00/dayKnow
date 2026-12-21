@@ -28,7 +28,25 @@ dk authorize ID embed --revoke
 dk authorize ID rerank --revoke
 ```
 
-- `index --embed` 将已授权的 Markdown 正文分块发送到服务端，其中可能包含代码和敏感信息。缓存按服务地址、模型 ID、分块器版本、范围、笔记 ID、修订版本和分块摘要区分。模型出现不兼容变更时请换用新模型 ID。检索会跳过维度不兼容的向量。笔记或模型变化后需重新授权。从回收站恢复不会恢复授权。
+- `index --embed` 将已授权的 Markdown 正文分块发送到服务端，其中可能包含代码和敏感信息。缓存按服务地址、模型 ID、分块器版本、范围、笔记 ID、修订版本和分块摘要区分。模型出现不兼容变更时请换用新模型 ID。检索会跳过维度不兼容的向量。逐篇授权在正文版本或模型变化后需重新确认。从回收站恢复不会恢复授权。
 - `search --hybrid` 允许外发本次查询以生成向量。`--rerank` 还允许将查询和获授权片段发给重排服务。默认 CLI 搜索、context、TUI 和 MCP 仅使用本地检索。撤销无法收回已发送的数据。请保护 SQLite 和 grants 的备份。
 - 使用 HTTPS POST /embeddings 发送 model、input，读取 data[0].embedding。POST /rerank 发送 model、query、documents 和 top_n，读取 results 中的 index、relevance_score。客户端不跟随重定向。协议已通过模拟响应测试，尚未验证 Moark 真实端点和模型可用性。
 - 向量服务失败或缺少可用授权时返回关键词结果和 `vector_unavailable`。重排失败时保留 RRF 顺序并返回 `rerank_unavailable`。授权候选不足时返回 `insufficient_rerank_grants`。撤销两种用途需分别运行上述两条撤销命令，并按提示输入 revoke。
+
+## 空间授权和自动向量化
+
+只有整个空间的内容都可发送时才使用空间授权。它与服务地址、模型、分块版本和空间标识绑定，覆盖当前及未来发布的正文，包含原始文件头和代码。空间改名会保留授权，授权不扩展至全局、个人、其他空间或 Rerank。仅交互终端可授权，SDK、MCP 和 JSON 模式无法授予权限。
+
+```sh
+dk authorize -space web --embed
+dk import ./docs -space web --sync --embed
+dk review -space web --batch
+dk stats -space web
+dk import -space web --sync --embed
+dk authorize ID embed -space web --revoke
+dk authorize -space web --embed --revoke
+```
+
+- 授权时输入 `authorize`。只有 `import --embed` 安排自动处理，普通审核不会主动外发。任务绑定草稿版本和授权批次，编辑草稿、撤销后重新授权都不会自动延续旧任务。可重新执行带 `--embed` 的同步，或发布后手动执行 `dk index -space web --embed`。
+- 单篇撤销输入 `revoke`，即使已有空间授权，排除仍跨修订生效。恢复回收站笔记后也需要重新逐篇授权才能参与向量化。
+- 空间撤销清除该空间的所有模型向量缓存，保留独立的单篇授权。已发送的请求无法撤回。整库备份包含授权，恢复后请先检查。

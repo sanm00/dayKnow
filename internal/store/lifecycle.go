@@ -145,7 +145,8 @@ func (s *Store) Reject(ctx context.Context, n Note, reason string) error {
 }
 
 func (s *Store) Approve(ctx context.Context, n Note) error {
-	return s.mutate(ctx, func() error {
+	var queued Note
+	err := s.mutate(ctx, func() error {
 		d, e := s.Draft(ctx, n.ID, n.Scope)
 		if e != nil {
 			return e
@@ -194,8 +195,23 @@ func (s *Store) Approve(ctx context.Context, n Note) error {
 		if e = os.Remove(src); e != nil {
 			return e
 		}
+		if s.Queued(d) {
+			queued = d
+		}
 		return s.Index(ctx, d.Scope, false)
 	})
+	// Network calls run only after publication and outside the writer lock.
+	if err != nil || queued.ID == "" {
+		return err
+	}
+	current, e := s.Get(ctx, queued.ID, queued.Scope)
+	if e != nil || current.Revision != queued.Revision || !s.Queued(queued) {
+		return nil
+	}
+	if _, e = s.embedNote(ctx, current); e != nil {
+		return fmt.Errorf("%w (%s)，请在同一空间重试 dk index --embed: %w", ErrPublishedEmbedding, queued.ID, e)
+	}
+	return nil
 }
 
 // Move preserves the receipt. A pending update must be resolved before removal.
@@ -226,6 +242,12 @@ func (s *Store) Move(ctx context.Context, id, scope, rev string, restore bool) e
 		}
 		if !restore {
 			for _, purpose := range []string{"embed", "rerank"} {
+				if purpose == "embed" && n.Scope == "project" {
+					if e = write(s.grant(n, purpose), []byte("deny"), true); e != nil {
+						return e
+					}
+					continue
+				}
 				if e = os.Remove(s.grant(n, purpose)); e != nil && !errors.Is(e, os.ErrNotExist) {
 					return e
 				}

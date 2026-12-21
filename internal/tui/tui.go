@@ -89,6 +89,9 @@ func (m *model) render() {
 				text = "已发布 · " + old.Title + "\n" + old.Content + "\n──── 修订稿 ────\n" + text
 			}
 		}
+		if m.db.Queued(n) {
+			text = fmt.Sprintf("发布后自动向量化至 %q · %q\n%s", m.db.Config.Remote.BaseURL, m.db.Config.Remote.Embedding, text)
+		}
 		m.preview = lipgloss.NewStyle().Width(max(12, m.width-2)).Render(clean(text))
 	} else {
 		r, e := glamour.NewTermRenderer(glamour.WithStandardStyle("dark"), glamour.WithWordWrap(max(12, m.width-4)))

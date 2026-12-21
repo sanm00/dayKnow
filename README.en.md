@@ -80,7 +80,7 @@ Write `[[NOTE_ID]]` in a body and use `dk show ID -space frontend --links` to se
 
 ## Import Markdown in bulk
 
-Copy Markdown from Obsidian, project documentation or other folders into reviewable drafts. Import leaves the original files untouched, publishes nothing and makes no remote calls. Run `dk init` first and replace the sample folder with your own.
+Copy Markdown from Obsidian, project documentation or other folders into reviewable drafts. Import preserves source files and never publishes. It runs offline by default. Run `dk init` first and replace the sample folder with your own.
 
 ```sh
 dk import "$HOME/Knowledge" --global --tags imported --dry-run
@@ -125,6 +125,20 @@ remote:
 ```
 
 ### 2. Authorize content and index embeddings
+
+**Optional space authorization for bulk imports.** Type `authorize` in the terminal only if the provider may receive the entire space’s current and future published content for embedding. Reranking requires separate grants. For existing published notes, follow authorization with `dk index -space web --embed`.
+
+```sh
+dk authorize -space web --embed
+dk import ./docs -space web --sync --embed
+dk review -space web --batch
+dk stats -space web --json
+dk import -space web --sync --embed
+```
+
+Import processes only matching published notes. New drafts and revisions are embedded after a human types `publish`. Pass `--embed` on each sync to schedule new work. Retry with `dk index -space web --embed`. Revoke space access with `dk authorize -space web --embed --revoke`. Independent note grants remain active.
+
+**Per-note authorization** is suitable for libraries containing sensitive material.
 
 Use `dk ls` to select two published notes you may share with the provider. Replace `ID_A` and `ID_B` throughout with their IDs. At each interactive prompt, verify the body, destination and model before typing `authorize`. Publishing a note never grants remote access.
 
