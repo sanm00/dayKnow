@@ -15,6 +15,18 @@ with tempfile.TemporaryDirectory() as home:
         return json.loads(out.stdout)["data"]
 
     run("init")
+    assert run("config", "limit", "17") == 17
+    run("init")
+    assert run("config")["limit"] == 17
+    assert run("config", "limit", "10") == 10
+    assert run("status")["totals"]["published"] == 0
+    assert "FTS5" in run("doctor")
+    assert run("config", "remote.api_key_env", "DK_MISSING_TEST_KEY") == "DK_MISSING_TEST_KEY"
+    os.environ.pop("DK_MISSING_TEST_KEY", None)
+    assert run("config", "remote.enabled", "true")
+    assert subprocess.run([binary, "doctor", "--json"],capture_output=True).returncode
+    assert not run("config", "remote.enabled", "false")
+    run("config", "remote.api_key_env", "MOARK_API_KEY")
     assert not run("stats", "-space", "test")["space_authorized"]
     for flags in (["-space", "test", "--embed"], ["--global", "--embed"],
                   ["-space", "test", "-space", "other", "--embed"], []):
@@ -119,6 +131,7 @@ with tempfile.TemporaryDirectory() as home:
         run("space", "rename", space, "frontend")
         assert run("space", "frontend")["drafts"] == 2
         assert run("stats")["totals"]["drafts"] == 5
+        assert run("status")["totals"]["drafts"] == 5
         assert not run("review", "-space", space)
         assert run("import", "-space", "frontend", "--sync")["skipped"] == 1
         backup, restored = Path(folder) / "backup", Path(folder) / "restored"

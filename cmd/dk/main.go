@@ -132,6 +132,8 @@ func (c *cli) root() *cobra.Command {
 	space.Flags().BoolVar(&c.archived, "archived", false, "列出已归档空间")
 	add("stats", "查看总览或使用 -space NAME 查看向量化进度", 0, 0, false)
 	add("init", "初始化知识库", 0, 0, false)
+	add("config [KEY [VALUE]]", "查看或修改本地配置", 0, 2, false)
+	add("status", "查看知识库、索引与向量状态", 0, 0, false)
 	a := add("add FILE|-", "提交 Markdown 草稿", 1, 1, true)
 	a.Flags().StringVar(&c.title, "title", "", "默认取首行")
 	c.writing(a)
@@ -197,8 +199,14 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 	if cmd.Name() == "mcp" {
 		return agent.Serve(ctx, c.options())
 	}
+	if cmd.Name() == "config" && (len(c.spaces) > 0 || c.global) {
+		return store.ErrInvalid
+	}
 	s, err := store.Open(ctx, c.options(), cmd.Name() == "init")
 	if err != nil {
+		if cmd.Name() == "doctor" {
+			return fmt.Errorf("检查数据目录、config.yaml 和 index.sqlite，首次使用请运行 dk init: %w", err)
+		}
 		return err
 	}
 	defer s.Close()
@@ -216,13 +224,13 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 	case "export":
 		data, err = s.Export(ctx, c.scope, arg)
 	case "init":
-		data = "知识库已初始化"
+		return c.initialized(s)
+	case "config":
+		return c.settings(ctx, s, args)
+	case "status":
+		return c.status(ctx, s)
 	case "doctor":
-		_, err = s.Search(ctx, store.SearchOptions{Query: "dayknow"})
-		data = s.Diagnostics(ctx)
-		if err == nil && c.probe {
-			return c.diagnose(ctx, s)
-		}
+		return c.doctor(ctx, s)
 	case "authorize":
 		if c.embed && len(args) == 0 && len(c.spaces) == 1 {
 			return c.authorizeSpace(ctx, s)

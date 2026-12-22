@@ -109,12 +109,16 @@ func (s *Store) EmbeddingProgress(ctx context.Context) (EmbeddingStats, error) {
 	if len(s.keys) != 1 || len(s.targets) != 1 {
 		return r, ErrInvalid
 	}
+	return s.progress(ctx)
+}
+func (s *Store) progress(ctx context.Context) (EmbeddingStats, error) {
+	var r EmbeddingStats
 	k := s.keys[0]
 	r.Name = s.targets[k].name
 	r.Enabled = s.Config.Remote.Enabled
 	r.Model = s.Config.Remote.Embedding
 	r.Authorized = s.spaceGrant(k) != ""
-	drafts, e := s.List(ctx, "project", true)
+	drafts, e := s.List(ctx, "", true)
 	if e != nil {
 		return r, e
 	}
@@ -123,7 +127,7 @@ func (s *Store) EmbeddingProgress(ctx context.Context) (EmbeddingStats, error) {
 			r.Queued++
 		}
 	}
-	notes, e := s.List(ctx, "project", false)
+	notes, e := s.List(ctx, "", false)
 	if e != nil {
 		return r, e
 	}

@@ -7,7 +7,7 @@
 | 任务 | 命令 |
 | --- | --- |
 | 空间与数据 | [space](#dk-space) · [stats](#dk-stats) · [backup](#dk-backup) · [restore](#dk-restore) · [export](#dk-export) |
-| 启动与检查 | [dk](#dk) · [init](#dk-init) · [doctor](#dk-doctor) |
+| 启动与检查 | [dk](#dk) · [init](#dk-init) · [config](#dk-config) · [status](#dk-status) · [doctor](#dk-doctor) |
 | 写入与审核 | [new](#dk-new) · [add](#dk-add) · [import](#dk-import) · [review](#dk-review) · [edit](#dk-edit) · [rm](#dk-rm) |
 | 读取与检索 | [ls](#dk-ls) · [show](#dk-show) · [search](#dk-search) · [context](#dk-context) |
 | 索引与远程服务 | [index](#dk-index) · [authorize](#dk-authorize) |
@@ -70,7 +70,33 @@ dk init --json
 "知识库已初始化"
 ```
 
+普通输出会列出数据和配置路径、远程开关及首次导入预览命令。JSON 保持原有成功消息。
+
+## dk config
+
+`dk config` 列出当前设置。传入键名读取单项，追加值更新。配置作用于整个知识库，使用 `--home` 切换。更新时校验并原子替换 YAML，注释与排版会被重写。不要传入密钥，`remote.api_key_env` 仅填写变量名。
+
+```sh
+dk config --json
+dk config limit 10
+dk config remote.timeout_seconds 30
+dk config remote.enabled
+```
+
+可写项为 `limit`（1–10000）、`budget`（正整数）、`remote.enabled`（true/false）、`remote.base_url`（HTTPS）、`remote.api_key_env`、`remote.embedding`、`remote.rerank` 和 `remote.timeout_seconds`（1–86400）。`version` 只读。
+
+## dk status
+
+默认汇总全局和未归档项目，排除个人知识。`--global` 仅统计全局，`-space web` 仅统计 web。显示目录、空间数、已发布、草稿、索引记录和当前模型获授权的去重分块进度。`dk stats` 保留分空间统计及授权明细。
+
+```sh
+dk status
+dk status -space web --json
+```
+
 ## dk doctor
+
+本地检查覆盖配置、已启用服务的密钥环境变量、SQLite 完整性和所选范围的 FTS5 记录与正文。默认核对全局，单空间请加 `-space NAME`。索引不一致时使用相同范围的 `dk index --rebuild`。
 
 默认只检查本地。启用远程配置并设置密钥后，`dk doctor --remote --json` 用固定测试文本调用 Embedding 和 Rerank，可能计费。不会发送笔记。成功时返回 `local`、`embedding`、`dimensions` 和 `rerank`。
 

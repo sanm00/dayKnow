@@ -7,7 +7,7 @@ Start with `dk init`. These examples target the current source tree. If your ins
 | Task | Commands |
 | --- | --- |
 | Spaces and data | [space](#dk-space) · [stats](#dk-stats) · [backup](#dk-backup) · [restore](#dk-restore) · [export](#dk-export) |
-| Startup and diagnostics | [dk](#dk) · [init](#dk-init) · [doctor](#dk-doctor) |
+| Startup and diagnostics | [dk](#dk) · [init](#dk-init) · [config](#dk-config) · [status](#dk-status) · [doctor](#dk-doctor) |
 | Writing and review | [new](#dk-new) · [add](#dk-add) · [import](#dk-import) · [review](#dk-review) · [edit](#dk-edit) · [rm](#dk-rm) |
 | Reading and retrieval | [ls](#dk-ls) · [show](#dk-show) · [search](#dk-search) · [context](#dk-context) |
 | Indexing and remote services | [index](#dk-index) · [authorize](#dk-authorize) |
@@ -70,7 +70,33 @@ dk init --json
 "知识库已初始化"
 ```
 
+Text output includes paths, the remote switch and a preview command. JSON retains the original success message.
+
+## dk config
+
+`dk config` lists settings. Supply a key to read it and append a value to update it. Settings apply library-wide. Select another library with `--home`. Validated writes atomically replace the YAML and rewrite formatting and comments. Never supply a key value as a credential. Set `remote.api_key_env` to the variable name only.
+
+```sh
+dk config --json
+dk config limit 10
+dk config remote.timeout_seconds 30
+dk config remote.enabled
+```
+
+Writable keys are `limit` (1–10000), `budget` (positive integer), `remote.enabled` (true/false), `remote.base_url` (HTTPS), `remote.api_key_env`, `remote.embedding`, `remote.rerank` and `remote.timeout_seconds` (1–86400). `version` is read-only.
+
+## dk status
+
+The default covers global and active project spaces, excluding personal notes. Use `--global` or `-space web` for one source. Output includes home, space count, published notes, drafts, index rows and deduplicated eligible chunks for the current model. `dk stats` retains its per-space inventory and grant details.
+
+```sh
+dk status
+dk status -space web --json
+```
+
 ## dk doctor
+
+Local checks validate configuration, key presence for enabled services, SQLite integrity and FTS5 rows against notes in the selected source. The default checks global notes. Pass `-space NAME` for one space. Run `dk index --rebuild` in that scope for index mismatches.
 
 The default check stays local. With remote access enabled and the key set, `dk doctor --remote --json` calls Embedding and Rerank with fixed test strings. Charges may apply. No notes are sent. Success returns `local`, `embedding`, `dimensions` and `rerank`.
 

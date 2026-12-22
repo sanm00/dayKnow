@@ -47,6 +47,18 @@ dk
 
 The CLI prompts and TUI labels are currently in Chinese. In the TUI, press / to search, arrows to navigate, Enter for details and Tab for review. In draft details use a to approve or r to reject. Use s to switch scope, p to enter a space name or Git path (blank returns to global), i for diagnostics, u to refresh the index and q to quit.
 
+### Inspect status and settings
+
+`dk status` summarizes global and active project spaces. `dk stats` retains the detailed inventory. `dk doctor` checks configuration, SQLite and the global full-text index locally. Add `-space web` for a project. Configuration edits rewrite YAML. Keep credentials in environment variables.
+
+```sh
+dk status
+dk status -space web --json
+dk config
+dk config remote.timeout_seconds 30
+dk config remote.enabled
+```
+
 ## Choose a space
 
 Reads default to global knowledge, even inside Git. Use `-space NAME` (also `--space NAME`) to work in one named space from any directory. Names are case-sensitive and need no registration. For `new`, `add` and `import`, choose one destination explicitly with `-space NAME`, `--global` or `--personal`.

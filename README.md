@@ -47,6 +47,18 @@ dk
 
 直接运行 `dk` 打开 TUI。按 `/` 搜索，方向键选择，Enter 查看，Tab 切换审核，详情页按 a 批准或 r 驳回。按 s 切换范围，p 输入空间名或 Git 路径，留空回到全局，i 查看索引与配置摘要，u 更新索引，q 退出。
 
+### 查看状态和配置
+
+`dk status` 汇总全局与未归档项目。`dk stats` 保留分空间明细。`dk doctor` 默认在本地核对配置、SQLite 和全局全文索引，检查项目可加 `-space web`。配置更新会重写 YAML，密钥只放在环境变量中。
+
+```sh
+dk status
+dk status -space web --json
+dk config
+dk config remote.timeout_seconds 30
+dk config remote.enabled
+```
+
 ## 选择空间
 
 即使在 Git 仓库里，默认也只读取全局知识。用 `-space 名称`（也可写 `--space 名称`）选择空间。名称区分大小写，无需注册，在任何目录都能使用。`new`、`add` 和 `import` 要明确选择一个目标，使用 `-space 名称`、`--global` 或 `--personal`。
