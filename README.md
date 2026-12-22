@@ -73,6 +73,18 @@ dk config remote.enabled
 
 ## 选择空间
 
+| 搜索命令 | 实际范围 |
+|---|---|
+| `dk search SQLite` | 默认库和所有活动命名空间，不含私人库 |
+| `dk search SQLite --global` | 同上 |
+| `dk search SQLite --default` | 仅默认库 |
+| `dk search SQLite --personal` | 仅私人库 |
+| `dk search SQLite -space web` | 仅 web |
+| `dk search SQLite -space web -space api` | web 和 api |
+| `dk search SQLite --default -space web` | 默认库和 web |
+| `dk search SQLite --default --personal` | 默认库和私人库 |
+| `dk search SQLite --global --personal` | 全局范围加私人库 |
+
 `dk ls`、`dk search` 和 `dk show` 默认读取默认库和全部活动命名空间（`--global`）。仅默认库用 `--default`。写入、`context` 和 `mcp` 未指定目标时选择默认库。旧版 `--global` 写入命令需改用 `--default`。不自动识别工作目录。
 
 ```sh
@@ -345,3 +357,12 @@ dk duplicates --global --json
 ### DevFlow 任务记忆
 
 [SDK 适配示例](examples/devflow/memory.go)跨指定空间读取已审核的任务引用，向选定的单个空间提交草稿。执行 `go test ./examples/devflow -run TestTaskMemory -v` 离线验证。
+
+### 对比本地检索模式
+
+基线脚本同时运行 `keyword`（基础 BM25）和 `guided`（本地 CLI 排序）。`--docs` 在临时库离线评测中英文手册，禁止远程调用。指定 `--compare` 和 JSON 输出时自动生成同名 Markdown 报告，请使用新文件名。质量检查覆盖 Recall、MRR 和 Top1，追加 `--max-p95-increase 25` 可限制 P95 增幅不超过 25%。旧报告没有 Guided 时只对比共有模式。手册内容变化后需重新建立基线。
+
+```sh
+./scripts/benchmark.sh --docs --k 5 --output manuals.json
+./scripts/benchmark.sh --docs --k 5 --compare manuals.json --check-regression --output manuals-next.json
+```

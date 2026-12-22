@@ -53,3 +53,14 @@ Against the previous 120 questions, keyword gained 62 hits. Vector and hybrid ra
 Requests fell from 482 to 242. Vector computed 120 query embeddings. Hybrid and reranking reused all 120 each. Their P95 excludes query embedding network time and cannot predict standalone latency.
 
 All 121 embedding calls reported `total_tokens` of zero. All 121 rerank responses included integer `totalTokens` and `promptTokens`. v3 retained field types and frequencies only. Actual counts cannot be recovered. The parser now handles both naming conventions. Consult provider billing for costs.
+
+## Moark v5
+
+120 synthetic questions, 24 notes, K=10, Qwen3-Embedding-4B (1024 dimensions), Qwen3-Reranker-4B. All target ranks match v4. Rebuilding 24 chunks added three calls (245 total). The reranker reported 211,278 tokens. All 124 embedding responses reported zero, which does not establish cost. Hybrid and reranked results reused all query vectors. Guided was introduced after v5.
+
+| Mode | Recall@10 | MRR@10 | Top1 | P95 ms |
+|---|---:|---:|---:|---:|
+| keyword | 0.65 | 0.5701 | 0.5000 | 0.85 |
+| vector | 1 | 0.9100 | 0.8333 | 574.60 |
+| hybrid | 1 | 0.9197 | 0.8500 | 11.16 |
+| reranked | 1 | 0.9639 | 0.9333 | 453.16 |

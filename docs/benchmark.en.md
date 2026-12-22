@@ -103,3 +103,12 @@ Generation allows only `--home` and one source (`--space` or `--default`). It ma
 ```
 
 Alone, `--compare` reports differences. `Delta.Improved` and `Delta.Worse` list one-based question numbers by first relevant rank, with misses last. `--check-regression` fails on any decline in Recall, MRR or Top1 in any mode. `--max-p95-increase 25` allows up to 25% P95 growth and fails if the old P95 is zero. Either check can run independently. Failures preserve the report, set `Passed=false` and exit nonzero. Latency checks are off by default because network and short-query timings vary.
+
+### Compare local search modes
+
+The benchmark runs both `keyword` (BM25 baseline) and `guided` (local CLI ranking). Use `--docs` offline for the bilingual manuals. The command uses temporary storage and rejects live calls. With `--compare` and JSON output it also creates a Markdown report. Use fresh filenames. Quality checks cover Recall, MRR and Top1. Add `--max-p95-increase 25` to limit latency regression to 25%. Historical reports without Guided compare shared modes only. Changing manual content changes the baseline.
+
+```sh
+./scripts/benchmark.sh --docs --k 5 --output manuals.json
+./scripts/benchmark.sh --docs --k 5 --compare manuals.json --check-regression --output manuals-next.json
+```

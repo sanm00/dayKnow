@@ -53,7 +53,7 @@ func TestSynthetic(t *testing.T) {
 	http.DefaultTransport = fake{}
 	defer func() { http.DefaultTransport = old }()
 	r, e := run(t.Context(), options{k: 10, live: true, rerank: true})
-	if e != nil || !r.Passed || len(r.Modes) != 4 || r.Usage.Requests != 101 || r.Usage.ReportedTokens != 303 || r.Usage.Endpoints["rerank"].Fields["totalTokens"] != 25 || r.Batch.Ready != 24 || r.Modes["keyword"].Recall < 17.0/24 {
+	if e != nil || !r.Passed || len(r.Modes) != 5 || r.Usage.Requests != 101 || r.Usage.ReportedTokens != 303 || r.Usage.Endpoints["rerank"].Fields["totalTokens"] != 25 || r.Batch.Ready != 24 || r.Modes["keyword"].Recall < 17.0/24 {
 		t.Fatalf("%+v %+v %v", r, r.Usage, e)
 	}
 }

@@ -92,12 +92,20 @@ func (r *report) compare(path string) error {
 	}
 	var old report
 	bad := errors.New("incompatible report: check baseline, coverage, query reuse, modes and valid cases")
-	if json.Unmarshal(b, &old) != nil || old.ReuseQuery != r.ReuseQuery || !old.Passed || r.Baseline == "" || old.Baseline != r.Baseline || old.Coverage != r.Coverage || old.K != r.K || old.Questions != r.Questions || len(old.Modes) != len(r.Modes) {
+	if json.Unmarshal(b, &old) != nil || old.ReuseQuery != r.ReuseQuery || !old.Passed || r.Baseline == "" || old.Baseline != r.Baseline || old.Coverage != r.Coverage || old.K != r.K || old.Questions != r.Questions || old.Dataset != r.Dataset || len(old.Modes) == 0 {
 		return bad
+	}
+	for name := range old.Modes {
+		if _, ok := r.Modes[name]; !ok {
+			return bad
+		}
 	}
 	d := map[string]delta{}
 	for name, m := range r.Modes {
 		p, ok := old.Modes[name]
+		if !ok && name == "guided" {
+			continue
+		}
 		if !ok || p.Valid != r.Questions || p.Degraded != 0 || len(p.Ranks) != p.Valid || m.Valid != p.Valid || len(m.Ranks) != p.Valid {
 			return bad
 		}
@@ -157,9 +165,15 @@ func saveReport(path string, v any) error {
 			fmt.Fprintf(&b, "|%s|%d|%d|%.4f|%.4f|%.4f|%.4f|%.4f|%.2f|%.2f|%.2f|%.2f|\n", n, m.Valid, m.Degraded, m.Recall, m.MRR, m.Top1, m.Top3, m.Top5, m.MeanMs, m.P50ms, m.P95ms, m.P99ms)
 		}
 		if len(r.Delta) > 0 {
+			if _, ok := r.Delta["guided"]; !ok {
+				fmt.Fprintln(&b, "\nGuided has no historical score. Deltas cover shared modes only.")
+			}
 			fmt.Fprintln(&b, "\n|Mode|Δ Recall|Δ MRR|Δ Top1|Δ P95 ms|Improved|Worse|\n|---|---:|---:|---:|---:|---:|---:|")
 			for _, name := range names {
-				d := r.Delta[name]
+				d, ok := r.Delta[name]
+				if !ok {
+					continue
+				}
 				fmt.Fprintf(&b, "|%s|%+.4f|%+.4f|%+.4f|%+.2f|%d|%d|\n", name, d.Recall, d.MRR, d.Top1, d.P95ms, len(d.Improved), len(d.Worse))
 			}
 		}

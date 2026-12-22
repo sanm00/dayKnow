@@ -35,10 +35,13 @@ func (s *Store) VectorSearch(ctx context.Context, o SearchOptions) (Results, err
 
 // EvaluationDraft fixes tie-breaking IDs across disposable benchmark libraries.
 func (s *Store) EvaluationDraft(id, body string) (Note, error) {
+	return s.EvaluationDocument(id, body, body)
+}
+func (s *Store) EvaluationDocument(id, title, body string) (Note, error) {
 	if len(s.keys) != 1 || len(s.targets) != 1 || !validID.MatchString(id) {
 		return Note{}, ErrInvalid
 	}
-	return s.saveDraft(s.keys[0], Note{ID: id, Proposal: Proposal{Title: body, Content: body, Scope: "project"}}, false)
+	return s.saveDraft(s.keys[0], Note{ID: id, Proposal: Proposal{Title: title, Content: body, Scope: "project"}}, false)
 }
 
 // EvaluationCoverage fingerprints usable chunks and rerank grants, not vector values.

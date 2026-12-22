@@ -103,3 +103,12 @@ printf 'query\tids\n如何恢复数据库？\tID_A,ID_B\nSQLite 写锁\tID_C\n' 
 ```
 
 单独使用 `--compare` 只报告差异。`Delta.Improved` 和 `Delta.Worse` 列出首个正确结果排名变化的题号（从 1 开始，未命中排最后）。`--check-regression` 检查每个模式的 Recall、MRR、Top1，任一降低即失败。`--max-p95-increase 25` 允许 P95 最多增加 25%，旧 P95 为零时无法计算也会失败。两项可独立使用，触发时保留报告、设置 `Passed=false` 并返回非零。网络和短查询耗时容易波动，默认不检查延迟。
+
+### 对比本地检索模式
+
+基线脚本同时运行 `keyword`（基础 BM25）和 `guided`（本地 CLI 排序）。`--docs` 在临时库离线评测中英文手册，禁止远程调用。指定 `--compare` 和 JSON 输出时自动生成同名 Markdown 报告，请使用新文件名。质量检查覆盖 Recall、MRR 和 Top1，追加 `--max-p95-increase 25` 可限制 P95 增幅不超过 25%。旧报告没有 Guided 时只对比共有模式。手册内容变化后需重新建立基线。
+
+```sh
+./scripts/benchmark.sh --docs --k 5 --output manuals.json
+./scripts/benchmark.sh --docs --k 5 --compare manuals.json --check-regression --output manuals-next.json
+```

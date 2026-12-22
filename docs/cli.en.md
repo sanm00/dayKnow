@@ -8,6 +8,18 @@ This version includes breaking changes. Audit scripts before upgrading. Replace 
 
 ## Selecting spaces
 
+| Search | Included spaces |
+|---|---|
+| `dk search SQLite` | Default and all active named spaces, excluding personal |
+| `dk search SQLite --global` | Same as above |
+| `dk search SQLite --default` | Default only |
+| `dk search SQLite --personal` | Personal only |
+| `dk search SQLite -space web` | Only web |
+| `dk search SQLite -space web -space api` | web and api |
+| `dk search SQLite --default -space web` | Default and web |
+| `dk search SQLite --default --personal` | Default and personal |
+| `dk search SQLite --global --personal` | Global plus personal |
+
 Browse across spaces and write to one destination. The working directory never selects a project. Repeat `-space` or `--space` with case-sensitive names or explicit Git paths.
 
 ```sh

@@ -73,6 +73,18 @@ dk config remote.enabled
 
 ## Choose a space
 
+| Search | Included spaces |
+|---|---|
+| `dk search SQLite` | Default and all active named spaces, excluding personal |
+| `dk search SQLite --global` | Same as above |
+| `dk search SQLite --default` | Default only |
+| `dk search SQLite --personal` | Personal only |
+| `dk search SQLite -space web` | Only web |
+| `dk search SQLite -space web -space api` | web and api |
+| `dk search SQLite --default -space web` | Default and web |
+| `dk search SQLite --default --personal` | Default and personal |
+| `dk search SQLite --global --personal` | Global plus personal |
+
 `dk ls`, `dk search` and `dk show` span default storage and active named spaces (`--global`). Select only default storage with `--default`. Writes, `context` and `mcp` start in default storage. Replace old `--global` writes with `--default`. The current directory never selects a space.
 
 ```sh
@@ -345,3 +357,12 @@ Install the shared Codex or Claude Code skill with `bash skills/install.sh codex
 ### DevFlow task memory
 
 The [SDK adapter](examples/devflow/memory.go) reads approved task references across explicit spaces and writes a draft to one selected destination. Run `go test ./examples/devflow -run TestTaskMemory -v` for the offline workflow.
+
+### Compare local search modes
+
+The benchmark runs both `keyword` (BM25 baseline) and `guided` (local CLI ranking). Use `--docs` offline for the bilingual manuals. The command uses temporary storage and rejects live calls. With `--compare` and JSON output it also creates a Markdown report. Use fresh filenames. Quality checks cover Recall, MRR and Top1. Add `--max-p95-increase 25` to limit latency regression to 25%. Historical reports without Guided compare shared modes only. Changing manual content changes the baseline.
+
+```sh
+./scripts/benchmark.sh --docs --k 5 --output manuals.json
+./scripts/benchmark.sh --docs --k 5 --compare manuals.json --check-regression --output manuals-next.json
+```

@@ -94,3 +94,21 @@ func TestProjectDocs(t *testing.T) {
 		t.Log(rank, rows[i+1][0])
 	}
 }
+
+func TestManualReport(t *testing.T) {
+	t.Chdir("../..")
+	o := options{manuals: true, k: 5}
+	a, e := run(t.Context(), o)
+	if e != nil || a.Modes["guided"].MRR < 0.9 || a.Questions != 12 || a.Usage != nil {
+		t.Fatal(a, e)
+	}
+	delete(a.Modes, "guided")
+	path := filepath.Join(t.TempDir(), "prior.json")
+	if e = saveReport(path, a); e != nil {
+		t.Fatal(e)
+	}
+	b, e := run(t.Context(), o)
+	if e != nil || b.compare(path) != nil || len(b.Delta) != 1 {
+		t.Fatal(b, e)
+	}
+}

@@ -23,6 +23,7 @@ import (
 const fixturePath = "internal/store/testdata/retrieval.tsv"
 
 type options struct {
+	manuals              bool
 	reuseQuery           bool
 	extended             bool
 	keep, reuse          bool
@@ -87,6 +88,7 @@ func main() {
 	flag.StringVar(&o.history, "compare", "", "compare against a previous single-run JSON report")
 	flag.BoolVar(&o.extended, "extended", false, "include 96 bilingual paraphrases in synthetic evaluation")
 	flag.BoolVar(&o.reuseQuery, "reuse-query", false, "reuse query embeddings within a live run (changes timing)")
+	flag.BoolVar(&o.manuals, "docs", false, "offline bilingual DayKnow manual evaluation in a temporary library")
 	flag.Parse()
 	if *generate != "" {
 		valid := flag.NArg() == 0 && o.global != (o.space != "")
@@ -112,9 +114,17 @@ func main() {
 		os.Exit(2)
 	}
 	o.keep = o.keep || o.dir != "" || o.reuse
-	if o.reuseQuery && !o.live || (o.keep || o.extended) && o.cases != "" || o.file != "" && (o.history != "" || strings.HasSuffix(o.output, ".md")) {
+	if o.manuals && (o.cases != "" || o.keep || o.live || o.extended) || o.reuseQuery && !o.live || (o.keep || o.extended) && o.cases != "" || o.file != "" && (o.history != "" || strings.HasSuffix(o.output, ".md")) {
 		flag.Usage()
 		os.Exit(2)
+	}
+	sidecar := ""
+	if strings.HasSuffix(o.output, ".json") && o.history != "" {
+		sidecar = strings.TrimSuffix(o.output, ".json") + ".md"
+		if err := checkOutput(sidecar); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
 	}
 	if err := checkOutput(o.output); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -144,6 +154,9 @@ func main() {
 	}
 	if o.output != "" {
 		e = errors.Join(e, saveReport(o.output, r))
+		if sidecar != "" {
+			e = errors.Join(e, saveReport(sidecar, r))
+		}
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
@@ -214,7 +227,16 @@ func run(ctx context.Context, o options) (report, error) {
 		r.Embedding = cfg.Embedding
 		r.Reranker = cfg.Rerank
 	}
-	qs, e := load(ctx, s, o, synthetic)
+	var qs []question
+	if o.manuals {
+		r.Dataset = "manuals"
+		if !synthetic || o.live || o.keep || o.extended {
+			return r, errors.New("--docs is offline and isolated")
+		}
+		qs, e = manualCases(ctx, s)
+	} else {
+		qs, e = load(ctx, s, o, synthetic)
+	}
 	if e != nil {
 		return r, e
 	}
@@ -222,7 +244,7 @@ func run(ctx context.Context, o options) (report, error) {
 	if e != nil {
 		return r, e
 	}
-	if synthetic && len(notes) != len(qs) {
+	if synthetic && !o.manuals && len(notes) != len(qs) {
 		return r, errors.New("unexpected synthetic notes")
 	}
 	if o.extended {
@@ -245,7 +267,7 @@ func run(ctx context.Context, o options) (report, error) {
 		}
 	}
 	r.Baseline = baseline(qs, notes, o, synthetic)
-	modes := []string{"keyword"}
+	modes := []string{"keyword", "guided"}
 	if o.live {
 		r.Usage = &usage{}
 		previous := http.DefaultTransport
@@ -375,6 +397,9 @@ func measure(ctx context.Context, s *store.Store, qs []question, mode string, k 
 		var err error
 		start := time.Now()
 		switch mode {
+		case "guided":
+			res.Mode = mode
+			res.Items, _, _, err = s.Guided(ctx, o, s.Config.Search.Typo)
 		case "keyword":
 			res.Mode = mode
 			res.Items, err = s.Search(ctx, o)

@@ -8,6 +8,18 @@
 
 ## 选择空间
 
+| 搜索命令 | 实际范围 |
+|---|---|
+| `dk search SQLite` | 默认库和所有活动命名空间，不含私人库 |
+| `dk search SQLite --global` | 同上 |
+| `dk search SQLite --default` | 仅默认库 |
+| `dk search SQLite --personal` | 仅私人库 |
+| `dk search SQLite -space web` | 仅 web |
+| `dk search SQLite -space web -space api` | web 和 api |
+| `dk search SQLite --default -space web` | 默认库和 web |
+| `dk search SQLite --default --personal` | 默认库和私人库 |
+| `dk search SQLite --global --personal` | 全局范围加私人库 |
+
 普通浏览跨空间，写入单一空间。工作目录不会自动选择项目。`--space` 与 `-space` 等效，可重复，名称区分大小写，也可显式传 Git 路径。
 
 ```sh
