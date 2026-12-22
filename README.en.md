@@ -333,7 +333,7 @@ DayKnow is distributed under the [MIT license](LICENSE). Keep the copyright and 
 
 ### Local retrieval regression
 
-Ordinary keyword search uses titles and Markdown headings to reorder the first 40 candidates and collapses identical bodies. Use `--exact` for strict matches or select a source with `-space`. Run `go test ./internal/store -run TestManualRetrieval -count=1 -v` to compare top-five hits and mean reciprocal rank for 12 questions against bilingual manuals in a temporary library offline.
+Ordinary keyword search uses titles and Markdown headings to reorder the first 40 candidates and collapses copies differing only in prose blank lines, line endings and trailing spaces. `--explain` shows lexical match locations per result (`matches` in JSON), not model confidence. Use `--exact` for strict matches or select a source with `-space`. Run `go test ./internal/store -run TestManualRetrieval -count=1 -v` to compare top-five hits and mean reciprocal rank for 12 questions against bilingual manuals in a temporary library offline.
 
 ### Sync and duplicate reports
 

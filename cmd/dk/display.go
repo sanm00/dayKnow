@@ -71,8 +71,9 @@ func (c *cli) showNote(n store.Note) error {
 
 type resultRow struct {
 	store.Hit
-	Section string `json:"section,omitempty"`
-	Rank    int    `json:"rank"`
+	Section string   `json:"section,omitempty"`
+	Rank    int      `json:"rank"`
+	Matches []string `json:"matches,omitempty"`
 }
 
 func excerpt(body, snippet string, limit int) (string, string) {
@@ -100,15 +101,30 @@ func excerpt(body, snippet string, limit int) (string, string) {
 			}
 		}
 		if strings.HasPrefix(needle, "#") && !fenced {
+			var paragraph []string
+			size := 0
 			for line := range strings.SplitSeq(body[len(lines):], "\n") {
 				line = strings.TrimSpace(line)
-				if strings.HasPrefix(line, "#") {
+				if strings.HasPrefix(line, "#") || line == "" && len(paragraph) > 0 {
 					break
 				}
-				if line != "" && !strings.HasPrefix(line, "```") && !strings.HasPrefix(line, "~~~") {
-					snippet = line
+				if line == "" || search.Navigation(line) {
+					continue
+				}
+				if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+					if len(paragraph) > 0 {
+						break
+					}
+					continue
+				}
+				paragraph = append(paragraph, line)
+				size += len([]rune(line)) + 1
+				if size >= limit {
 					break
 				}
+			}
+			if len(paragraph) > 0 {
+				snippet = strings.Join(paragraph, " ")
 			}
 		}
 	}
@@ -183,7 +199,11 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 		section, snippet := excerpt(n.Content, h.Snippet, c.snippet)
 		h.Snippet = snippet
 		h.Content = ""
-		rows = append(rows, resultRow{h, section, c.offset + i + 1})
+		row := resultRow{Hit: h, Section: section, Rank: c.offset + i + 1}
+		if c.explain {
+			row.Matches = evidence(n, section, effective)
+		}
+		rows = append(rows, row)
 	}
 	if c.json {
 		return json.NewEncoder(os.Stdout).Encode(object{"ok": true, "schema_version": 2, "data": rows, "mode": r.Mode, "warnings": r.Warnings, "meta": object{"query": q, "requested_mode": requested, "degraded": requested != r.Mode, "returned": len(rows), "suggestion": suggestion, "effective_query": effective}})
@@ -216,6 +236,16 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 			}
 		}
 	}
+	if len(rows) == 0 && !c.quiet {
+		switch {
+		case c.exact:
+			fmt.Println(c.label("可去掉 --exact 再试。", "Retry without --exact."))
+		case c.offset > 0:
+			fmt.Println(c.label("可去掉 --offset 查看第一页。", "Retry without --offset."))
+		case !c.global:
+			fmt.Println(c.label("请用 dk space 核对当前选择的空间。", "Check the selected space with dk space."))
+		}
+	}
 	if c.explain {
 		fmt.Printf(c.label("请求 %s · 实际 %s · 降级 %t\n", "Requested %s · actual %s · degraded %t\n"), requested, r.Mode, requested != r.Mode)
 	}
@@ -233,6 +263,14 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 			source += " › " + h.Section
 		}
 		fmt.Printf("\n%d. %s  [%s]\n   %s\n   %s\n", c.offset+i+1, mark(safe(h.Title)), c.noteID(h.Note), mark(safe(source)), mark(safe(strings.Join(strings.Fields(h.Snippet), " "))))
+		if c.explain {
+			names := map[string]string{"title": "标题", "section": "章节", "tags": "标签", "body": "正文", "no_literal_match": "无字面匹配"}
+			var labels []string
+			for _, field := range h.Matches {
+				labels = append(labels, c.label(names[field], field))
+			}
+			fmt.Println(c.label("   匹配位置 ·", "   Match ·"), strings.Join(labels, " / "))
+		}
 	}
 	return nil
 }
@@ -247,4 +285,23 @@ func sortNotes(notes []store.Note, by string) {
 		}
 		return strings.Compare(b.Updated, a.Updated)
 	})
+}
+
+// Report observable lexical overlap, never inferred model confidence.
+func evidence(n store.Note, section, q string) []string {
+	terms := strings.Fields(strings.ToLower(strings.ReplaceAll(search.Terms(q, true), `"`, "")))
+	var out []string
+	for _, f := range []struct{ name, value string }{{"title", n.Title}, {"section", section}, {"tags", strings.Join(n.Tags, " ")}, {"body", n.Content}} {
+		text := strings.ToLower(f.value)
+		for _, w := range terms[:min(32, len(terms))] {
+			if strings.Contains(text, w) {
+				out = append(out, f.name)
+				break
+			}
+		}
+	}
+	if len(out) == 0 {
+		return []string{"no_literal_match"}
+	}
+	return out
 }

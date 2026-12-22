@@ -86,3 +86,13 @@ func TestGuidedCopies(t *testing.T) {
 		t.Fatal(hits)
 	}
 }
+
+func TestTroubleshooting(t *testing.T) {
+	s := library(t, t.TempDir(), "api")
+	publish(t, s, Proposal{Content: "# 搜索\n## 故障排查\n检查索引"})
+	hits, _, query, e := s.Guided(t.Context(), SearchOptions{Query: "查不到"}, true)
+	must(t, e)
+	if query != "搜索" || len(hits) != 1 || hits[0].Snippet != "## 故障排查" {
+		t.Fatal(hits, query)
+	}
+}

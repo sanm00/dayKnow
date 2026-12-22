@@ -33,3 +33,14 @@ func TestChapter(t *testing.T) {
 		t.Fatal(section, text)
 	}
 }
+
+func TestParagraphAndEvidence(t *testing.T) {
+	section, text := excerpt("# Guide\n## Setup\n[A](#a) · [B](#b)\n\nInitialize first.\nThen import.\n\nNext paragraph.", "## Setup", 80)
+	if section != "Guide › Setup" || text != "Initialize first. Then import." {
+		t.Fatal(section, text)
+	}
+	fields := evidence(store.Note{Proposal: store.Proposal{Content: "no overlap"}}, section, "setup")
+	if len(fields) != 1 || fields[0] != "section" {
+		t.Fatal(fields)
+	}
+}

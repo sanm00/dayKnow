@@ -215,7 +215,7 @@ func (s *Store) match(ctx context.Context, o SearchOptions, keys []string, q str
 			continue
 		}
 		if rank != nil {
-			key := hash([]byte(n.Content))
+			key := search.BodyKey(n.Content)
 			if seen[key] {
 				continue
 			}

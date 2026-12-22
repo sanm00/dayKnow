@@ -63,6 +63,9 @@ func Snippet(body, query, expr string) string {
 	needle := strings.ToLower(query)
 	best, offset, score := strings.TrimSpace(body), 0, 0
 	for line := range strings.SplitSeq(body, "\n") {
+		if Navigation(line) {
+			continue
+		}
 		text := strings.ToLower(line)
 		if pos := strings.Index(text, needle); pos >= 0 {
 			best, offset = line, utf8.RuneCountInString(text[:pos])

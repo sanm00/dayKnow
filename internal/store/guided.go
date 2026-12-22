@@ -150,17 +150,21 @@ func (s *Store) Guided(ctx context.Context, o SearchOptions, typo bool) ([]Hit, 
 	return hits, correction, o.Query, e
 }
 
-var phrases = strings.NewReplacer("如何", " ", "怎么", " ", "怎样", " ", "装上", "安装", "导进", "导入", "汇入", "导入", "向量化模型", "向量模型", "搜不到", "搜索", "检索不到", "搜索", "设定", "配置", "说明书", "手册", "命令行", "CLI")
+var phrases = strings.NewReplacer("查不到", "搜索", "搜不出来", "搜索", "搜索不到", "搜索", "找不着", "查找", "配置文件在哪", "配置文件", "导进来", "导入", "导进去", "导入", "导出到", "导出", "备份还原", "备份 恢复", "还原", "恢复", "重建索引", "索引 重建", "重新索引", "索引 重建", "初次运行", "初始化", "新手教程", "入门", "装好", "安装", "报错", "错误", "重排序", "重排", "如何", " ", "怎么", " ", "怎样", " ", "装上", "安装", "导进", "导入", "汇入", "导入", "向量化模型", "向量模型", "搜不到", "搜索", "检索不到", "搜索", "设定", "配置", "说明书", "手册", "命令行", "CLI")
 
 type headingRank struct {
-	terms          []string
-	guide, chinese bool
+	terms                   []string
+	guide, chinese, trouble bool
 }
 
 func newHeadingRank(q, original string, guide bool) headingRank {
 	terms := strings.Fields(strings.ToLower(strings.ReplaceAll(search.Terms(q, true), `"`, "")))
-	return headingRank{terms[:min(32, len(terms))], guide, hasHan(original)}
+	return headingRank{terms[:min(32, len(terms))], guide, hasHan(original), problem.MatchString(original)}
 }
+
+var problem = regexp.MustCompile(`(?i)为什么|为何|报错|失败|不到|不出来|无法|error|fail|troubleshoot`)
+var diagnostics = regexp.MustCompile(`(?i)诊断|排查|故障|常见问题|troubleshoot|diagnostic|doctor`)
+
 func hasHan(s string) bool {
 	return strings.IndexFunc(s, func(r rune) bool { return unicode.Is(unicode.Han, r) }) >= 0
 }
@@ -205,6 +209,9 @@ func (r headingRank) score(n Note) (int, string) {
 			if r.chinese == hasHan(name) {
 				value += 2
 			}
+		}
+		if r.trouble && diagnostics.MatchString(name) {
+			value += 5
 		}
 		if value > best {
 			heading = line

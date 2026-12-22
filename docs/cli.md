@@ -288,4 +288,4 @@ dk authorize -space dayknow --rerank --revoke
 
 ### 本地检索回归
 
-普通关键词搜索在前 40 个候选中结合标题与 Markdown 章节排序，合并正文完全一致的副本。用 `--exact` 查看原始严格匹配，或指定 `-space` 确认来源。`go test ./internal/store -run TestManualRetrieval -count=1 -v` 会把中英文手册载入临时库，比较 12 个问题的前五命中数和平均倒数排名，全程离线。
+普通关键词搜索在前 40 个候选中结合标题与 Markdown 章节排序，合并仅在普通段落空行、换行格式和行尾空白上有差异的副本。`--explain` 逐条标注字面匹配位置（JSON 的 `matches`），不代表模型置信度。用 `--exact` 查看原始严格匹配，或指定 `-space` 确认来源。`go test ./internal/store -run TestManualRetrieval -count=1 -v` 会把中英文手册载入临时库，比较 12 个问题的前五命中数和平均倒数排名，全程离线。
