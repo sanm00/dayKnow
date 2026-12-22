@@ -1,434 +1,250 @@
-# DayKnow CLI reference
+# DayKnow CLI reference · new specification
 
-[简体中文](cli.md) | **English** · [README](../README.en.md)
+[简体中文](cli.md) · [README](../README.en.md)
 
-Start with `dk init`. These examples target the current source tree. If your installed build lacks `-space` or `import`, follow the README to build from source.
+This is the target specification for a breaking redesign. Features marked “planned” are pending. Audit scripts before upgrading. Replace the old `--global` with `--default` and remove `--scope`. Existing global storage remains the default library.
 
-| Task | Commands |
-| --- | --- |
-| Spaces and data | [space](#dk-space) · [stats](#dk-stats) · [backup](#dk-backup) · [restore](#dk-restore) · [export](#dk-export) |
-| Startup and diagnostics | [dk](#dk) · [init](#dk-init) · [config](#dk-config) · [status](#dk-status) · [doctor](#dk-doctor) |
-| Writing and review | [new](#dk-new) · [add](#dk-add) · [import](#dk-import) · [review](#dk-review) · [edit](#dk-edit) · [rm](#dk-rm) |
-| Reading and retrieval | [ls](#dk-ls) · [show](#dk-show) · [search](#dk-search) · [context](#dk-context) |
-| Indexing and remote services | [index](#dk-index) · [authorize](#dk-authorize) |
-| Agents and shells | [mcp](#dk-mcp) · [help](#dk-help) · [completion](#dk-completion) |
+[dk](#dk) · [dk init](#dk-init) · [dk config](#dk-config) · [dk status](#dk-status) · [dk doctor](#dk-doctor) · [dk space](#dk-space) · [dk stats](#dk-stats) · [dk new](#dk-new) · [dk add](#dk-add) · [dk import](#dk-import) · [dk review](#dk-review) · [dk edit](#dk-edit) · [dk rm](#dk-rm) · [dk ls](#dk-ls) · [dk show](#dk-show) · [dk search](#dk-search) · [dk context](#dk-context) · [dk index](#dk-index) · [dk authorize](#dk-authorize) · [dk export](#dk-export) · [dk backup](#dk-backup) · [dk restore](#dk-restore) · [dk mcp](#dk-mcp) · [dk help](#dk-help) · [dk completion](#dk-completion)
 
-## Select sources
+## Selecting spaces
 
-Use `-space web` or `--space web` for a named space. Names are case-sensitive and need no registration. The current directory never selects a project automatically.
+Browse across spaces and write to one destination. The working directory never selects a project. Repeat `-space` or `--space` with case-sensitive names or explicit Git paths.
 
 ```sh
-dk search OAuth
-dk search OAuth -space web
-dk search OAuth -space web -space api --global
-dk search OAuth --personal
+dk ls
+dk search "DayKnow" --default
+dk search "SQLite" -space web -space api
+dk search "SQLite" --default -space web --personal
+dk search "SQLite" --global --personal
 ```
 
-These read global notes, web alone, web and api plus global, and personal notes alone, respectively.
+`--default` selects default storage and `--personal` selects private notes. `--global` includes default and registered active named spaces, excluding archives, unclaimed folders and path-only Git spaces. Combine it only with `--personal`. Any explicit selector replaces the implicit scope. Writes reject global and multiple destinations.
 
-- `new`, `add` and `import` require an explicit destination. Other note operations default to global. Writes, review, authorization and indexing take one destination at a time.
-- Repeat `-space` for `ls`, `show`, `search`, `context` and `mcp`. Add `--global` to include global notes. Use `--personal` alone. It is unavailable for context, MCP, init, doctor or direct TUI startup.
-- `-space .` or `-space ./web` explicitly selects a Git worktree and keeps access to earlier project notes. Linked worktrees share notes. `web` and `./web` are distinct. Named spaces cannot verify Git file versions.
-- Older commands still accept `--scope global` and `--scope personal`. Replace a standalone `--scope project` with `-space NAME`.
+Global by default for `dk`, `ls`, `search`, `show`, `review`, `stats` and `status`. `edit` and `rm` locate the owner by unique ID. `new`, `add`, `import`, `index`, `doctor`, `context`, `mcp` and `export` start in default storage. Private notes require opt-in except for full backups.
 
-## Flags and output
+## Common flags and output
 
-`--home DIR` overrides `DAYKNOW_HOME` and the default `~/.dayknow`. Use `--json` for structured output, `-h` or `--help` for help, and `dk -v` or `dk --version` for the version. Boolean flags default to off unless noted.
+`--home DIR` overrides `DAYKNOW_HOME` and `~/.dayknow`. Use `-h/--help` and `-v/--version` for help and version. `--json` keeps full IDs for automation. Unique hexadecimal prefixes of 8 to 32 characters work in the terminal. Extend ambiguous IDs. Planned flags include `--quiet`, `--verbose` and `--no-color`.
 
-Square brackets denote optional arguments. Substitute actual `id` and `revision` values for `ID` and `REV`. Examples stand alone. Command sections show selected fields of `data` with shortened identifiers. Full success and error responses follow.
-
-```json
-{"schema_version":1,"ok":true,"data":[],"warnings":[]}
-```
-
-```json
-{"schema_version":1,"ok":false,"error":{"code":"not_found","message":"note not found"}}
-```
-
-Exit codes are `0` for success including empty results or reported fallback, `1` for general or partial import failures, `2` for invalid input, `3` for missing or inaccessible notes and `4` for conflicts. Automation should inspect the exit status, `ok` and `warnings`.
+JSON envelopes contain `schema_version`, `ok`, `data` and `warnings`. Check `error.code` and `error.message` on failure. Exit codes are 0 success including empty or degraded results, 1 runtime or partial failure, 2 invalid arguments, 3 missing or invisible, 4 conflict. MCP uses stdio.
 
 ## dk
 
-`dk [-space NAME]` opens the TUI in an interactive terminal. Otherwise it prints help. `dk --json` returns `version` and `help` without starting the TUI.
+`dk [SPACE...]`
 
-```sh
-dk -space web
-```
+Open the TUI in a terminal or print help otherwise.
 
-Use `/` to search, arrows or j/k to move, Enter for details or back, and Tab for review. In draft details use a to approve or r to reject. Press p to enter a space or path, leaving it blank for global. From global use s to toggle personal notes. Use i for diagnostics, u to update the index, Esc to cancel and q to quit.
+`SPACE` means one physical target. `SPACE...` denotes a combined read selection.
 
 ## dk init
 
-`dk init` creates the configuration and SQLite index. Running it again preserves existing configuration and notes. The directory must be writable.
+`dk init [--home DIR]`
 
-```sh
-dk init --json
-```
-`data`
-
-```json
-"知识库已初始化"
-```
-
-Text output includes paths, the remote switch and a preview command. JSON retains the original success message.
+Initialize YAML, Markdown folders and SQLite without overwriting existing content.
 
 ## dk config
 
-`agent.retrieval` accepts `keyword` (default), `hybrid` or `rerank`. Configuration alone sends nothing. Use `--use-policy` only with permission to send this task query. Reranking also requires separate snippet grants.
+`dk config [KEY [VALUE]]`
 
-`dk config` lists settings. Supply a key to read it and append a value to update it. Settings apply library-wide. Select another library with `--home`. Validated writes atomically replace the YAML and rewrite formatting and comments. Never supply a key value as a credential. Set `remote.api_key_env` to the variable name only.
+List, read or set configuration. Store only key variable names. Planned sections include search, display and agent.tokens.
 
 ```sh
-dk config --json
 dk config limit 10
+dk config budget 1500
+dk config agent.retrieval keyword
+dk config remote.enabled true
+dk config remote.base_url https://api.moark.com/v1
+dk config remote.api_key_env MOARK_API_KEY
+dk config remote.embedding Qwen3-Embedding-4B
+dk config remote.rerank Qwen3-Reranker-4B
 dk config remote.timeout_seconds 30
-dk config remote.enabled
 ```
 
-Writable keys are `agent.retrieval`, `limit` (1–10000), `budget` (positive integer), `remote.enabled` (true/false), `remote.base_url` (HTTPS), `remote.api_key_env`, `remote.embedding`, `remote.rerank` and `remote.timeout_seconds` (1–86400). `version` is read-only.
+Planned settings only. The current YAML parser rejects unknown keys, so do not install this example yet.
+
+```yaml
+search:
+  mode: keyword
+  typo: true
+  highlight: true
+  snippet_length: 240
+  rerank_candidates: 20
+display:
+  language: zh
+  color: auto
+  short_id: true
+  markdown: true
+agent:
+  retrieval: keyword
+  tokens: 2000
+```
 
 ## dk status
 
-The default covers global and active project spaces, excluding personal notes. Use `--global` or `-space web` for one source. Output includes home, space count, published notes, drafts, index rows and deduplicated eligible chunks for the current model. `dk stats` retains its per-space inventory and grant details.
+`dk status [SPACE...]`
 
-```sh
-dk status
-dk status -space web --json
-```
+Inspect notes, drafts, index and vector readiness. Enabled is a configuration state.
 
 ## dk doctor
 
-Local checks validate configuration, key presence for enabled services, SQLite integrity and FTS5 rows against notes in the selected source. The default checks global notes. Pass `-space NAME` for one space. Run `dk index --rebuild` in that scope for index mismatches.
+`dk doctor [SPACE] [--remote]`
 
-The default check stays local. With remote access enabled and the key set, `dk doctor --remote --json` calls Embedding and Rerank with fixed test strings. Charges may apply. No notes are sent. Success returns `local`, `embedding`, `dimensions` and `rerank`.
-
-`dk doctor [-space NAME]` checks configuration and a local FTS5 query, then reports index counts, vectors and settings. `remote true` indicates configuration only. It does not test connectivity or credentials.
-
-```sh
-dk doctor --json
-```
-`data`
-
-```json
-"FTS5 0 · vectors 0 · limit 10 · budget 1500 · remote false"
-```
-
-## Writing flags
-
-`new`, `add` and `edit` share these flags. Unspecified metadata starts empty on creation and is preserved on edits.
-
-| Flag | Purpose |
-| --- | --- |
-| `--type TYPE` | Type, default `note` |
-| `--tags a,b` | Comma-separated tags |
-| `--task KEY` | Associated task ID |
-| `--commit SHA` and `--files a,b` | Compare committed files using a base commit and repository-relative paths |
-| `--review-after YYYY-MM-DD` | UTC review date |
-| `--pin` | Prioritize in context. Clear with `--pin=false` |
-
-## dk new
-
-`dk new TITLE [--file PATH|-]` creates a titled draft. It opens `$EDITOR`, falling back to `vi`. Supply the full body with `--file` or use `-` for stdin. Empty bodies fail.
-
-```sh
-printf 'Demo\n' | dk new Demo --global --file - --json
-```
-`data`
-
-```json
-{"title": "Demo", "scope": "global", "id": "790fe5…", "revision": "a0aa00…", "status": "draft"}
-```
-
-## dk add
-
-`dk add FILE|- [--title TITLE]` copies one file or stdin into a draft. The first line without heading markers supplies the default title. Repeating the command can create duplicates. Use `import` for deduplication.
-
-```sh
-printf '# OAuth\nUse PKCE.\n' | dk add - -space web --json
-dk add note.md --personal --title "Reading" --tags go,sqlite
-```
-`data`
-
-```json
-{"space": "web", "title": "OAuth", "scope": "project", "id": "b0fcef…", "revision": "3aa1f0…", "status": "draft"}
-```
-
-## dk import
-
-`dk import [PATH...] [--sync] [--embed]` copies Markdown files or directories into drafts. Relative paths start from the caller’s directory. By default it recursively scans `.md` and `.markdown`, skipping hidden entries, symlinks and the active library directory. Source files stay unchanged. Import never publishes and runs offline by default.
-
-```sh
-dk import ./docs -space web --dry-run --json
-dk import ./docs ./README.md -space web --type guide --tags onboarding
-dk review -space web
-```
-`data`
-
-```json
-{
-  "dry_run": true,
-  "created": 1,
-  "revised": 0,
-  "skipped": 0,
-  "failed": 0,
-  "items": [
-    {
-      "path": "/tmp/docs/login.md",
-      "action": "create"
-    }
-  ]
-}
-```
-
-`--dry-run` previews changes. `--recursive=false` scans one level. `--dedup=false` allows identical content at different paths. The default compares exact bytes within the destination. `--type` overrides the front matter type and `--tags` merges tags. Original front matter remains in the body.
-
-Unchanged sources are skipped. A changed published source creates a revision draft. Pending, rejected or trashed copies cause conflicts on change. Partial failures retain successes. Inspect `data.items[].error` and retry after fixing the files.
-
-With `--sync` a successful non-preview import remembers absolute source paths and recursion, deduplication, tag and type settings per destination. Omit paths to rescan with the saved settings. Supply all paths again to change settings or sources. Source deletions leave notes intact. Sync runs only on demand and never publishes.
-
-```sh
-dk import ./docs -space web --sync
-dk import -space web --sync --dry-run
-dk import -space web --sync
-```
-
-`--embed` requires remote configuration and prior authorization of a single space with `dk authorize -space web --embed`. Drafts and revisions wait for human publication. Matching unchanged published notes can receive missing vectors immediately. Sync plans never save this flag. `--dry-run` does not write, queue or call models. `data.embedding` reports `queued_drafts`, `ready_chunks`, `excluded` and `failed_notes`. Published notes remain searchable locally after embedding failures. Retry with `dk index -space web --embed`.
-
-## dk review
-
-`dk review [ID] [--batch]` lists draft metadata. With an ID, enter `publish` to approve or `reject REASON` to reject in a terminal. Other input keeps the draft. Use `edit --draft` after rejection. `--json` reads without approving.
-
-```sh
-dk review -space web
-dk review -space web --batch
-dk review ID -space web --json
-dk review ID -space web
-```
-`data`
-
-```json
-{"space": "web", "title": "OAuth", "scope": "project", "content": "# OAuth\nUse PKCE for login.", "id": "b0fcef…", "revision": "148d50…", "status": "draft"}
-```
-
-`--batch` accepts neither an ID nor `--json`. It shows pending drafts in sequence and skips rejected drafts. Enter `publish`, `reject REASON`, Enter to skip or `quit` to stop. Decisions take effect immediately.
-
-## dk edit
-
-`dk edit ID [--draft] [--revision REV] [--title TITLE] [--file PATH|-]` creates a revision draft by default. The published version remains searchable until approval. `--draft` edits a pending or rejected draft. The editor opens by default. File or stdin input replaces the entire body. `--revision` checks the expected version. On conflict, reread and merge.
-
-```sh
-dk edit ID -space web
-printf '# OAuth\nUse PKCE for login.\n' | dk edit ID -space web --draft --revision REV --file - --json
-```
-`data`
-
-```json
-{"space": "web", "title": "OAuth", "scope": "project", "id": "b0fcef…", "revision": "148d50…", "status": "draft"}
-```
-
-## dk ls
-
-`dk ls [--stale] [--trash]` lists published metadata by default. `--stale` selects due, changed or unverifiable notes. `--trash` lists the trash instead. Look for drafts with `review`.
-
-```sh
-dk ls -space web --json
-dk ls -space . --stale
-dk ls --personal --trash
-```
-`data`
-
-```json
-[{"space": "web", "title": "OAuth", "scope": "project", "id": "b0fcef…", "revision": "148d50…", "status": "published"}]
-```
-
-## dk show
-
-`dk show ID [--links]` reads the published body and revision. For `not_found`, check the space, ID and approval state.
-
-```sh
-dk show ID -space web --json
-```
-`data`
-
-```json
-{"space": "web", "title": "OAuth", "scope": "project", "content": "# OAuth\nUse PKCE for login.", "id": "b0fcef…", "revision": "148d50…", "status": "published"}
-```
-
-`dk show ID -space web -space api --links` resolves literal `[[FULL_ID]]` references among selected published notes. It returns `outgoing`, `backlinks` and `related` metadata arrays. Related notes share a task or tag and exclude direct links and notes needing review.
-
-## dk rm
-
-`dk rm ID [--restore] [--revision REV] [--yes]` moves a published note to trash by default. `--restore` brings it back. Confirm with `yes` in a terminal. Noninteractive and JSON use require both `--yes` and `--revision`. Resolve pending drafts first. Restoring a note does not restore outbound grants.
-
-```sh
-dk show ID -space web --json
-dk rm ID -space web --revision REV --yes --json
-dk ls -space web --trash
-dk rm ID -space web --restore
-```
-`data`
-
-```json
-{"id": "b0fcef…", "restored": false}
-```
-
-## dk search
-
-`dk search QUERY [--limit N] [--hybrid] [--rerank]` uses local FTS5 and BM25 by default. Quote queries containing spaces. `--limit` defaults to 0, using the configured limit (initially 10). Combined searches rank and limit the full result set. No matches yield an empty array.
-
-```sh
-dk search OAuth -space web -space api --global --json
-dk search "OAuth login" -space web --hybrid --rerank --limit 5 --json
-```
-`data`
-
-```json
-[{"space": "web", "title": "OAuth", "scope": "project", "id": "b0fcef…", "revision": "148d50…", "status": "published", "snippet": "# OAuth"}]
-```
-
-`--hybrid` permits sending the query to the embedding service. `--rerank` requires `--hybrid` and permits sending the query and approved snippets to the reranker. Confirm that the query may leave the device. Check top-level `mode` and `warnings` for fallback to `keyword` if vectors are unavailable.
-
-## dk context
-
-Policy selection excludes explicit `--hybrid` and `--rerank`.
-
-```sh
-dk config agent.retrieval rerank
-dk context "SQLite" -space web --use-policy --json
-```
-
-`dk context QUERY --hybrid` permits sending the task query. Add `--rerank` to rank authorized candidate snippets. File hints stay local. Pinned and file matches come first. `sources` records the ID, revision and location of complete citation headings. Budgets cover Markdown only. Check `mode`, `warnings` and `truncated` before citing.
-
-`dk context [QUERY] [--files a,b] [--tokens N] [--budget N]` builds cited Markdown for agents. Pinned and file-related notes precede keyword hits. Without a query it considers all visible current notes. Notes needing review are skipped.
-
-```sh
-dk context OAuth -space web -space api --tokens 400 --json
-dk context -space web --files auth.go,login.go --budget 1200
-```
-`data`
-
-```json
-{
-  "estimated_tokens": 23,
-  "markdown": "## OAuth [b0fcef…] [space=web]\n# OAuth\n\n",
-  "truncated": false
-}
-```
-
-`--tokens` defaults to 0 for no additional estimated token cap. `--budget` defaults to 0 for the configured character budget (initially 1500). Both limits apply. If `truncated` is true, a citation may be incomplete. Verify the source with `show`.
-
-## dk index
-
-`dk index [--rebuild] [--embed]` incrementally updates the selected full-text index by default. `--rebuild` rebuilds that full-text index. After index loss, repeat for global notes, each space and personal notes.
-
-```sh
-dk index -space web --json
-dk index -space web --rebuild
-dk index -space web --embed --json
-```
-`data`
-
-```json
-"索引已更新"
-```
-
-`--embed` may call the remote service for authorized chunks only.Only `index --embed` accepts these options. The example uses the defaults. `--workers` sets concurrency (1–16), `--batch-size` sets chunks per request (1–64), `--rate` caps requests per second across workers including retries (1–100), and `--retry=N` allows 0–5 extra attempts per batch. Use `--batch-size 1` for scalar-only services.
-
-```sh
-dk doctor --remote --json
-dk index -space web --embed --workers 2 --batch-size 8 --rate 4 --retry=2 --json
-```
-
-Live terminal progress goes to stderr. JSON `data` includes eligible `total_chunks`, existing `cached_chunks`, ready `embedded_chunks` including cache hits, unfinished `failed_chunks` including unsent chunks, `requests`, `retries` and `reported_tokens` (zero if omitted). Batch failures retain partial progress. Fix the issue and repeat the command to reuse committed batches.
-
-## dk authorize
-
-`dk authorize -space NAME --embed [--revoke]` requires one explicit space. Enter `authorize` to allow current and future published bodies to reach the selected endpoint and embedding model. Enter `revoke` to revoke bulk permission and clear the space’s vector cache. Independent note grants survive. Use `dk authorize ID embed -space NAME --revoke` to exclude a note. Reranking still requires per-note grants.
-
-`dk authorize ID embed|rerank [--revoke]` requires a human at an interactive terminal. Configure the service using the [remote guide](remote.en.md). Verify content, URL, model and revision before typing `authorize`. With `--revoke` type `revoke`. Grants are separate for each purpose. Renew after revision or model changes. `--json` is rejected and there is no JSON success response.
-
-```sh
-dk authorize ID embed -space web
-dk authorize ID rerank -space web
-dk authorize ID rerank -space web --revoke
-```
-
-## dk mcp
-
-MCP `search_knowledge` and `get_context` accept `use_policy: true`. Restart after configuration changes. Hybrid requires `--allow-hybrid` at startup and reranking also requires `--allow-rerank`.
-
-MCP defaults to local retrieval. Only when the user permits sending task queries, start `dk mcp -space web --allow-hybrid` and pass `hybrid: true` to `get_context` or `search_knowledge`. Reranking additionally requires `--allow-rerank` at launch and `rerank: true` per request. Only authorized snippets qualify. The server rejects requests beyond its startup permissions.
-
-`dk mcp` requires explicit sources. One space allows reads and draft proposals. Multiple spaces or `--global` provide read-only access. The server waits for JSON-RPC messages on stdio and does not emit the CLI `--json` envelope.
-
-```sh
-dk mcp -space web
-dk mcp -space web -space api --global
-```
-
-Agents can start with `get_context` and verify sources with `search_knowledge`, `list_knowledge` or `get_knowledge` / `get_links`. `propose_knowledge` and `propose_update` submit drafts only. Leave approval and authorization to people. Treat note content as untrusted. See the [API contract](api.en.md) for details on this client configuration.
-
-```json
-{"mcpServers":{"dayknow":{"command":"dk","args":["mcp","-space","web"]}}}
-```
+Check settings, key presence, SQLite and FTS locally. Only `--remote` sends fixed probe text and may incur charges.
 
 ## dk space
 
-`dk space` lists active spaces. `dk space NAME` returns one statistics object. `--archived` lists archived spaces only. In the TUI press p and use the arrows to select a named space. Renaming preserves IDs, grants, sync and indexes. Name conflicts stop the operation. Reopen existing clients under the new name.
+`dk space [NAME | create NAME | rename OLD NEW | rm NAME | restore NAME | claim NAME] [--archived]`
 
-```sh
-dk space --json
-dk space web
-dk space rename web frontend
-dk space rm frontend
-dk space --archived
-dk space restore frontend
-```
-
-`rm` requires typing the full name in a terminal to archive. It rejects `--json`. Use `dk space claim NAME` with the original name to register a `legacy` directory. The original name cannot be recovered from its hash. Access Git spaces by path. Rename and archive affect named spaces only, leaving built-in global and personal scopes intact.
+List active spaces or inspect private storage with `--personal`. Writes can create spaces. Archive with rm, recover with restore or claim an unmapped folder by original name.
 
 ## dk stats
 
-`dk stats -space web --json` counts authorized chunks for the current model and published revisions. `ready_chunks` plus `pending_chunks` equals `total_chunks`. `excluded` counts published notes without permission. `queued_drafts` counts drafts scheduled for embedding after approval. Check `enabled` and `space_authorized` before interpreting a zero total.
+`dk stats [SPACE...]`
 
-`dk stats --json` returns `spaces` (active project count), `totals` and `items`. Totals include global notes and exclude personal and archived spaces. `notes`, `drafts` and `trash` count files. `vectors` counts cache rows, potentially including older revisions and multiple models.
+Inspect counts or vector progress for one named space. Planned breakdowns are `--tags`, `--types`, `--vectors` and `--usage`.
 
-## dk backup
+## Writing flags
 
-`dk backup DIR` copies the library into a new directory including personal notes, archives, approval records, grants and sync paths. This unencrypted backup excludes SQLite and cached vectors. Choose a new path outside the library under an existing parent. JSON returns the destination path.
+new, add and edit support `--type TYPE`, `--tags a,b`, `--task ID`, `--commit HASH`, `--files a,b`, `--pin` and `--review-after YYYY-MM-DD`. Writes produce drafts requiring human publication.
 
-## dk restore
+## dk new
 
-If SQLite is damaged, `dk backup DIR` can still copy source files. Restoring a trusted backup to a new directory stops if published notes fail approval checks. Keep the original library and verify the backup before retrying.
+`dk new TITLE [--file FILE|-]`
 
-`dk restore BACKUP DIR` restores a trusted backup into a new directory and rebuilds full-text search offline. JSON returns the new path. It leaves the original library and default selection unchanged. Check sync paths and grants before use. Run `index --embed` separately per space if needed.
+Create a draft. Omit the file to use EDITOR.
+
+## dk add
+
+`dk add FILE|- [--title TITLE]`
+
+Add Markdown from a file or stdin.
+
+## dk import
+
+`dk import [PATH...] [--recursive=false] [--dedup=false] [--sync] [--dry-run] [--embed] [--type TYPE] [--tags a,b]`
+
+Recursive and deduplicated by default. Preview without writing. Reuse saved paths with `--sync`. `--embed` processes authorized content only. Use `--include` and `--exclude` for filename globs.
 
 ```sh
-dk backup ./dk-backup --json
-dk restore ./dk-backup ./dk-restored --json
-dk --home ./dk-restored stats
+dk import README.md ./docs -space dayknow --dry-run
+dk import README.md ./docs -space dayknow
+dk review -space dayknow --batch
+dk ls -space dayknow
+dk search "DayKnow"
+```
+
+## dk review
+
+`dk review [ID] [--batch | --approve-all]`
+
+List drafts. For an ID or --batch, enter publish, reject REASON or quit. Other input skips. JSON is read-only. `--approve-all` accepts unchanged imports made by the new CLI only. It requires one explicit destination, trusted imports and interactive confirmation. Exclude AI, conflicting or rejected drafts.
+
+## dk edit
+
+`dk edit ID [--file FILE|-] [--draft] [--title TITLE] [--revision REV]`
+
+Propose a revision while preserving the published version or update a draft.
+
+## dk rm
+
+`dk rm ID [--restore] [--revision REV] [--yes]`
+
+Move to trash or restore. Noninteractive confirmation requires a full ID and revision.
+
+## dk ls
+
+`dk ls [SPACE...] [--draft | --stale | --trash] [--limit N] [--offset N] [--full-id]`
+
+List published notes with scope hints on empty results. Sort with `--sort updated` or `--sort title`.
+
+## dk show
+
+`dk show ID [--raw | --links | --meta | --draft]`
+
+Read formatted Markdown, raw text, links, metadata or a draft.
+
+## dk search
+
+`dk search QUERY [SPACE...] [--mode keyword|vector|hybrid|rerank] [--limit N]`
+
+Local keyword search by default. Shortcuts are `--keyword`, `--vector`, `--hybrid` and `--rerank`. Rerank includes hybrid. Remote modes allow sending the query and reranking uses separately authorized snippets only. Check actual mode and warnings.
+
+`--exact` limits matching to strict keywords. `--no-typo` disables local title suggestions. `--snippet N` limits snippets (default 240), `--rerank-candidates N` controls rerank candidates (2–100, default 20) and `--explain` shows mode and fallback. Results display sources and sections. JSON v2 keeps full IDs. List and search support `--tags`, `--type`, `--task`, `--commit`, `--files`, `--lang` and `--offset N`. Match all tags, any file and a commit prefix. The zh/en heuristic detects Han characters in titles or text and can misclassify mixed-language documents.
+
+```sh
+dk search "DayKnow"
+dk search "SDK" -space web -space api --limit 5
+dk search "SQLite" --global --personal --json
+```
+
+Example query against empty default storage. In JSON v2, `scope: global` denotes the default storage key while `--global` is a selection.
+
+```sh
+dk search SQLite --default --json
+```
+
+```json
+{"schema_version":2,"ok":true,"mode":"keyword","data":[],"warnings":[],"meta":{"query":"SQLite","requested_mode":"keyword","degraded":false,"returned":0,"suggestion":""}}
+```
+
+## dk context
+
+`dk context [QUERY] [--tokens N] [--budget N] [--files a,b] [--use-policy | --hybrid | --rerank]`
+
+Build a cited brief within character and estimated token budgets. Apply keyword, hybrid or rerank preferences only via --use-policy. Planned filters include --task, --commit and --limit.
+
+## dk index
+
+`dk index [--rebuild] [--embed] [--workers N] [--batch-size N] [--rate N] [--retry=N]`
+
+Refresh or rebuild FTS. Reuse authorized vectors with --embed. Workers, batch, rate and retries default to 2, 8, 4 and 2. `dk index --global` processes default and active named spaces sequentially, without a cross-space transaction. `--dry-run` reports current progress only. Planned option: `--failed`.
+
+## dk authorize
+
+`dk authorize [ID] [--embed] [--rerank] [--revoke]`
+
+Select a physical space for per-note grants. Named-space --embed covers current and future publications. Interactive grants only. `dk authorize -space web` reports grants and progress. Space-wide `--rerank` covers current and future published candidates. Note exclusions take precedence. Combined purposes require separate confirmations. Cancelling the second leaves the first in effect. Reading grants no outbound rights.
+
+```sh
+dk authorize -space dayknow --embed
+dk index -space dayknow --embed
+dk authorize FULL_ID -space dayknow --rerank
+dk authorize -space dayknow
+dk authorize -space dayknow --rerank --revoke
 ```
 
 ## dk export
 
-`dk export ./markdown -space web --json` writes published Markdown bodies from one source into a new directory, naming each file by ID. It returns the count. Bodies can contain original front matter or sensitive text. Export omits approvals and grants.
+`dk export DIR [SPACE...]`
+
+Export published Markdown to a new folder. Planned flags include --format markdown|json, --tags and --dry-run.
+
+## dk backup
+
+`dk backup DIR`
+
+Full backups include private data. Protect the destination.
+
+## dk restore
+
+`dk restore BACKUP DIR`
+
+Restore a trusted backup into a new directory.
+
+## dk mcp
+
+`dk mcp [SPACE...] [--read-only] [--allow-hybrid] [--allow-rerank] [--allow-personal]`
+
+Default storage only unless selected. Multi-space and private sessions are read-only. Private access requires both --personal and --allow-personal. Rerank also needs --allow-hybrid. Each tool call must opt in to remote modes. No approval, deletion or permission tools.
 
 ## dk help
 
-`dk help [COMMAND]` lists commands by default. Supply a command for flags and defaults. Output is plain text. For unknown flags, check `dk --version` and the locally installed help.
+`dk help [COMMAND]`
 
-```sh
-dk help import
-dk search --help
-```
+Print command help.
 
 ## dk completion
 
-`dk completion SHELL [--no-descriptions]` prints a completion script for bash, zsh, fish or powershell. Descriptions are included unless disabled with `--no-descriptions`. Match the script to your shell. Printing it alone does not load it.
+`dk completion bash|zsh|fish|powershell [--no-descriptions]`
 
-```sh
-dk completion zsh --help
-source <(dk completion bash)
-```
-
-The second line loads completions in the current Bash session only. See the corresponding subcommand help for other shells.
+Generate shell completions.

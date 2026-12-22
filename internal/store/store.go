@@ -31,9 +31,9 @@ var (
 
 type Options struct {
 	Home, WorkDir string
-	// Spaces selects named spaces or explicit Git paths. An empty selection reads global notes.
-	Spaces        []string
-	IncludeGlobal bool
+	// Spaces selects named spaces or explicit Git paths. An empty selection reads default notes.
+	Spaces                                     []string
+	IncludeDefault, IncludePersonal, AllSpaces bool
 }
 type Store struct {
 	Config  config.Config

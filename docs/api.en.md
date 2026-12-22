@@ -1,4 +1,4 @@
-# DayKnow v1 integration contract
+# DayKnow integration contract
 
 [简体中文](api.md) | **English**
 
@@ -23,7 +23,7 @@ fmt.Println(draft.ID)
 ```
 
 The caller provides a context and handles errors. Empty Home uses ~/.dayknow.
-Set Home explicitly to match a custom CLI home. Select spaces explicitly. `dk.Options{Spaces: []string{"web", "api"}, IncludeGlobal: true}` reads both spaces and global notes in read-only mode. Empty options read global notes. The legacy WorkDir accepts a Git path and is mutually exclusive with Spaces.
+Set Home explicitly to match a custom CLI home. Select spaces explicitly. `dk.Options{Spaces: []string{"web", "api"}, IncludeDefault: true}` reads both spaces and default storage in read-only mode. Empty options read default storage. The legacy WorkDir accepts a Git path and is mutually exclusive with Spaces.
 
 | Method | Contract |
 | --- | --- |
@@ -39,11 +39,11 @@ Set Home explicitly to match a custom CLI home. Select spaces explicitly. `dk.Op
 
 Use errors.Is with ErrInvalid, ErrNotFound and ErrConflict. Re-read after
 a conflict. Never silently retry with an updated revision. The SDK has no
-personal-scope, approval, grant, or deletion methods.
+approval, grant, or deletion methods.
 
 ### Bulk import
 
-Relative input paths resolve from the calling process. Spaces selects the destination. The zero value of ImportOptions enables recursion and deduplication. Set Shallow or AllowDuplicates to override these defaults. Remove DryRun after reviewing the plan. The SDK does not allow personal scope. MCP has no filesystem import tool.
+Relative input paths resolve from the calling process. Spaces selects the destination. The zero value of ImportOptions enables recursion and deduplication. Set Shallow or AllowDuplicates to override these defaults. Remove DryRun after reviewing the plan. SDK imports reject personal scope. MCP has no filesystem import tool.
 
 ```go
 report, err := client.Import(ctx, []string{"./docs", "./README.md"}, dk.ImportOptions{
@@ -59,13 +59,13 @@ if report.Failed > 0 { return fmt.Errorf("%d import errors", report.Failed) }
 
 ## CLI and JSON
 
-Use `dk search OAuth -space web -space api --global` for combined reads. Results use `scope` and an optional `space`. Reads default to global. Creation and import require one destination. Legacy `--scope global` and `--scope personal` still work. `--scope project` alone fails.
+`dk search OAuth -space web -space api --default` combines both projects and default storage. In JSON v2, `scope: global` still identifies physical default storage. Use SDK `AllSpaces: true` for default storage plus active named spaces and `IncludePersonal: true` for explicit private reads.
 
 Run `dk COMMAND --help` for the available flags. Use `--json` for automation.
 Keep IDs as opaque strings. A successful search without hits returns the following shape.
 
 ```json
-{"schema_version":1,"ok":true,"data":[],"warnings":[]}
+{"schema_version":2,"ok":true,"mode":"keyword","data":[],"warnings":[],"meta":{"query":"SQLite","requested_mode":"keyword","degraded":false,"returned":0,"suggestion":""}}
 ```
 
 Search returns an array, show and review ID return one note, review and ls
@@ -78,13 +78,13 @@ priority, followed by keyword results. A task is a search expression, so
 use concise keywords. Inspect fresh versions with show before relying on them.
 
 ```json
-{"schema_version":1,"ok":false,"error":{"code":"conflict","message":"revision conflict"}}
+{"schema_version":2,"ok":false,"error":{"code":"conflict","message":"revision conflict"}}
 ```
 
 Exit codes are 0 for success including documented fallback, 1 for general
 failure, 2 for invalid input, 3 for a missing visible note and 4 for a conflict.
 Help, version, interactive screens and MCP have their own output conventions.
-Empty search results are successful. v1 clients should tolerate extra fields.
+Empty search results are successful. Update scripts for CLI JSON v2.
 
 ### Markdown and recovery
 

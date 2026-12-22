@@ -20,12 +20,12 @@ remote:
 将 enabled 设为 true 启用。普通发布不授权外发。把 ID 替换成已发布笔记的标识符，逐篇核对正文、用途、目标和模型，再输入 authorize。融合排名前 20 的候选中至少两篇需获重排授权。查询本身也可能包含敏感信息。
 
 ```sh
-dk authorize ID embed
-dk authorize ID rerank
+dk authorize ID --default --embed
+dk authorize ID --default --rerank
 dk index --embed
-dk search "SQLite" --hybrid --rerank --json
-dk authorize ID embed --revoke
-dk authorize ID rerank --revoke
+dk search "SQLite" --default --rerank --json
+dk authorize ID --default --embed --revoke
+dk authorize ID --default --rerank --revoke
 ```
 
 - `index --embed` 将已授权的 Markdown 正文分块发送到服务端，其中可能包含代码和敏感信息。缓存按服务地址、模型 ID、分块器版本、范围、笔记 ID、修订版本和分块摘要区分。模型出现不兼容变更时请换用新模型 ID。检索会跳过维度不兼容的向量。逐篇授权在正文版本或模型变化后需重新确认。从回收站恢复不会恢复授权。
@@ -43,7 +43,7 @@ dk import ./docs -space web --sync --embed
 dk review -space web --batch
 dk stats -space web
 dk import -space web --sync --embed
-dk authorize ID embed -space web --revoke
+dk authorize ID -space web --embed --revoke
 dk authorize -space web --embed --revoke
 ```
 
@@ -65,3 +65,8 @@ dk index -space web --embed --workers 2 --batch-size 8 --rate 4 --retry=2 --json
 批量输入为字符串数组，响应按 `data[].index` 对齐。临时错误（如 HTTP 429、408 或 5xx）从 250 ms 开始指数退避，并尊重 Retry-After。超过 30 秒时停止本轮。重试前再次检查授权。
 
 终端进度写入 stderr。`--json` 的 `data` 报告授权分块总数 `total_chunks`、已缓存数 `cached_chunks`、就绪数 `embedded_chunks`（含缓存）、未完成数 `failed_chunks`（含中止后未发送的部分）、请求数 `requests`、重试数 `retries` 和服务报告的 `reported_tokens`（未提供时为 0）。批次失败时保留部分进度，修复后重复原命令即可复用已提交的缓存。
+
+
+## 空间重排授权
+
+先用 `dk authorize -space web` 检查。只有确定该空间现有和未来发布的候选正文片段均可发送时，才执行 `dk authorize -space web --rerank`。单篇排除优先。追加 `--revoke` 只撤销该空间的重排授权，独立单篇授权仍有效，向量缓存不变。重排候选默认 20，可用 `--rerank-candidates N` 调整。

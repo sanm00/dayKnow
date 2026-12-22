@@ -57,7 +57,7 @@ printf 'query\tids\nHow do I restore the database?\tID_A,ID_B\nSQLite locks\tID_
 ./scripts/benchmark.sh --space web --cases "$HOME/dayknow-cases.tsv" --k 5 --live --rerank > "$HOME/dayknow-result.json"
 ```
 
-Replace `--space web` with `--global` for global notes. Home precedence is `--home`, `DAYKNOW_HOME`, then `~/.dayknow`. The script validates labels first and never approves, grants access to or embeds real notes. With a real library, `--live` uses existing Moark settings and cached vectors, probes embedding and, with `--rerank`, reranking with fixed text and sends queries for embedding. Only adding `--rerank` sends queries and authorized snippets for reranking. Candidates can include unlabeled notes from the selected source. Fewer than two eligible candidates causes fallback. Check that queries may leave the device. Budget up to four requests per question plus two probes.
+Replace `--space web` with `--default` for default notes. Home precedence is `--home`, `DAYKNOW_HOME`, then `~/.dayknow`. The script validates labels first and never approves, grants access to or embeds real notes. With a real library, `--live` uses existing Moark settings and cached vectors, probes embedding and, with `--rerank`, reranking with fixed text and sends queries for embedding. Only adding `--rerank` sends queries and authorized snippets for reranking. Candidates can include unlabeled notes from the selected source. Fewer than two eligible candidates causes fallback. Check that queries may leave the device. Budget up to four requests per question plus two probes.
 
 ## Retain synthetic libraries and compare reports
 
@@ -89,13 +89,13 @@ Per mode, `QueryRequests` counts query embedding calls, `QueryCacheHits` counts 
 
 ## Local labels and regression checks
 
-Generate local labels from current published titles and IDs in one space or the global library. The sensitive TSV is created with mode `0600` and never overwrites a file. Rewrite titles into realistic questions and verify expected IDs before benchmarking. Title matches can inflate scores.
+Generate local labels from current published titles and IDs in one space or the default library. The sensitive TSV is created with mode `0600` and never overwrites a file. Rewrite titles into realistic questions and verify expected IDs before benchmarking. Title matches can inflate scores.
 
 ```sh
 ./scripts/benchmark.sh --space dayknow --generate-cases "$HOME/dayknow-cases.tsv"
 ```
 
-Generation allows only `--home` and one source (`--space` or `--global`). It makes no model calls. After reviewing the labels, run the following.
+Generation allows only `--home` and one source (`--space` or `--default`). It makes no model calls. After reviewing the labels, run the following.
 
 ```sh
 ./scripts/benchmark.sh --space dayknow --cases "$HOME/dayknow-cases.tsv" --output "$HOME/base.json"

@@ -72,7 +72,7 @@ func main() {
 	maxP95 := flag.Int("max-p95-increase", -1, "maximum P95 increase in percent versus --compare (-1 disables)")
 	flag.StringVar(&o.home, "home", os.Getenv("DAYKNOW_HOME"), "DayKnow home (defaults to ~/.dayknow)")
 	flag.StringVar(&o.space, "space", "", "one real space")
-	flag.BoolVar(&o.global, "global", false, "real global library")
+	flag.BoolVar(&o.global, "default", false, "real default library")
 	flag.StringVar(&o.cases, "cases", "", "real labels TSV with query and ids columns")
 	flag.BoolVar(&o.live, "live", false, "allow provider calls for queries and synthetic fixtures (may incur charges)")
 	flag.BoolVar(&o.rerank, "rerank", false, "also send existing rerank-authorized candidate snippets to Moark")
@@ -92,13 +92,13 @@ func main() {
 		valid := flag.NArg() == 0 && o.global != (o.space != "")
 		flag.Visit(func(f *flag.Flag) {
 			switch f.Name {
-			case "generate-cases", "home", "space", "global":
+			case "generate-cases", "home", "space", "default":
 			default:
 				valid = false
 			}
 		})
 		if !valid {
-			fmt.Fprintln(os.Stderr, "--generate-cases accepts only --home and exactly one of --space or --global")
+			fmt.Fprintln(os.Stderr, "--generate-cases accepts only --home and exactly one of --space or --default")
 			os.Exit(2)
 		}
 		if err := generateCases(context.Background(), o, *generate); err != nil {

@@ -58,7 +58,7 @@ func (s *Store) Authorize(ctx context.Context, n Note, purpose string, revoke bo
 		}
 		path := s.grant(current, purpose)
 		if revoke {
-			if purpose == "embed" && current.Scope == "project" {
+			if current.Scope == "project" {
 				if e = write(path, []byte("deny"), true); e != nil {
 					return e
 				}
@@ -152,7 +152,14 @@ func (s *Store) Hybrid(ctx context.Context, o SearchOptions, rerank bool) (Resul
 	if limit < 1 || limit > 10000 {
 		return Results{}, ErrInvalid
 	}
-	o.Limit = max(20, limit*4)
+	pool := o.RerankCandidates
+	if pool == 0 {
+		pool = 20
+	}
+	if pool < 2 || pool > 100 {
+		return Results{}, ErrInvalid
+	}
+	o.Limit = max(pool, limit*4)
 	hits, e := s.keyword(ctx, o, false)
 	if e != nil {
 		return Results{}, e
@@ -162,6 +169,7 @@ func (s *Store) Hybrid(ctx context.Context, o SearchOptions, rerank bool) (Resul
 	if e != nil {
 		return Results{}, e
 	}
+	notes = o.Filter.Select(notes)
 	byID := map[string]Note{}
 	for _, n := range notes {
 		byID[n.identity()] = n
@@ -199,7 +207,7 @@ func (s *Store) Hybrid(ctx context.Context, o SearchOptions, rerank bool) (Resul
 		var slots []int
 		var docs []string
 		var selected []Hit
-		for i, h := range result.Items[:min(20, len(result.Items))] {
+		for i, h := range result.Items[:min(pool, len(result.Items))] {
 			n, ok := byID[h.identity()]
 			if !ok || n.Revision != h.Revision || !s.allowed(n, "rerank") {
 				continue

@@ -25,16 +25,26 @@ var errStopReview = errors.New("review stopped")
 
 type object map[string]any
 type cli struct {
-	probe, usePolicy                bool
-	embedding                       store.EmbedOptions
-	partial                         *store.EmbedReport
-	archived, batch, links          bool
-	tokens                          int
-	stale                           bool
-	hybrid, rerank, embed, revoke   bool
-	rev, file, task, commit, date   string
-	pin, draft, yes, restore, trash bool
-	tags, files                     []string
+	filter                                                           store.NoteFilter
+	sortBy                                                           string
+	dryRun                                                           bool
+	snippet, candidates                                              int
+	explain                                                          bool
+	approveAll                                                       bool
+	noTypo, exact                                                    bool
+	def, readOnly, allowPersonal, raw, meta, fullID, keyword, vector bool
+	mode                                                             string
+	offset                                                           int
+	probe, usePolicy                                                 bool
+	embedding                                                        store.EmbedOptions
+	partial                                                          *store.EmbedReport
+	archived, batch, links                                           bool
+	tokens                                                           int
+	stale                                                            bool
+	hybrid, rerank, embed, revoke                                    bool
+	rev, file, task, commit, date                                    string
+	pin, draft, yes, restore, trash                                  bool
+	tags, files                                                      []string
 
 	spaces                   []string
 	global, personal         bool
@@ -74,7 +84,7 @@ func main() {
 		code, name = 4, "conflict"
 	}
 	if c.json || wantJSON {
-		response := object{"schema_version": 1, "ok": false, "error": object{"code": name, "message": err.Error()}}
+		response := object{"schema_version": 2, "ok": false, "error": object{"code": name, "message": err.Error()}}
 		if c.partial != nil {
 			response["data"] = c.partial
 		}
@@ -106,74 +116,109 @@ func (c *cli) root() *cobra.Command {
 	r.PersistentFlags().StringVar(&c.home, "home", os.Getenv("DAYKNOW_HOME"), "知识库目录（默认 ~/.dayknow）")
 	r.PersistentFlags().BoolVar(&c.json, "json", false, "结构化输出")
 	r.SetFlagErrorFunc(func(_ *cobra.Command, e error) error { return fmt.Errorf("%w: %v", store.ErrInvalid, e) })
-	add := func(use, help string, min, max int, scoped bool) *cobra.Command {
+	add := func(use, help string, min, max int) *cobra.Command {
 		cmd := &cobra.Command{Use: use, Short: help, Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) < min || len(args) > max {
 				return fmt.Errorf("%w: dk %s", store.ErrInvalid, use)
 			}
 			return nil
 		}, RunE: c.run}
-		if scoped {
-			cmd.Flags().StringVar(&c.scope, "scope", "", "兼容旧版")
-			_ = cmd.Flags().MarkHidden("scope")
-		}
 		r.AddCommand(cmd)
 		return cmd
 	}
 	r.PersistentFlags().StringArrayVar(&c.spaces, "space", nil, "-space 名称或 Git 路径，跨项目检索时可重复指定")
-	r.PersistentFlags().BoolVar(&c.global, "global", false, "全局知识（默认读取）")
-	r.PersistentFlags().BoolVar(&c.personal, "personal", false, "仅个人知识")
+	r.PersistentFlags().BoolVar(&c.def, "default", false, "默认知识空间")
+	r.PersistentFlags().BoolVar(&c.global, "global", false, "默认库和全部活动命名空间，不含私人知识")
+	r.PersistentFlags().BoolVar(&c.personal, "personal", false, "显式加入私人知识")
 	r.PersistentPreRunE = c.selectTarget
 	r.AddCommand(c.importCommand())
-	add("backup DIR", "完整备份到新目录（包含个人知识）", 1, 1, false)
-	add("restore BACKUP DIR", "从可信备份恢复到新目录", 2, 2, false)
-	add("export DIR", "导出已发布 Markdown 到新目录", 1, 1, true)
-	space := add("space [NAME | rename OLD NEW | rm NAME | restore NAME | claim NAME]", "列出、查看或管理空间", 0, 3, false)
+	add("backup DIR", "完整备份到新目录（包含个人知识）", 1, 1)
+	add("restore BACKUP DIR", "从可信备份恢复到新目录", 2, 2)
+	add("export DIR", "导出已发布 Markdown 到新目录", 1, 1)
+	space := add("space [NAME | create NAME | rename OLD NEW | rm NAME | restore NAME | claim NAME]", "列出、查看或管理空间", 0, 3)
 	space.Flags().BoolVar(&c.archived, "archived", false, "列出已归档空间")
-	add("stats", "查看总览或使用 -space NAME 查看向量化进度", 0, 0, false)
-	add("init", "初始化知识库", 0, 0, false)
-	add("config [KEY [VALUE]]", "查看或修改本地配置", 0, 2, false)
-	add("status", "查看知识库、索引与向量状态", 0, 0, false)
-	a := add("add FILE|-", "提交 Markdown 草稿", 1, 1, true)
+	add("stats", "查看总览或使用 -space NAME 查看向量化进度", 0, 0)
+	add("init", "初始化知识库", 0, 0)
+	add("config [KEY [VALUE]]", "查看或修改本地配置", 0, 2)
+	add("status", "查看知识库、索引与向量状态", 0, 0)
+	a := add("add FILE|-", "提交 Markdown 草稿", 1, 1)
 	a.Flags().StringVar(&c.title, "title", "", "默认取首行")
 	c.writing(a)
-	newCmd := add("new TITLE", "创建草稿", 1, 1, true)
-	edit := add("edit ID", "提交修订稿", 1, 1, true)
+	newCmd := add("new TITLE", "创建草稿", 1, 1)
+	edit := add("edit ID", "提交修订稿", 1, 1)
 	edit.Flags().BoolVar(&c.draft, "draft", false, "修改待审或已驳回的草稿")
 	edit.Flags().StringVar(&c.title, "title", "", "修改标题")
 	for _, cmd := range []*cobra.Command{newCmd, edit} {
 		c.writing(cmd)
 		cmd.Flags().StringVar(&c.file, "file", "", "读取文件或 -，默认使用 EDITOR")
 	}
-	rm := add("rm ID", "移入回收站或恢复", 1, 1, true)
+	rm := add("rm ID", "移入回收站或恢复", 1, 1)
 	rm.Flags().BoolVar(&c.restore, "restore", false, "恢复")
 	rm.Flags().BoolVar(&c.yes, "yes", false, "指定版本后免确认")
 	for _, cmd := range []*cobra.Command{rm, edit} {
 		cmd.Flags().StringVar(&c.rev, "revision", "", "预期版本")
 	}
-	add("review [ID]", "列出草稿或在终端审核指定草稿", 0, 1, true).Flags().BoolVar(&c.batch, "batch", false, "在终端逐篇审核，输入 quit 停止")
-	list := add("ls", "列出已发布知识", 0, 0, true)
+	reviewCmd := add("review [ID]", "列出草稿或在终端审核指定草稿", 0, 1)
+	reviewCmd.Flags().BoolVar(&c.approveAll, "approve-all", false, "人工确认发布单空间内未修改的 CLI 文件导入草稿")
+	reviewCmd.Flags().BoolVar(&c.batch, "batch", false, "在终端逐篇审核，输入 quit 停止")
+	list := add("ls", "列出已发布知识", 0, 0)
+	list.Flags().StringVar(&c.sortBy, "sort", "", "updated | title")
+	list.Flags().BoolVar(&c.draft, "draft", false, "列出草稿")
+	list.Flags().IntVar(&c.limit, "limit", 0, "最多显示数量")
+	list.Flags().IntVar(&c.offset, "offset", 0, "跳过记录数")
+	list.Flags().BoolVar(&c.fullID, "full-id", false, "完整 ID")
+
 	list.Flags().BoolVar(&c.stale, "stale", false, "待复核")
 	list.Flags().BoolVar(&c.trash, "trash", false, "列出回收站")
-	add("show ID", "读取笔记", 1, 1, true).Flags().BoolVar(&c.links, "links", false, "列出引用、反向链接和相关知识")
-	auth := add("authorize [ID embed|rerank]", "授权单篇正文或用 -space NAME --embed 授权整个空间", 0, 2, true)
+	list.MarkFlagsMutuallyExclusive("draft", "stale", "trash")
+	show := add("show ID", "读取笔记", 1, 1)
+	show.Flags().BoolVar(&c.raw, "raw", false, "原始 Markdown")
+	show.Flags().BoolVar(&c.meta, "meta", false, "仅元数据")
+	show.Flags().BoolVar(&c.draft, "draft", false, "查看草稿")
+	show.Flags().BoolVar(&c.links, "links", false, "列出引用、反向链接和相关知识")
+	show.MarkFlagsMutuallyExclusive("draft", "raw", "meta", "links")
+	auth := add("authorize [ID]", "交互授权单篇或命名空间", 0, 1)
+	auth.Flags().BoolVar(&c.rerank, "rerank", false, "授权单篇或命名空间重排")
 	auth.Flags().BoolVar(&c.embed, "embed", false, "授权空间当前和未来发布的笔记用于向量化")
 	auth.Flags().BoolVar(&c.revoke, "revoke", false, "撤销")
-	search := add("search QUERY", "全文或混合检索", 1, 1, true)
+	search := add("search QUERY", "全文或混合检索", 1, 1)
+	for _, cmd := range []*cobra.Command{list, search} {
+		f := cmd.Flags()
+		f.StringSliceVar(&c.filter.Tags, "tags", nil, "包含所有指定标签")
+		f.StringVar(&c.filter.Type, "type", "", "知识类型")
+		f.StringVar(&c.filter.Commit, "commit", "", "关联提交前缀")
+		f.StringVar(&c.filter.Task, "task", "", "任务 ID")
+		f.StringSliceVar(&c.filter.Files, "files", nil, "包含任一关联文件")
+		f.StringVar(&c.filter.Lang, "lang", "", "zh | en（根据标题和正文估计）")
+	}
+	search.Flags().IntVar(&c.offset, "offset", 0, "跳过前 N 篇")
+	search.Flags().BoolVar(&c.filter.Stale, "stale", false, "仅待复核")
+	search.Flags().IntVar(&c.snippet, "snippet", 240, "摘要字符上限 1..4000")
+	search.Flags().IntVar(&c.candidates, "rerank-candidates", 20, "重排候选数 2..100")
+	search.Flags().BoolVar(&c.explain, "explain", false, "显示请求模式、实际模式和降级")
+	search.Flags().BoolVar(&c.noTypo, "no-typo", false, "禁用本地拼写建议")
+	search.Flags().BoolVar(&c.exact, "exact", false, "严格关键词，禁用宽松匹配")
+	search.Flags().StringVar(&c.mode, "mode", "", "keyword | vector | hybrid | rerank")
+	search.Flags().BoolVar(&c.keyword, "keyword", false, "关键词检索")
+	search.Flags().BoolVar(&c.vector, "vector", false, "远程向量化查询并检索")
+	search.Flags().BoolVar(&c.fullID, "full-id", false, "完整 ID")
 	search.Flags().BoolVar(&c.hybrid, "hybrid", false, "允许远程向量化本次查询")
-	search.Flags().BoolVar(&c.rerank, "rerank", false, "允许重排查询和已授权片段，需 --hybrid")
+	search.Flags().BoolVar(&c.rerank, "rerank", false, "允许重排查询和已授权片段，包含混合检索")
 	search.Flags().IntVar(&c.limit, "limit", 0, "最大结果数")
-	mcp := add("mcp", "启动 MCP stdio 服务", 0, 0, false)
+	mcp := add("mcp", "启动 MCP stdio 服务", 0, 0)
+	mcp.Flags().BoolVar(&c.readOnly, "read-only", false, "仅开放读取工具")
+	mcp.Flags().BoolVar(&c.allowPersonal, "allow-personal", false, "配合 --personal 开放私人知识，只读")
 	mcp.Flags().BoolVar(&c.hybrid, "allow-hybrid", false, "允许工具显式选择远程查询向量化")
 	mcp.Flags().BoolVar(&c.rerank, "allow-rerank", false, "允许工具显式选择远程重排，需 --allow-hybrid")
-	con := add("context [QUERY]", "生成带引用的上下文", 0, 1, false)
+	con := add("context [QUERY]", "生成带引用的上下文", 0, 1)
 	con.Flags().BoolVar(&c.usePolicy, "use-policy", false, "本次任务使用 agent.retrieval 配置，可能外发查询和已授权片段")
 	con.Flags().BoolVar(&c.hybrid, "hybrid", false, "允许远程向量化本次任务查询")
 	con.Flags().BoolVar(&c.rerank, "rerank", false, "允许重排查询与已授权片段，需 --hybrid")
 	con.Flags().IntVar(&c.tokens, "tokens", 0, "估算 token 上限")
 	con.Flags().StringSliceVar(&c.files, "files", nil, "关联文件优先")
 	con.Flags().IntVar(&c.budget, "budget", 0, "最大字符数")
-	idx := add("index", "更新检索索引", 0, 0, true)
+	idx := add("index", "更新检索索引", 0, 0)
+	idx.Flags().BoolVar(&c.dryRun, "dry-run", false, "预览当前范围，不修改索引或调用模型")
 	idx.Flags().BoolVar(&c.embed, "embed", false, "为已授权正文生成向量")
 	idx.Flags().BoolVar(&c.rebuild, "rebuild", false, "重新索引全部可见笔记")
 	idx.Flags().IntVar(&c.embedding.Workers, "workers", 2, "并发请求数 1..16")
@@ -181,7 +226,7 @@ func (c *cli) root() *cobra.Command {
 	idx.Flags().IntVar(&c.embedding.Rate, "rate", 4, "每秒最多请求数 1..100")
 	idx.Flags().IntVar(&c.embedding.Retries, "retry", 2, "每批重试次数 0..5，使用 --retry=N")
 	idx.Flags().Lookup("retry").NoOptDefVal = "2"
-	add("doctor", "检查配置和 SQLite FTS5", 0, 0, false).Flags().BoolVar(&c.probe, "remote", false, "向远程嵌入和重排服务发送固定测试文本")
+	add("doctor", "检查配置和 SQLite FTS5", 0, 0).Flags().BoolVar(&c.probe, "remote", false, "向远程嵌入和重排服务发送固定测试文本")
 	return r
 }
 
@@ -208,7 +253,7 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 		}
 	}
 	if cmd.Name() == "mcp" {
-		return agent.Serve(ctx, c.options(), c.hybrid, c.rerank)
+		return agent.Serve(ctx, c.options(), c.hybrid, c.rerank, c.readOnly)
 	}
 	if cmd.Name() == "config" && (len(c.spaces) > 0 || c.global) {
 		return store.ErrInvalid
@@ -225,6 +270,26 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 	if len(args) > 0 {
 		arg = args[0]
 	}
+	switch cmd.Name() {
+	case "rm", "show", "edit", "review", "authorize":
+		if arg != "" {
+			if c.yes && len(arg) != 32 {
+				return store.ErrInvalid
+			}
+			n, e := s.ResolveID(ctx, arg, c.draft || cmd.Name() == "review", c.restore)
+			if e != nil {
+				return e
+			}
+			arg = n.ID
+			if !c.links {
+				s, e = s.Owner(n)
+				if e != nil {
+					return e
+				}
+				c.scope = n.Scope
+			}
+		}
+	}
 	var data any
 	switch cmd.Name() {
 	case "space", "stats":
@@ -240,13 +305,29 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 	case "doctor":
 		return c.doctor(ctx, s)
 	case "authorize":
-		if c.embed && len(args) == 0 && len(c.spaces) == 1 {
-			return c.authorizeSpace(ctx, s)
+		if !c.embed && !c.rerank {
+			if c.revoke || arg != "" || len(c.spaces) != 1 {
+				return store.ErrInvalid
+			}
+			return c.spacesCommand(ctx, s, nil, true)
 		}
-		if c.embed || len(args) != 2 {
-			return fmt.Errorf("%w: dk authorize ID embed|rerank 或 dk authorize -space NAME --embed", store.ErrInvalid)
+		if arg == "" && len(c.spaces) != 1 {
+			return store.ErrInvalid
 		}
-		return c.authorize(ctx, s, arg, args[1])
+		for _, purpose := range []string{"embed", "rerank"} {
+			if purpose == "embed" && !c.embed || purpose == "rerank" && !c.rerank {
+				continue
+			}
+			if arg == "" {
+				err = c.authorizeSpace(ctx, s, purpose)
+			} else {
+				err = c.authorize(ctx, s, arg, purpose)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return nil
 	case "index":
 		return c.index(cmd, s)
 	case "add", "new", "edit":
@@ -258,17 +339,29 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 		if c.links {
 			data, err = s.Links(ctx, arg, c.scope)
 		} else {
-			data, err = s.Get(ctx, arg, c.scope)
+			var n store.Note
+			if c.draft {
+				n, err = s.Draft(ctx, arg, c.scope)
+			} else {
+				n, err = s.Get(ctx, arg, c.scope)
+			}
+			if err != nil {
+				return err
+			}
+			return c.showNote(n)
 		}
 	case "ls", "review":
 		var notes []store.Note
 		if c.trash {
 			notes, err = s.Trash(ctx, c.scope)
 		} else {
-			notes, err = s.List(ctx, c.scope, cmd.Name() == "review")
+			notes, err = s.List(ctx, c.scope, cmd.Name() == "review" || c.draft)
 		}
 		if err != nil {
 			return err
+		}
+		if c.approveAll {
+			return approveImports(ctx, s, notes)
 		}
 		if c.batch {
 			if len(args) > 0 || c.json {
@@ -288,6 +381,10 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 			}
 			return store.ErrNotFound
 		}
+		if cmd.Name() == "ls" {
+			notes = c.filter.Select(notes)
+			sortNotes(notes, c.sortBy)
+		}
 		for i := range notes {
 			notes[i].Content = ""
 		}
@@ -300,26 +397,32 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 			}
 			notes = filtered
 		}
+		if cmd.Name() == "ls" {
+			notes = notes[min(c.offset, len(notes)):]
+			if c.limit > 0 {
+				notes = notes[:min(c.limit, len(notes))]
+			}
+		}
+		if !c.json {
+			fmt.Printf("范围  %s · 显示 %d 篇\n", c.selection(), len(notes))
+			if len(notes) == 0 {
+				fmt.Println("没有匹配的知识。可用 dk space 查看空间。")
+				if cmd.Name() == "ls" && !c.draft && !c.trash {
+					if rows, e := s.SelectedInventory(ctx); e == nil {
+						count := 0
+						for _, row := range rows {
+							count += row.Drafts
+						}
+						if count > 0 {
+							fmt.Printf("该范围有 %d 篇草稿，请用 dk review 并指定相同范围查看。\n", count)
+						}
+					}
+				}
+			}
+		}
 		data = notes
 	case "search":
-		o := store.SearchOptions{Query: arg, Limit: c.limit, Scope: c.scope}
-		if c.hybrid {
-			result, e := s.Hybrid(ctx, o, c.rerank)
-			if e != nil {
-				return e
-			}
-			if c.json {
-				return json.NewEncoder(os.Stdout).Encode(object{"schema_version": 1, "ok": true, "mode": result.Mode, "data": result.Items, "warnings": result.Warnings})
-			}
-			for _, w := range result.Warnings {
-				fmt.Fprintln(os.Stderr, w)
-			}
-			data = result.Items
-		} else if c.rerank {
-			return store.ErrInvalid
-		} else {
-			data, err = s.Search(ctx, o)
-		}
+		return c.searchNotes(ctx, s, arg)
 	case "context":
 		data, err = s.BuildContext(ctx, store.ContextOptions{UsePolicy: c.usePolicy, Hybrid: c.hybrid, Rerank: c.rerank, Task: arg, Budget: c.budget, Tokens: c.tokens, Files: c.files})
 	}
@@ -342,6 +445,11 @@ func review(ctx context.Context, s *store.Store, n store.Note, in *bufio.Reader)
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return errors.New("请在交互终端审核")
 	}
+	one, err := s.Owner(n)
+	if err != nil {
+		return err
+	}
+	s = one
 	if n.Base != "" {
 		old, e := s.Get(ctx, n.ID, n.Scope)
 		if e == nil {
@@ -386,10 +494,10 @@ func review(ctx context.Context, s *store.Store, n store.Note, in *bufio.Reader)
 }
 func (c *cli) print(v any) error {
 	if c.json {
-		return json.NewEncoder(os.Stdout).Encode(object{"schema_version": 1, "ok": true, "data": v, "warnings": []string{}})
+		return json.NewEncoder(os.Stdout).Encode(object{"schema_version": 2, "ok": true, "data": v, "warnings": []string{}})
 	}
 	show := func(n store.Note) {
-		fmt.Printf("%s [%s] %s\n", n.ID, safe(n.Location())+"/"+n.Status+"/"+n.Freshness, safe(n.Title))
+		fmt.Printf("%s  %-14s  %s  %s\n", c.noteID(n), safe(location(n)), safe(n.Title), safe(n.Status))
 	}
 	switch x := v.(type) {
 	case store.Relations:

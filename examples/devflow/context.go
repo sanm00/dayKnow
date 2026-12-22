@@ -20,7 +20,7 @@ func SpaceReferences(ctx context.Context, home string, spaces []string, includeG
 	if len(spaces) == 0 && !includeGlobal {
 		return dk.ContextResult{}, dk.ErrInvalid
 	}
-	client, e := dk.Open(ctx, dk.Options{Home: home, Spaces: spaces, IncludeGlobal: includeGlobal})
+	client, e := dk.Open(ctx, dk.Options{Home: home, Spaces: spaces, IncludeDefault: includeGlobal})
 	if e != nil {
 		return dk.ContextResult{}, e
 	}

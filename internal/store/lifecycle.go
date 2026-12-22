@@ -243,7 +243,7 @@ func (s *Store) Move(ctx context.Context, id, scope, rev string, restore bool) e
 		}
 		if !restore {
 			for _, purpose := range []string{"embed", "rerank"} {
-				if purpose == "embed" && n.Scope == "project" {
+				if n.Scope == "project" {
 					if e = write(s.grant(n, purpose), []byte("deny"), true); e != nil {
 						return e
 					}

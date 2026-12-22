@@ -23,55 +23,111 @@ func normalizeArgs(args []string) []string {
 }
 
 func (c *cli) options() store.Options {
-	return store.Options{Home: c.home, Spaces: c.spaces, IncludeGlobal: c.global}
+	return store.Options{Home: c.home, Spaces: c.spaces, IncludeDefault: c.def, IncludePersonal: c.personal, AllSpaces: c.global}
 }
-
-func (c *cli) selectTarget(cmd *cobra.Command, _ []string) error {
-	if c.scope != "" {
-		if c.global || c.personal {
-			return store.ErrInvalid
-		}
-		switch c.scope {
-		case "project":
-			if len(c.spaces) == 0 {
-				return fmt.Errorf("%w: 请用 -space 名称 指定项目", store.ErrInvalid)
-			}
-		case "global":
-			c.global = true
-		case "personal":
-			c.personal = true
-		default:
-			return store.ErrInvalid
-		}
-		c.scope = ""
+func (c *cli) selection() string {
+	var labels []string
+	if c.global {
+		labels = append(labels, "全局")
+	} else if c.def || !c.personal && len(c.spaces) == 0 {
+		labels = append(labels, "默认")
+	}
+	for _, s := range c.spaces {
+		labels = append(labels, "-space "+s)
 	}
 	if c.personal {
-		if c.global || len(c.spaces) > 0 || cmd.Flags().Lookup("scope") == nil {
-			return fmt.Errorf("%w: --personal 只能单独用于支持个人知识的命令", store.ErrInvalid)
-		}
-		c.scope = "personal"
+		labels = append(labels, "私人")
 	}
-	if len(c.spaces) > 1 || len(c.spaces) > 0 && c.global {
-		switch cmd.Name() {
-		case "search", "ls", "context", "show", "mcp":
+	return safe(strings.Join(labels, " + "))
+}
+func (c *cli) selectTarget(cmd *cobra.Command, args []string) error {
+	name := cmd.Name()
+	if c.global && (c.def || len(c.spaces) > 0) {
+		return fmt.Errorf("%w: --global 只能与 --personal 组合", store.ErrInvalid)
+	}
+	count := len(c.spaces)
+	if c.def {
+		count++
+	}
+	if c.personal {
+		count++
+	}
+	explicit := count > 0 || c.global
+	if c.approveAll && (len(args) > 0 || c.batch || c.json || c.global || count != 1) {
+		return fmt.Errorf("%w: --approve-all 需要显式单空间与人工确认", store.ErrInvalid)
+	}
+	switch name {
+	case "config", "init", "backup", "restore":
+		if explicit {
+			return store.ErrInvalid
+		}
+	case "space":
+		if c.global || c.def || len(c.spaces) > 0 || c.personal && (len(args) > 0 || c.archived) {
+			return store.ErrInvalid
+		}
+	case "ls", "search", "show", "dk", "stats", "status", "review", "edit", "rm":
+		if (name == "edit" || name == "rm") && (count > 1 || c.global) {
+			return store.ErrInvalid
+		}
+		if !explicit {
+			c.global = true
+		}
+	case "context", "export", "index":
+	case "mcp":
+		if c.personal != c.allowPersonal {
+			return fmt.Errorf("%w: 私人 MCP 需要同时指定 --personal --allow-personal", store.ErrInvalid)
+		}
+		if c.personal || c.global || count > 1 {
+			c.readOnly = true
+		}
+	case "authorize":
+		if !explicit || c.global || count != 1 {
+			return fmt.Errorf("%w: 请指定一个授权目标", store.ErrInvalid)
+		}
+	default:
+		if count > 1 || c.global {
+			return fmt.Errorf("%w: 请指定单一空间", store.ErrInvalid)
+		}
+	}
+	if !c.global && count <= 1 && len(c.spaces) == 0 {
+		c.scope = "global"
+		if c.personal {
+			c.scope = "personal"
+		}
+	}
+	if name == "search" {
+		selected := 0
+		for _, v := range []bool{c.keyword, c.vector, c.hybrid, c.rerank, c.mode != ""} {
+			if v {
+				selected++
+			}
+		}
+		if selected > 1 {
+			return fmt.Errorf("%w: 请只选择一种检索模式", store.ErrInvalid)
+		}
+		switch c.mode {
+		case "", "keyword":
+		case "vector":
+			c.vector = true
+		case "hybrid":
+			c.hybrid = true
+		case "rerank":
+			c.rerank = true
 		default:
-			return fmt.Errorf("%w: 该命令只接受一个目标", store.ErrInvalid)
+			return store.ErrInvalid
 		}
 	}
-	if len(c.spaces) == 0 {
-		if c.global {
-			c.scope = "global"
-		}
-		switch cmd.Name() {
-		case "new", "add", "import":
-			if c.scope == "" {
-				return fmt.Errorf("%w: 请指定 -space 名称、--global 或 --personal", store.ErrInvalid)
-			}
-		case "mcp":
-			if !c.global {
-				return fmt.Errorf("%w: 请指定 -space 名称 或 --global", store.ErrInvalid)
-			}
-		}
+	if name == "search" && (c.snippet < 1 || c.snippet > 4000 || c.candidates < 2 || c.candidates > 100 || cmd.Flags().Changed("rerank-candidates") && !c.rerank) {
+		return store.ErrInvalid
+	}
+	if name == "search" || name == "context" {
+		c.hybrid = c.hybrid || c.rerank
+	}
+	if c.sortBy != "" && c.sortBy != "updated" && c.sortBy != "title" || c.filter.Lang != "" && c.filter.Lang != "zh" && c.filter.Lang != "en" {
+		return store.ErrInvalid
+	}
+	if c.offset < 0 || c.limit < 0 || c.limit > 10000 {
+		return store.ErrInvalid
 	}
 	return nil
 }

@@ -48,7 +48,7 @@ func (c *cli) settings(ctx context.Context, s *store.Store, args []string) error
 }
 
 func (c *cli) status(ctx context.Context, s *store.Store) error {
-	r, e := s.Summary(ctx, len(c.spaces) == 0 && !c.global)
+	r, e := s.Summary(ctx, false)
 	if e != nil {
 		return e
 	}
@@ -56,6 +56,7 @@ func (c *cli) status(ctx context.Context, s *store.Store) error {
 	if c.json {
 		return c.print(object{"home": s.Home(), "totals": r, "remote_enabled": cfg.Enabled, "embedding": cfg.Embedding, "rerank": cfg.Rerank})
 	}
+	fmt.Printf("范围  %s\n", c.selection())
 	fmt.Printf("DayKnow  %q\n空间 %d · 已发布 %d · 草稿 %d · 全文索引 %d\n授权分块 %d · 向量就绪 %d · 待处理 %d\n远程启用 %t · Embedding %q · Rerank %q\n", s.Home(), r.Spaces, r.Notes, r.Drafts, r.Indexed, r.Chunks, r.Embedded, r.Pending, cfg.Enabled, cfg.Embedding, cfg.Rerank)
 	return nil
 }
@@ -75,7 +76,16 @@ func (c *cli) doctor(ctx context.Context, s *store.Store) error {
 		return c.diagnose(ctx, s)
 	}
 	if !c.json {
-		fmt.Println("配置、SQLite 完整性、FTS5 和笔记一致性检查通过。未连接远程服务。")
+		fmt.Println("DayKnow Doctor\n✓ 配置文件、SQLite、FTS5 和笔记一致性正常")
+		state, key := "未启用", "未设置"
+		if cfg.Enabled {
+			state = "已启用"
+		}
+		if os.Getenv(cfg.KeyEnv) != "" {
+			key = "已设置"
+		}
+		fmt.Printf("远程配置  %s\nAPI Key   %s\n服务连通性  未检测（dk doctor --remote 可能计费）\n", state, key)
+		return nil
 	}
 	return c.print(s.Diagnostics(ctx))
 }

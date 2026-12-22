@@ -1,4 +1,4 @@
-# DayKnow v1 集成契约
+# DayKnow 集成契约
 
 **简体中文** | [English](api.en.md)
 
@@ -20,7 +20,7 @@ if err != nil { return err }
 fmt.Println(draft.ID)
 ```
 
-调用方传入 context 并处理错误。Home 留空时使用 ~/.dayknow。CLI 使用自定义目录时需在 SDK 中显式设置同一 Home。`Spaces` 显式选择空间。`dk.Options{Spaces: []string{"web", "api"}, IncludeGlobal: true}` 可只读检索两个空间和全局知识。留空默认读取全局。旧版 `WorkDir` 可显式绑定 Git 路径，与 Spaces 互斥。
+调用方传入 context 并处理错误。Home 留空时使用 ~/.dayknow。CLI 使用自定义目录时需在 SDK 中显式设置同一 Home。`Spaces` 显式选择空间。`dk.Options{Spaces: []string{"web", "api"}, IncludeDefault: true}` 可只读检索两个空间和默认库。留空仅读默认库。旧版 `WorkDir` 可显式绑定 Git 路径，与 Spaces 互斥。
 
 | 方法 | 行为 |
 | --- | --- |
@@ -34,11 +34,11 @@ fmt.Println(draft.ID)
 | Import(ctx, paths, opts) | 批量复制本地 Markdown 为草稿。即使 err 为 nil 也要检查 ImportReport.Failed |
 | Close() | 释放数据库连接 |
 
-使用 errors.Is 判断 ErrInvalid、ErrNotFound 和 ErrConflict。发生冲突时重新读取，不要自动替换版本号后静默重试。SDK 不开放个人范围、审批、外发授权或删除接口。
+使用 errors.Is 判断 ErrInvalid、ErrNotFound 和 ErrConflict。发生冲突时重新读取，不要自动替换版本号后静默重试。SDK 不开放审批、外发授权或删除接口。
 
 ### 批量导入
 
-输入相对路径按调用进程的工作目录解析，Spaces 选择目标空间。ImportOptions 默认递归并去重，可通过 Shallow 或 AllowDuplicates 改变默认行为。检查计划后去掉 DryRun。SDK 禁止个人范围。MCP 不开放文件系统导入。
+输入相对路径按调用进程的工作目录解析，Spaces 选择目标空间。ImportOptions 默认递归并去重，可通过 Shallow 或 AllowDuplicates 改变默认行为。检查计划后去掉 DryRun。SDK 禁止导入个人范围。MCP 不开放文件系统导入。
 
 ```go
 report, err := client.Import(ctx, []string{"./docs", "./README.md"}, dk.ImportOptions{
@@ -54,21 +54,21 @@ if report.Failed > 0 { return fmt.Errorf("%d import errors", report.Failed) }
 
 ## CLI 与 JSON
 
-`dk search OAuth -space web -space api --global` 合并检索。结果含 `scope`，项目笔记另含 `space`。默认读取全局，创建和导入必须指定唯一目标。兼容旧版 `--scope global` 和 `--scope personal`，单独传 `--scope project` 会报错。
+`dk search OAuth -space web -space api --default` 合并检索两个项目与默认库。JSON v2 中 `scope: global` 仍是物理默认库标识。SDK 可用 `AllSpaces: true` 选择全部活动命名空间与默认库，`IncludePersonal: true` 显式加入私人知识。
 
 通过 `dk COMMAND --help` 查看参数。自动化调用使用 `--json`，将 ID 视为不透明字符串。搜索成功但无匹配时返回如下结构。
 
 ```json
-{"schema_version":1,"ok":true,"data":[],"warnings":[]}
+{"schema_version":2,"ok":true,"mode":"keyword","data":[],"warnings":[],"meta":{"query":"SQLite","requested_mode":"keyword","degraded":false,"returned":0,"suggestion":""}}
 ```
 
 search 返回数组，show 和 review ID 返回单篇笔记，review 和 ls 返回元数据数组。混合搜索另含 mode。context 返回 markdown、estimated_tokens 和 truncated。估算时每四个 ASCII 字母、数字或空白计一个单位，其他码点各计一个单位。截断可能发生在引用或文档中间。默认字符上限同时生效。置顶和关联文件的笔记优先，其后是关键词结果。任务会作为搜索表达式处理，请使用简短关键词，引用前用 show 核对最新版。
 
 ```json
-{"schema_version":1,"ok":false,"error":{"code":"conflict","message":"revision conflict"}}
+{"schema_version":2,"ok":false,"error":{"code":"conflict","message":"revision conflict"}}
 ```
 
-退出码 0 表示成功，包括已说明的降级。1 表示一般错误，2 表示输入非法，3 表示找不到可见笔记，4 表示冲突。帮助、版本、交互界面和 MCP 分别使用自己的输出约定。空搜索结果也属成功。v1 客户端应容忍新增字段。
+退出码 0 表示成功，包括已说明的降级。1 表示一般错误，2 表示输入非法，3 表示找不到可见笔记，4 表示冲突。帮助、版本、交互界面和 MCP 分别使用自己的输出约定。空搜索结果也属成功。CLI 使用 JSON v2，脚本需同步升级。
 
 ### Markdown 与恢复
 

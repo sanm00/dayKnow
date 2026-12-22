@@ -9,7 +9,7 @@ codex mcp add dayknow -- dk mcp -space web
 claude mcp add --transport stdio --scope local dayknow -- dk mcp -space web
 ```
 
-重启客户端并查看工具列表。跨项目只读时将启动命令换成 `dk mcp -space web -space api --global`。省略 `--global` 可排除全局资料。MCP 不开放个人知识。
+重启客户端。`dk mcp -space web -space api --default` 只读访问两个项目和默认库。`dk mcp --global` 只读访问全部活动命名空间和默认库。仅在明确允许客户端读取私人内容时同时指定 `--personal --allow-personal`。
 
 先调用 `get_context`，以下是参数示例。文件路径用于匹配笔记关联。字符预算与估算 token 上限同时生效。
 

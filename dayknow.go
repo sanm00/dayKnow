@@ -11,6 +11,7 @@ type Options = store.Options
 type Proposal = store.Proposal
 type Note = store.Note
 type SearchOptions = store.SearchOptions
+type NoteFilter = store.NoteFilter
 type Hit = store.Hit
 
 var (
@@ -21,7 +22,7 @@ var (
 
 type Client struct{ s *store.Store }
 
-// Open reads global knowledge unless Spaces or a Git WorkDir is supplied. Empty Home uses ~/.dayknow.
+// Open reads default storage unless explicit sources are selected. Empty Home uses ~/.dayknow.
 func Open(ctx context.Context, o Options) (*Client, error) {
 	s, e := store.Open(ctx, o, false)
 	if e != nil {

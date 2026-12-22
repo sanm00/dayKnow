@@ -126,14 +126,19 @@ func changedNotes(ctx context.Context, tx *sql.Tx, key string, notes []Note) ([]
 }
 
 type SearchOptions struct {
-	Query, Scope string
-	Limit        int
+	Filter           NoteFilter
+	RerankCandidates int
+	Query, Scope     string
+	Limit            int
 }
 type Hit struct {
 	Note
 	Snippet string `json:"snippet"`
 }
 
+func (s *Store) Strict(ctx context.Context, o SearchOptions) ([]Hit, error) {
+	return s.keyword(ctx, o, false)
+}
 func (s *Store) keyword(ctx context.Context, o SearchOptions, relax bool) ([]Hit, error) {
 	keys, err := s.scopes(o.Scope)
 	if err != nil {
@@ -184,11 +189,11 @@ func (s *Store) match(ctx context.Context, o SearchOptions, keys []string, q str
 		if e != nil {
 			return nil, e
 		}
-		if n.Revision != rev {
+		s.fresh(ctx, &n)
+		if n.Revision != rev || !o.Filter.Match(n) {
 			continue
 		}
 		snippet := search.Snippet(n.Content, o.Query, q)
-		s.fresh(ctx, &n)
 		n.Content = ""
 		out = append(out, Hit{n, snippet})
 		if len(out) == o.Limit {

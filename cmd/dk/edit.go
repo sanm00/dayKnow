@@ -197,7 +197,7 @@ func (c *cli) authorize(ctx context.Context, s *store.Store, id, purpose string)
 	return s.Authorize(ctx, n, purpose, c.revoke)
 }
 
-func (c *cli) authorizeSpace(ctx context.Context, s *store.Store) error {
+func (c *cli) authorizeSpace(ctx context.Context, s *store.Store, purpose string) error {
 	if c.json || !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return fmt.Errorf("%w: 请在交互终端确认空间授权", store.ErrInvalid)
 	}
@@ -205,11 +205,17 @@ func (c *cli) authorizeSpace(ctx context.Context, s *store.Store) error {
 	if !c.revoke && !r.Enabled {
 		return fmt.Errorf("%w: 请先启用 remote.enabled", store.ErrInvalid)
 	}
-	fmt.Printf("空间 %q · 服务 %q · 模型 %q\n", c.spaces[0], r.BaseURL, r.Embedding)
+	model := r.Embedding
+	if purpose == "rerank" {
+		model = r.Rerank
+	}
+	fmt.Printf("空间 %q · 服务 %q · 模型 %q · 用途 %s\n", c.spaces[0], r.BaseURL, model, purpose)
 	action := "authorize"
 	if c.revoke {
 		action = "revoke"
-		fmt.Println("撤销整个空间的向量化授权并清除该空间的向量缓存。独立单篇授权仍有效，无法收回已发送的数据。")
+		fmt.Println("撤销此用途的空间授权。撤销向量化会清除本空间向量缓存。独立单篇授权仍有效，无法收回已发送的数据。")
+	} else if purpose == "rerank" {
+		fmt.Println("允许将此空间全部现有和未来发布的候选片段发送至该服务重排。单篇排除仍生效。不授予向量化权限。")
 	} else {
 		fmt.Println("允许将此空间全部现有和未来发布的正文（含文件头、代码和敏感内容）发送到该服务生成向量。单篇排除仍生效。使用 import --embed 的草稿将在发布后自动发送。不授予重排权限。")
 	}
@@ -221,5 +227,5 @@ func (c *cli) authorizeSpace(ctx context.Context, s *store.Store) error {
 	if strings.TrimSpace(line) != action {
 		return fmt.Errorf("已取消")
 	}
-	return s.AuthorizeSpace(ctx, c.revoke)
+	return s.SetSpaceGrant(ctx, purpose, c.revoke)
 }

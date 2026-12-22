@@ -21,6 +21,8 @@ import (
 // ImportOptions controls local draft creation. The zero value scans recursively
 // and deduplicates exact content in the destination scope.
 type ImportOptions struct {
+	Include, Exclude                 string
+	cliImport                        bool
 	Embed                            bool `json:"-"` // Explicit per invocation, never saved in sync plans.
 	Sync                             bool
 	Scope, Type                      string
@@ -45,6 +47,7 @@ type ImportReport struct {
 
 // Only real embedding imports need SQLite. Previews never write or call remote services.
 func ImportFiles(ctx context.Context, lib Options, paths []string, o ImportOptions) (ImportReport, error) {
+	o.cliImport = true
 	if o.Embed && !o.DryRun {
 		db, err := Open(ctx, lib, false)
 		if err != nil {
@@ -129,9 +132,15 @@ func (s *Store) Import(ctx context.Context, paths []string, o ImportOptions) (Im
 			}
 			paths = saved.Paths
 			o.Shallow, o.AllowDuplicates, o.Type, o.Tags = saved.Options.Shallow, saved.Options.AllowDuplicates, saved.Options.Type, saved.Options.Tags
+			o.Include, o.Exclude = saved.Options.Include, saved.Options.Exclude
 			b.opt = o
 		}
 
+		for _, pattern := range []string{o.Include, o.Exclude} {
+			if _, e := filepath.Match(pattern, ""); e != nil {
+				return fmt.Errorf("%w: invalid import pattern", ErrInvalid)
+			}
+		}
 		// Pending revisions take precedence over their published versions.
 		for _, dir := range []string{"notes", "trash", "drafts"} {
 			entries, e := os.ReadDir(filepath.Join(home, dir, b.key))
@@ -280,6 +289,11 @@ func (b *batch) walk(ctx context.Context, path string) error {
 		if !d.Type().IsRegular() || !markdown(file) {
 			return nil
 		}
+		include, _ := filepath.Match(b.opt.Include, d.Name())
+		exclude, _ := filepath.Match(b.opt.Exclude, d.Name())
+		if b.opt.Include != "" && !include || exclude {
+			return nil
+		}
 		name, e := filepath.Rel(base, file)
 		if e != nil {
 			return e
@@ -415,8 +429,15 @@ func (b *batch) file(file, name string) error {
 			rand.Read(id[:])
 			n.ID = fmt.Sprintf("%x", id)
 		}
-		if _, e = b.store.saveDraft(b.key, n, false); e != nil {
-			return e
+		saved, err := b.store.saveDraft(b.key, n, false)
+		if err != nil {
+			return err
+		}
+		// Only unchanged CLI imports qualify for interactive group approval.
+		if b.opt.cliImport {
+			if e = write(b.store.path("imports", b.key, n.ID), []byte(saved.Revision), true); e != nil {
+				return e
+			}
 		}
 	}
 	if known {
@@ -431,4 +452,21 @@ func (b *batch) file(file, name string) error {
 	b.contents[digest] = n.ID
 	b.report.Items = append(b.report.Items, item)
 	return nil
+}
+
+// ReviewableImport binds group review to the exact bytes originally imported.
+// Edited, rejected, generated and conflicting drafts need individual review.
+func (s *Store) ReviewableImport(ctx context.Context, n Note) bool {
+	if n.Status != "draft" || n.SourceKey == "" || n.Reason != "" || len(s.keys) != 1 || s.keys[0] != n.owner {
+		return false
+	}
+	b, e := os.ReadFile(s.path("imports", n.owner, n.ID))
+	if e != nil || string(b) != n.Revision {
+		return false
+	}
+	current, e := s.Get(ctx, n.ID, n.Scope)
+	if n.Base == "" {
+		return errors.Is(e, ErrNotFound)
+	}
+	return e == nil && current.Revision == n.Base
 }

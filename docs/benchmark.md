@@ -57,7 +57,7 @@ printf 'query\tids\n如何恢复数据库？\tID_A,ID_B\nSQLite 写锁\tID_C\n' 
 ./scripts/benchmark.sh --space web --cases "$HOME/dayknow-cases.tsv" --k 5 --live --rerank > "$HOME/dayknow-result.json"
 ```
 
-全局库把 `--space web` 换成 `--global`。库路径依次取 `--home`、`DAYKNOW_HOME`、`~/.dayknow`。脚本不为真实笔记审批、授权或生成向量。先校验标注 ID。真实库的 `--live` 使用现有 Moark 配置和缓存，向嵌入模型发送固定探测文本（指定 `--rerank` 时也探测重排），再将问题送给嵌入服务。仅在同时指定 `--rerank` 时发送问题及已授权候选片段给重排服务。候选来自整个所选范围，可包含标注之外的笔记。授权候选少于两篇会导致重排降级。请只使用可外发的问题。真实库每个问题最多 4 次请求，另有 2 次探测。
+默认库把 `--space web` 换成 `--default`。库路径依次取 `--home`、`DAYKNOW_HOME`、`~/.dayknow`。脚本不为真实笔记审批、授权或生成向量。先校验标注 ID。真实库的 `--live` 使用现有 Moark 配置和缓存，向嵌入模型发送固定探测文本（指定 `--rerank` 时也探测重排），再将问题送给嵌入服务。仅在同时指定 `--rerank` 时发送问题及已授权候选片段给重排服务。候选来自整个所选范围，可包含标注之外的笔记。授权候选少于两篇会导致重排降级。请只使用可外发的问题。真实库每个问题最多 4 次请求，另有 2 次探测。
 
 ## 保留合成库和对比报告
 
@@ -89,13 +89,13 @@ printf 'query\tids\n如何恢复数据库？\tID_A,ID_B\nSQLite 写锁\tID_C\n' 
 
 ## 本地生成标注与回归检查
 
-先在本地生成标注草稿。只导出一个空间或全局库中已发布且有效的笔记标题和 ID。文件可能包含敏感信息，默认权限为 `0600`，已有文件不会被覆盖。请把标题改写为真实问题，核对目标 ID，再开始评测。直接用标题测量容易高估检索质量。
+先在本地生成标注草稿。只导出一个空间或默认库中已发布且有效的笔记标题和 ID。文件可能包含敏感信息，默认权限为 `0600`，已有文件不会被覆盖。请把标题改写为真实问题，核对目标 ID，再开始评测。直接用标题测量容易高估检索质量。
 
 ```sh
 ./scripts/benchmark.sh --space dayknow --generate-cases "$HOME/dayknow-cases.tsv"
 ```
 
-生成时仅允许 `--home` 和一个来源（`--space` 或 `--global`）。不调用模型。人工复核后运行以下命令。
+生成时仅允许 `--home` 和一个来源（`--space` 或 `--default`）。不调用模型。人工复核后运行以下命令。
 
 ```sh
 ./scripts/benchmark.sh --space dayknow --cases "$HOME/dayknow-cases.tsv" --output "$HOME/base.json"

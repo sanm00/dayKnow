@@ -3,6 +3,9 @@ package store
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -36,6 +39,17 @@ func (s *Store) selectSpaces(ctx context.Context, o Options) error {
 	if e != nil {
 		return e
 	}
+	if o.AllSpaces {
+		if len(o.Spaces) > 0 || o.WorkDir != "" || o.IncludeDefault {
+			return ErrInvalid
+		}
+		for _, v := range c {
+			if !v.Archived {
+				o.Spaces = append(o.Spaces, v.Name)
+			}
+		}
+		slices.Sort(o.Spaces)
+	}
 	for _, name := range o.Spaces {
 		if !validSelector(name) {
 			return fmt.Errorf("%w: invalid space name", ErrInvalid)
@@ -59,8 +73,11 @@ func (s *Store) selectSpaces(ctx context.Context, o Options) error {
 			s.keys = append(s.keys, key)
 		}
 	}
-	if len(s.keys) == 0 || o.IncludeGlobal {
+	if len(s.keys) == 0 && !o.IncludePersonal || o.IncludeDefault || o.AllSpaces {
 		s.keys = append(s.keys, "global")
+	}
+	if o.IncludePersonal {
+		s.keys = append(s.keys, "personal")
 	}
 	return nil
 }
@@ -82,7 +99,7 @@ func (s *Store) scopes(scope string) ([]string, error) {
 		}
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("%w: select a space with -space NAME or choose --global or --personal", ErrInvalid)
+		return nil, fmt.Errorf("%w: select a space with -space NAME or choose --default or --personal", ErrInvalid)
 	}
 	return out, nil
 }
@@ -102,3 +119,113 @@ func (n Note) Location() string {
 }
 
 func (n Note) identity() string { return n.owner + "/" + n.ID }
+
+// SelectedInventory reports only the active sources chosen by the caller.
+func (s *Store) SelectedInventory(ctx context.Context) ([]SpaceInfo, error) {
+	keys, err := s.scopes("")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SpaceInfo, 0, len(keys))
+	for _, key := range keys {
+		info := SpaceInfo{Name: key, Kind: key}
+		if key == "global" {
+			info.Name = "default"
+			info.Kind = "default"
+		}
+		if t, ok := s.targets[key]; ok {
+			info.Name = t.name
+			info.Kind = "space"
+			if t.dir != "" {
+				info.Kind = "git"
+			}
+		}
+		row, e := s.counts(ctx, key, info)
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
+// Owner returns a single-source view sharing the parent's database. Only
+// the original store owns Close. Never expand a selection from note metadata.
+func (s *Store) Owner(n Note) (*Store, error) {
+	if !slices.Contains(s.keys, n.owner) {
+		return nil, ErrNotFound
+	}
+	one := *s
+	one.keys = []string{n.owner}
+	one.targets = map[string]target{}
+	if t, ok := s.targets[n.owner]; ok {
+		one.targets[n.owner] = t
+	}
+	return &one, nil
+}
+
+// ResolveID checks every selected directory before resolving an ID. Avoid
+// loading unrelated note bodies when looking up a short prefix.
+func (s *Store) ResolveID(ctx context.Context, id string, draft, trash bool) (Note, error) {
+	if len(id) < 8 || len(id) > 32 || strings.Trim(id, "0123456789abcdef") != "" {
+		return Note{}, fmt.Errorf("%w: 请输入 8 至 32 位小写十六进制 ID", ErrInvalid)
+	}
+	dir := "notes"
+	if draft {
+		dir = "drafts"
+	} else if trash {
+		dir = "trash"
+	}
+	keys, err := s.scopes("")
+	if err != nil {
+		return Note{}, err
+	}
+	var key, full string
+	for _, k := range keys {
+		if err = ctx.Err(); err != nil {
+			return Note{}, err
+		}
+		files, e := os.ReadDir(filepath.Join(s.home, dir, k))
+		if os.IsNotExist(e) {
+			continue
+		}
+		if e != nil {
+			return Note{}, e
+		}
+		for _, f := range files {
+			candidate, ok := strings.CutSuffix(f.Name(), ".md")
+			if !ok || !validID.MatchString(candidate) || !strings.HasPrefix(candidate, id) {
+				continue
+			}
+			if full != "" {
+				return Note{}, fmt.Errorf("%w: ID 不唯一，请补充字符或指定空间", ErrConflict)
+			}
+			key, full = k, candidate
+		}
+	}
+	if full == "" {
+		return Note{}, ErrNotFound
+	}
+	n, err := s.read(dir, key, full)
+	if err == nil {
+		s.fresh(ctx, &n)
+	}
+	return n, err
+}
+
+// Sources returns single-owner views for explicit index maintenance.
+func (s *Store) Sources() ([]*Store, error) {
+	keys, e := s.scopes("")
+	if e != nil {
+		return nil, e
+	}
+	out := make([]*Store, 0, len(keys))
+	for _, k := range keys {
+		one, e := s.Owner(Note{owner: k})
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, one)
+	}
+	return out, nil
+}

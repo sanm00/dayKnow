@@ -14,19 +14,25 @@ import (
 // A new grant gets a new generation so revoking and granting again cannot
 // restart old requests. The endpoint, model and chunker are part of space().
 func (s *Store) spaceGrant(owner string) string {
-	if !projectID.MatchString(owner) {
+	return s.purposeGrant(owner, "embed")
+}
+func (s *Store) purposeGrant(owner, purpose string) string {
+	if !projectID.MatchString(owner) || purpose != "embed" && purpose != "rerank" {
 		return ""
 	}
-	b, e := os.ReadFile(s.path("grants", owner, "space-embed"))
+	b, e := os.ReadFile(s.path("grants", owner, "space-"+purpose))
 	key, generation, _ := strings.Cut(string(b), ":")
-	if e != nil || key != s.space("embed") || !validID.MatchString(generation) {
+	if e != nil || key != s.space(purpose) || !validID.MatchString(generation) {
 		return ""
 	}
 	return string(b)
 }
 
 func (s *Store) AuthorizeSpace(ctx context.Context, revoke bool) error {
-	if len(s.keys) != 1 || len(s.targets) != 1 {
+	return s.SetSpaceGrant(ctx, "embed", revoke)
+}
+func (s *Store) SetSpaceGrant(ctx context.Context, purpose string, revoke bool) error {
+	if len(s.keys) != 1 || len(s.targets) != 1 || purpose != "embed" && purpose != "rerank" {
 		return ErrInvalid
 	}
 	if !revoke && !s.Config.Remote.Enabled {
@@ -34,20 +40,23 @@ func (s *Store) AuthorizeSpace(ctx context.Context, revoke bool) error {
 	}
 	k := s.keys[0]
 	return s.mutate(ctx, func() error {
-		path := s.path("grants", k, "space-embed")
+		path := s.path("grants", k, "space-"+purpose)
 		if revoke {
 			if e := os.Remove(path); e != nil && !errors.Is(e, os.ErrNotExist) {
 				return e
 			}
+			if purpose == "rerank" {
+				return nil
+			}
 			_, e := s.db.ExecContext(ctx, "DELETE FROM vectors WHERE owner=?", k)
 			return e
 		}
-		if s.spaceGrant(k) != "" {
+		if s.purposeGrant(k, purpose) != "" {
 			return nil
 		}
 		var nonce [16]byte
 		rand.Read(nonce[:])
-		return write(path, []byte(fmt.Sprintf("%s:%x", s.space("embed"), nonce)), true)
+		return write(path, []byte(fmt.Sprintf("%s:%x", s.space(purpose), nonce)), true)
 	})
 }
 
@@ -68,7 +77,7 @@ func (s *Store) permitted(n Note, purpose string) bool {
 	} else if !errors.Is(e, os.ErrNotExist) {
 		return false
 	}
-	return purpose == "embed" && s.spaceGrant(n.owner) != ""
+	return s.purposeGrant(n.owner, purpose) != ""
 }
 
 func (s *Store) Queued(n Note) bool {
@@ -91,16 +100,17 @@ func (s *Store) embedNote(ctx context.Context, n Note) (int, error) {
 }
 
 type EmbeddingStats struct {
-	Name       string `json:"name"`
-	Model      string `json:"model"`
-	Enabled    bool   `json:"enabled"`
-	Authorized bool   `json:"space_authorized"`
-	Published  int    `json:"published"`
-	Excluded   int    `json:"excluded"`
-	Queued     int    `json:"queued_drafts"`
-	Total      int    `json:"total_chunks"`
-	Ready      int    `json:"ready_chunks"`
-	Pending    int    `json:"pending_chunks"`
+	Name             string `json:"name"`
+	Model            string `json:"model"`
+	Enabled          bool   `json:"enabled"`
+	RerankAuthorized bool   `json:"rerank_authorized"`
+	Authorized       bool   `json:"space_authorized"`
+	Published        int    `json:"published"`
+	Excluded         int    `json:"excluded"`
+	Queued           int    `json:"queued_drafts"`
+	Total            int    `json:"total_chunks"`
+	Ready            int    `json:"ready_chunks"`
+	Pending          int    `json:"pending_chunks"`
 }
 
 // Count unique cache keys of current permitted revisions, not old model rows.
@@ -118,6 +128,7 @@ func (s *Store) progress(ctx context.Context) (EmbeddingStats, error) {
 	r.Enabled = s.Config.Remote.Enabled
 	r.Model = s.Config.Remote.Embedding
 	r.Authorized = s.spaceGrant(k) != ""
+	r.RerankAuthorized = s.purposeGrant(k, "rerank") != ""
 	drafts, e := s.List(ctx, "", true)
 	if e != nil {
 		return r, e

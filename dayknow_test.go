@@ -283,7 +283,7 @@ func TestExplicitSpaces(t *testing.T) {
 	t.Chdir(repoA)
 	check(t, dk.Init(ctx, dk.Options{Home: home}))
 	open := func(global bool, spaces ...string) *store.Store {
-		s, err := store.Open(ctx, dk.Options{Home: home, Spaces: spaces, IncludeGlobal: global}, false)
+		s, err := store.Open(ctx, dk.Options{Home: home, Spaces: spaces, IncludeDefault: global}, false)
 		check(t, err)
 		t.Cleanup(func() { s.Close() })
 		return s

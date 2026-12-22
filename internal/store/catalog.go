@@ -201,7 +201,7 @@ func (s *Store) Details(ctx context.Context) (SpaceInfo, error) {
 	return i, nil
 }
 func (s *Store) ChangeSpace(ctx context.Context, op, name, next string) error {
-	if !named(name) || !slices.Contains([]string{"rename", "rm", "restore", "claim"}, op) {
+	if !named(name) || !slices.Contains([]string{"create", "rename", "rm", "restore", "claim"}, op) {
 		return ErrInvalid
 	}
 	return s.mutate(ctx, func() error {
@@ -214,6 +214,17 @@ func (s *Store) ChangeSpace(ctx context.Context, op, name, next string) error {
 			if v.Name == name {
 				key = k
 			}
+		}
+		if op == "create" {
+			if key != "" {
+				return ErrConflict
+			}
+			k, err := c.key(name)
+			if err != nil {
+				return err
+			}
+			c[k] = entry{Name: name}
+			return s.saveCatalog(c)
 		}
 		if key == "" {
 			if op != "claim" {

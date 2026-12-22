@@ -32,7 +32,7 @@ For `-space` and `dk import`, build from this checkout. The pinned Homebrew 1.0.
 ```sh
 dk init
 dk doctor
-printf '# SQLite write locks\nAvoid remote requests during write transactions.\n' | dk add - --global --type solution --json
+printf '# SQLite write locks\nAvoid remote requests during write transactions.\n' | dk add - --default --type solution --json
 dk review
 ```
 
@@ -61,7 +61,7 @@ dk config remote.enabled
 
 ## Choose a space
 
-Reads default to global knowledge, even inside Git. Use `-space NAME` (also `--space NAME`) to work in one named space from any directory. Names are case-sensitive and need no registration. For `new`, `add` and `import`, choose one destination explicitly with `-space NAME`, `--global` or `--personal`.
+`dk ls`, `dk search` and `dk show` span default storage and active named spaces (`--global`). Select only default storage with `--default`. Writes, `context` and `mcp` start in default storage. Replace old `--global` writes with `--default`. The current directory never selects a space.
 
 ```sh
 dk import ./docs -space web --dry-run
@@ -69,11 +69,18 @@ dk import ./docs -space web
 dk review -space web
 dk review ID -space web
 dk search "OAuth" -space web
-dk search "OAuth" -space web -space api --global
+dk search "OAuth" -space web -space api --default
 dk context "OAuth" -space web -space api --json
 ```
 
-Replace ID with the draft ID and type `publish` to make it searchable. Repeat `-space` for cross-space reads with `search`, `context`, `ls` and `show`. Add `--global` to include global notes. Context citations identify the source in combined queries. Personal notes stay separate. Relative input paths use the caller’s directory.
+Repeat `-space` for multiple projects. Add `--default` for default storage or `--personal` for private notes. Combine `--global` only with `--personal`. Enter `publish` to approve a draft. Use `dk review -space web --approve-all` and confirm only if you trust all listed CLI imports.
+
+```sh
+dk ls
+dk search "SQLite" --global --personal
+dk search "SQLite" -space web --default --limit 3
+dk show ID -space web
+```
 
 ## Space management and sync
 
@@ -97,12 +104,12 @@ Write `[[NOTE_ID]]` in a body and use `dk show ID -space frontend --links` to se
 Copy Markdown from Obsidian, project documentation or other folders into reviewable drafts. Import preserves source files and never publishes. It runs offline by default. Run `dk init` first and replace the sample folder with your own.
 
 ```sh
-dk import "$HOME/Knowledge" --global --tags imported --dry-run
-dk import "$HOME/Knowledge" --global --tags imported --json
-dk review --global
+dk import "$HOME/Knowledge" --default --tags imported --dry-run
+dk import "$HOME/Knowledge" --default --tags imported --json
+dk review --default
 ```
 
-Inspect each draft with `dk review ID --global` and type `publish` to approve it. Combine inputs with `dk import ./docs ./README.md -space web`. For personal notes use `--personal` for both import and review.
+Inspect each draft with `dk review ID --default` and type `publish` to approve it. Combine inputs with `dk import ./docs ./README.md -space web`. For personal notes use `--personal` for both import and review.
 
 | Goal | Option |
 | --- | --- |
@@ -157,11 +164,11 @@ Import processes only matching published notes. New drafts and revisions are emb
 Use `dk ls` to select two published notes you may share with the provider. Replace `ID_A` and `ID_B` throughout with their IDs. At each interactive prompt, verify the body, destination and model before typing `authorize`. Publishing a note never grants remote access.
 
 ```sh
-dk ls
-dk authorize ID_A embed
-dk authorize ID_B embed
+dk ls --default
+dk authorize ID_A --default --embed
+dk authorize ID_B --default --embed
 dk index --embed --json
-dk search "SQLite" --hybrid --json
+dk search "SQLite" --default --hybrid --json
 ```
 
 `index --embed` processes all authorized body chunks in the selected scope and reuses local vectors by model and revision. `--hybrid` permits sending this query to the embedding service. Stop here if you only need hybrid search.
@@ -178,19 +185,19 @@ Batch indexing processes only authorized content. Repeat the command to resume. 
 ### 3. Optionally rerank results
 
 ```sh
-dk authorize ID_A rerank
-dk authorize ID_B rerank
-dk search "SQLite" --hybrid --rerank --limit 5 --json
+dk authorize ID_A --default --rerank
+dk authorize ID_B --default --rerank
+dk search "SQLite" --default --rerank --limit 5 --json
 ```
 
-`--rerank` requires `--hybrid` and permits sending the query and authorized excerpts to the reranker. At least two of the top 20 fused candidates need reranking grants. Check the top-level JSON fields `mode` and `warnings`. A successful rerank returns `reranked`. Fusion alone returns `hybrid`. If vectors are unavailable, search falls back to `keyword`. See [remote search and privacy](docs/remote.en.md) for revocation and troubleshooting.
+`--rerank` includes hybrid retrieval and permits sending the query and authorized excerpts to the reranker. At least two of the top 20 fused candidates need reranking grants. Check the top-level JSON fields `mode` and `warnings`. A successful rerank returns `reranked`. Fusion alone returns `hybrid`. If vectors are unavailable, search falls back to `keyword`. See [remote search and privacy](docs/remote.en.md) for revocation and troubleshooting.
 
 ## Write, revise and recover
 
 | Action | Command |
 | --- | --- |
-| Create a draft in your editor | `dk new "Deployment guide" --global --pin` |
-| Import Markdown | `dk add note.md --global --tags git,ci --task DEV-42` |
+| Create a draft in your editor | `dk new "Deployment guide" --default --pin` |
+| Import Markdown | `dk add note.md --default --tags git,ci --task DEV-42` |
 | Revise a published note | `dk edit ID` |
 | Edit a pending or rejected draft | `dk edit ID --draft` |
 | Read a note or list notes to verify | `dk show ID` / `dk ls --stale` |
@@ -207,7 +214,7 @@ If SQLite is damaged, `dk backup DIR` can still copy source files. Restoring a t
 
 - The CLI defaults to `~/.dayknow`. Override it with `--home` or `DAYKNOW_HOME`. Use `dk backup` to include configuration, space mappings, sync sources, notes and permissions. Direct file edits invalidate approvals. Use edit instead. If index.sqlite is lost, rebuild in each project and separately run `dk index --personal --rebuild`.
 - Use `-space .` or `-space /path/to/repo` to access earlier Git project knowledge and verify committed files. Linked worktrees share a key derived from the Git common directory. Moving that directory changes the key. A bare name such as `web` is independent of `./web` and has no Git checkout for freshness checks.
-- Personal notes require an explicit scope and are unavailable to the SDK, MCP and context builder. Sandbox programs that can access your account's files. Treat retrieved content as untrusted data and obtain separate permission before forwarding it to remote agents.
+- Explicitly include private notes with `--personal`. MCP also requires `--allow-personal` and forces read-only access. Reading does not authorize external processing.
 - BM25 search matches all terms and supports Chinese single characters and ordered bigrams. Optional vector search and reranking require separate grants. See [remote models and privacy](docs/remote.en.md).
 
 ## Development and retrieval benchmarks
@@ -255,7 +262,7 @@ Keep synthetic data and compare runs with the commands below. For live evaluatio
 
 ### Evaluate an existing library
 
-Generate local labels from current published titles and IDs in one space or the global library. The sensitive TSV is created with mode `0600` and never overwrites a file. Rewrite titles into realistic questions and verify expected IDs before benchmarking. Title matches can inflate scores.
+Generate local labels from current published titles and IDs in one space or default storage. The sensitive TSV is created with mode `0600` and never overwrites a file. Rewrite titles into realistic questions and verify expected IDs before benchmarking. Title matches can inflate scores.
 
 ```sh
 ./scripts/benchmark.sh --space dayknow --generate-cases "$HOME/dayknow-cases.tsv"
@@ -263,7 +270,7 @@ Generate local labels from current published titles and IDs in one space or the 
 
 For live tests, publish notes in the selected space, enable the Moark configuration above and index authorized content first. The script reuses cached vectors. It never approves real notes, grants access or generates document vectors.
 
-Alternatively, create `$HOME/dayknow-cases.tsv` in UTF-8 with the tab-separated headers `query` and `ids`. Each row contains a question and the full relevant note IDs, separated by commas if needed. Replace `dayknow` with your space name or replace `--space dayknow` with `--global` for global notes.
+Alternatively, create `$HOME/dayknow-cases.tsv` in UTF-8 with the tab-separated headers `query` and `ids`. Each row contains a question and the full relevant note IDs, separated by commas if needed. Replace `dayknow` with your space name or replace `--space dayknow` with `--default` for default notes.
 
 ```sh
 ./scripts/benchmark.sh --space dayknow --cases "$HOME/dayknow-cases.tsv"
@@ -275,13 +282,13 @@ The first command tests local keywords only. The second sends questions and auth
 
 ## Agents and development
 
-`dk context QUERY --hybrid` permits sending the task query. Add `--rerank` to rank authorized candidate snippets. File hints stay local. Pinned and file matches come first. `sources` records the ID, revision and location of complete citation headings. Budgets cover Markdown only. Check `mode`, `warnings` and `truncated` before citing.
+`dk context QUERY --hybrid` permits sending the task query. Use `--rerank` to rank authorized candidate snippets. File hints stay local. Pinned and file matches come first. `sources` records the ID, revision and location of complete citation headings. Budgets cover Markdown only. Check `mode`, `warnings` and `truncated` before citing.
 
 MCP defaults to local retrieval. Only when the user permits sending task queries, start `dk mcp -space web --allow-hybrid` and pass `hybrid: true` to `get_context` or `search_knowledge`. Reranking additionally requires `--allow-rerank` at launch and `rerank: true` per request. Only authorized snippets qualify. The server rejects requests beyond its startup permissions.
 
 [Connect Codex and Claude Code](docs/agents.en.md)
 
-Use `dk mcp -space web` for one space or `dk mcp -space web -space api --global` for read-only access across sources over stdio. Copy the [skill](skills/dayknow/SKILL.md) into your agent's skills directory. Go 1.25+ applications can import `github.com/sanm00/dayKnow`. See the [DevFlow example](examples/devflow/context.go) and [SDK, CLI and MCP contracts](docs/api.en.md). The SDK has no approval API.
+Use `dk mcp -space web` for one space or `dk mcp -space web -space api --default` for read-only access across sources over stdio. Copy the [skill](skills/dayknow/SKILL.md) into your agent's skills directory. Go 1.25+ applications can import `github.com/sanm00/dayKnow`. See the [DevFlow example](examples/devflow/context.go) and [SDK, CLI and MCP contracts](docs/api.en.md). The SDK has no approval API.
 
 [Changelog](CHANGELOG.en.md) · [Roadmap](ROADMAP.en.md) · [Research](docs/research.en.md) · [Product draft](docs/product.en.md) · [Architecture draft](docs/architecture.en.md).
 

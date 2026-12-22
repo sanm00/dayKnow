@@ -36,12 +36,29 @@ func (c *cli) index(cmd *cobra.Command, s *store.Store) error {
 		if err := c.embedding.Validate(); err != nil {
 			return err
 		}
-		if !s.Config.Remote.Enabled {
+		if !c.dryRun && !s.Config.Remote.Enabled {
 			return fmt.Errorf("%w: remote.enabled is false", store.ErrInvalid)
 		}
 	}
-	if e := s.Index(ctx, c.scope, c.rebuild); e != nil {
+	if c.dryRun {
+		summary, e := s.Summary(ctx, false)
+		if e != nil {
+			return e
+		}
+		if c.json {
+			return c.print(summary)
+		}
+		fmt.Printf("预览 %s · 已发布 %d · 已索引 %d · 待向量化 %d 块\n", c.selection(), summary.Notes, summary.Indexed, summary.Pending)
+		return nil
+	}
+	sources, e := s.Sources()
+	if e != nil {
 		return e
+	}
+	for _, one := range sources {
+		if e = one.Index(ctx, "", c.rebuild); e != nil {
+			return e
+		}
 	}
 	if !c.embed {
 		return c.print("索引已更新")
@@ -52,7 +69,21 @@ func (c *cli) index(cmd *cobra.Command, s *store.Store) error {
 		}
 
 	}
-	r, e := s.EmbedWithOptions(ctx, c.scope, c.embedding)
+	var r store.EmbedReport
+	for _, one := range sources {
+		var part store.EmbedReport
+		part, e = one.EmbedWithOptions(ctx, "", c.embedding)
+		r.Total += part.Total
+		r.Cached += part.Cached
+		r.Ready += part.Ready
+		r.Failed += part.Failed
+		r.Requests += part.Requests
+		r.Retries += part.Retries
+		r.Tokens += part.Tokens
+		if e != nil {
+			break
+		}
+	}
 	if c.embedding.Progress != nil {
 		fmt.Fprintln(os.Stderr)
 	}

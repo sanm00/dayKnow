@@ -20,12 +20,12 @@ remote:
 Set enabled to true to opt in. Replace ID with an approved note's identifier. Check the displayed content, purpose, target and model, then type authorize. Repeat for each note. Reranking requires at least two eligible candidates among the top 20 fused results. Approval alone grants no permission. The query itself may contain sensitive information.
 
 ```sh
-dk authorize ID embed
-dk authorize ID rerank
+dk authorize ID --default --embed
+dk authorize ID --default --rerank
 dk index --embed
-dk search "SQLite" --hybrid --rerank --json
-dk authorize ID embed --revoke
-dk authorize ID rerank --revoke
+dk search "SQLite" --default --rerank --json
+dk authorize ID --default --embed --revoke
+dk authorize ID --default --rerank --revoke
 ```
 
 - `index --embed` sends authorized Markdown body chunks, including code and any secrets in the body. The local cache uses the provider URL, model ID, chunker version, scope, note ID, revision and chunk digest. Use a new model ID for incompatible model changes. Incompatible vector dimensions are skipped. Per-note grants require renewal after note or model changes. Restore does not restore grants.
@@ -43,7 +43,7 @@ dk import ./docs -space web --sync --embed
 dk review -space web --batch
 dk stats -space web
 dk import -space web --sync --embed
-dk authorize ID embed -space web --revoke
+dk authorize ID -space web --embed --revoke
 dk authorize -space web --embed --revoke
 ```
 
@@ -65,3 +65,8 @@ Only `index --embed` accepts these options. The example uses the defaults. `--wo
 Batches use an array of strings and match responses by `data[].index`. Temporary errors such as HTTP 429, 408 or 5xx trigger exponential backoff starting at 250 ms. Retry-After is honored. Delays above 30 seconds stop the run. Grants are checked again before retries.
 
 Live terminal progress goes to stderr. JSON `data` includes eligible `total_chunks`, existing `cached_chunks`, ready `embedded_chunks` including cache hits, unfinished `failed_chunks` including unsent chunks, `requests`, `retries` and `reported_tokens` (zero if omitted). Batch failures retain partial progress. Fix the issue and repeat the command to reuse committed batches.
+
+
+## Space reranking grants
+
+Inspect `dk authorize -space web` first. Run `dk authorize -space web --rerank` only if current and future published candidate excerpts may be sent. Note exclusions take priority. Adding `--revoke` removes the space rerank permission only, preserving individual grants and cached vectors. The default candidate count is 20. Set `--rerank-candidates N` to adjust it.

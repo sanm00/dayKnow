@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory() as home:
     for args in (["config","agent.retrieval","invalid"],["context","hidden","--hybrid","--use-policy"]):
         assert subprocess.run([binary,*args,"--json"],capture_output=True).returncode==2
     space = "smoke-target"
-    for extra in ([], ["-space", "first", "--global","--allow-hybrid","--allow-rerank"]):
+    for extra in ([], ["-space", "first", "--default","--allow-hybrid","--allow-rerank"]):
         with subprocess.Popen([binary, "mcp", "-space", space, *extra], text=True, stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE) as p:
             def send(method, params, ident=None):
@@ -96,7 +96,7 @@ with tempfile.TemporaryDirectory() as home:
                           arguments=dict(content="MCP draft")), 3)
             assert not result.get("isError"), result
             assert run("search", "MCP") == []
-            assert not run("review")
+            assert len(run("review")) == 2
             assert len(run("-space", space, "review")) == 1
             p.stdin.close()
             assert p.wait(timeout=5) == 0
@@ -105,10 +105,10 @@ with tempfile.TemporaryDirectory() as home:
         (source / "nested").mkdir()
         (source / "nested" / "note.md").write_text("# Import test", encoding="utf-8")
         (source / "second.md").write_text("# Import test", encoding="utf-8")
-        args = ["import", root, "--global", "--tags", "test"]
+        args = ["import", root, "--default", "--tags", "test"]
         preview = run(*args, "--dry-run")
         assert preview["created"] == 1 and preview["skipped"] == 1
-        assert not run("review", "--scope", "global")
+        assert not run("review", "--default")
         (source / "invalid.md").write_bytes(b"")
         result = subprocess.run([binary, *args, "--json"], text=True,
                                 capture_output=True, timeout=15)
@@ -119,8 +119,8 @@ with tempfile.TemporaryDirectory() as home:
         (source / "invalid.md").write_text("# Fixed", encoding="utf-8")
         assert run(*args)["created"] == 1
         assert run(*args)["skipped"] == 3
-        assert len(run("review", "--scope", "global")) == 2
-        assert not run("search", "Import", "--scope", "global")
+        assert len(run("review", "--default")) == 2
+        assert not run("search", "Import", "--default")
     with tempfile.TemporaryDirectory(dir=".") as folder:
         note = Path(folder) / "input.md"
         note.write_text("# Project import", encoding="utf-8")
@@ -130,18 +130,28 @@ with tempfile.TemporaryDirectory() as home:
         denied = subprocess.run([binary, *args, "--embed", "--json"],
                                 capture_output=True, text=True, timeout=15)
         assert denied.returncode == 2 and not json.loads(denied.stdout)["ok"]
-        assert run(*args, "--sync", "--scope", "project")["created"] == 1
+        assert run(*args, "--sync")["created"] == 1
         assert len(run("review", "-space", space)) == 2
-        assert len(run("review")) == 2
+        assert len(run("review")) == 5
         assert not run("review", "--space", "other")
         assert run("import", str(note), "--personal")["created"] == 1
         assert len(run("review", "--personal")) == 1
-        assert not run("search", "missing", "-space=web", "-space", "api", "--global")
+        assert len(run("review", "--global", "--personal")) == 6
+        assert len(run("review", "--default", "--personal")) == 3
+        assert len(run("review", "-space", space, "--personal")) == 3
+        assert len(run("ls", "--draft", "--global")) == 5
+        assert run("show", draft["id"][:8], "--draft")["id"] == draft["id"]
+        assert len(run("space", "--personal")) == 1
+        assert run("status", "--personal")["totals"]["drafts"] == 1
+        assert run("stats", "--global", "--personal")["totals"]["drafts"] == 6
+        for args2 in (["mcp","--personal"],["mcp","--allow-personal"],["ls","--global","--default"],["search","test","--vector","--hybrid"]):
+            assert subprocess.run([binary,*args2,"--json"],capture_output=True,timeout=5).returncode == 2
+        assert not run("search", "missing", "-space=web", "-space", "api", "--default")
         for scope in ("global", "personal"):
             fail = subprocess.run([binary, *args, "--scope", scope, "--json"],
                                   text=True, capture_output=True, timeout=15)
             assert fail.returncode == 2 and not json.loads(fail.stdout)["ok"]
-        for flags in ([], ["--scope", "project"], ["-space", ""],
+        for flags in (["--global"], ["--scope", "project"], ["-space", ""],
                       ["-space", "web", "-space", "api"], ["-space", "web", "--global"]):
             fail = subprocess.run([binary, "import", str(note), *flags, "--json"],
                                   text=True, capture_output=True, timeout=15)

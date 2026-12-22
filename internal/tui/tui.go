@@ -109,7 +109,9 @@ func (m *model) submit() {
 	case spaceMode:
 		opts := m.opts
 		opts.Spaces = nil
-		opts.IncludeGlobal = false
+		opts.IncludeDefault = false
+		opts.IncludePersonal = false
+		opts.AllSpaces = m.entry == ""
 		if m.entry != "" {
 			opts.Spaces = []string{m.entry}
 		}
@@ -124,10 +126,18 @@ func (m *model) submit() {
 		}
 	case "输入 publish":
 		if m.entry == "publish" {
-			e = m.db.Approve(m.ctx, m.notes[m.cursor])
+			var owner *store.Store
+			owner, e = m.db.Owner(m.notes[m.cursor])
+			if e == nil {
+				e = owner.Approve(m.ctx, m.notes[m.cursor])
+			}
 		}
 	case "驳回理由":
-		e = m.db.Reject(m.ctx, m.notes[m.cursor], m.entry)
+		var owner *store.Store
+		owner, e = m.db.Owner(m.notes[m.cursor])
+		if e == nil {
+			e = owner.Reject(m.ctx, m.notes[m.cursor], m.entry)
+		}
 	}
 	m.mode = ""
 	m.entry = ""
@@ -213,15 +223,17 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.query = ""
 			m.reload()
 		case "s":
-			if len(m.opts.Spaces) > 0 {
-				m.message = "按 p 清空空间名后切换个人知识"
+			opts := store.Options{Home: m.opts.Home, IncludePersonal: !m.opts.IncludePersonal, AllSpaces: m.opts.IncludePersonal}
+			next, err := store.Open(m.ctx, opts, false)
+			if err != nil {
+				m.message = err.Error()
 				break
 			}
-			if m.scope == "personal" {
-				m.scope = ""
-			} else {
-				m.scope = "personal"
-			}
+			m.db.Close()
+			m.db = next
+			m.opts = opts
+			m.scope = ""
+			m.query = ""
 			m.reload()
 		case "i":
 			m.message = m.db.Diagnostics(m.ctx)
@@ -264,12 +276,17 @@ func (m *model) View() string {
 	if m.drafts {
 		tab = "待审核"
 	}
-	scope, target := "全局", ""
-	if len(m.opts.Spaces) > 0 {
-		scope, target = "空间", m.opts.Spaces[0]
-	} else if m.scope == "personal" {
-		scope = "个人"
+	var parts []string
+	if m.opts.AllSpaces {
+		parts = append(parts, "全局")
+	} else if m.opts.IncludeDefault {
+		parts = append(parts, "默认")
 	}
+	parts = append(parts, m.opts.Spaces...)
+	if m.opts.IncludePersonal {
+		parts = append(parts, "私人")
+	}
+	scope, target := "范围", strings.Join(parts, " + ")
 	header := fmt.Sprintf(" DayKnow  ·  %s (%d)  ·  %s  ·  %s  %s", tab, len(m.notes), scope, clean(target), m.query)
 	title := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("87")).MaxWidth(w)
 	rows := max(1, m.height-6)
@@ -279,7 +296,7 @@ func (m *model) View() string {
 		start := max(0, m.cursor-count+1)
 		for i := start; i < min(len(m.notes), start+count); i++ {
 			n := m.notes[i]
-			line := fmt.Sprintf("%s · %s · %s", n.Scope, n.Status, strings.ReplaceAll(clean(n.Title), "\n", " "))
+			line := fmt.Sprintf("%s · %s · %s", clean(n.Location()), n.Status, strings.ReplaceAll(clean(n.Title), "\n", " "))
 			if i == m.cursor {
 				line = title.Render("› " + line)
 			} else {

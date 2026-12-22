@@ -25,10 +25,10 @@ Agents use their own generation capabilities to draft notes. DayKnow needs no ge
 | Scope | Purpose | Default access |
 | --- | --- | --- |
 | project | Decisions, troubleshooting and conventions for one repository | Explicitly selected with `-space` |
-| global | Knowledge shared across projects | Readable by default |
+| default | Knowledge shared across projects | Readable by default |
 | personal | Private reminders and preferences | Explicit human selection only, excluded from MCP by default |
 
-Reads default to global. Choose one destination for new notes. Repeat `-space` for combined reads and add `--global` to include global notes.
+Browsing and search cover default storage and active named spaces. Writes target default storage. Private notes require opt-in. See the [CLI reference](cli.en.md).
 
 ## Command contract
 
@@ -39,7 +39,7 @@ Reads default to global. Choose one destination for new notes. Repeat `-space` f
 | `dk new -space web "Title"` | Open a draft in the editor and offer review on save |
 | `dk add -space web FILE` or `dk add -space web -` | Copy one Markdown file or stdin. Preserve external files and return ID, revision and status |
 | `dk ls` | Filter by scope, tag, task and status, including `--stale` |
-| `dk search "query"` | Search locally with `--limit`, `--scope` and `--explain`. Add `--hybrid` and `--rerank` later |
+| `dk search "query"` | Search locally with `--limit`, `-space` and `--explain`. Add `--hybrid` and `--rerank` later |
 | `dk show ID` | Display the published body, sources, relationships and freshness warnings. Allow explicit human draft inspection |
 | `dk edit ID` | Create a revision from the current version while keeping the published note searchable |
 | `dk rm ID` | Confirm removal to trash and exclude the note from search. Noninteractive use requires confirmation and a matching revision |

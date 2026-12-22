@@ -9,7 +9,7 @@ import (
 	"os"
 )
 
-func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank bool) error {
+func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank, readOnly bool) error {
 	if allowRerank && !allowHybrid {
 		return dk.ErrInvalid
 	}
@@ -97,7 +97,7 @@ func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank bool) 
 		}
 		return notes, e
 	})
-	if len(opts.Spaces) == 1 && !opts.IncludeGlobal {
+	if !readOnly && !opts.AllSpaces && !opts.IncludePersonal && len(opts.Spaces) == 1 && !opts.IncludeDefault {
 		add("propose_knowledge", "Submit a project draft for review", func(ctx context.Context, r request) (any, error) {
 			return c.Propose(ctx, dk.Proposal{Content: r.GetString("content", ""), Scope: "project"})
 		}, body)

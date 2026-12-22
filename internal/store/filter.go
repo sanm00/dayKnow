@@ -1,0 +1,39 @@
+package store
+
+import (
+	"slices"
+	"strings"
+	"unicode"
+)
+
+// NoteFilter applies before limiting results or sending rerank candidates.
+type NoteFilter struct {
+	Tags, Files              []string
+	Type, Task, Commit, Lang string
+	Stale                    bool
+}
+
+func (f NoteFilter) Match(n Note) bool {
+	if f.Type != "" && f.Type != n.Type || f.Task != "" && f.Task != n.Task || !strings.HasPrefix(n.Commit, f.Commit) || f.Stale && n.Freshness == "current" {
+		return false
+	}
+	for _, tag := range f.Tags {
+		if !slices.Contains(n.Tags, tag) {
+			return false
+		}
+	}
+	if len(f.Files) > 0 && !slices.ContainsFunc(f.Files, func(file string) bool { return slices.Contains(n.Files, file) }) {
+		return false
+	}
+	if f.Lang != "" {
+		lang := "en"
+		if strings.IndexFunc(n.Title, func(r rune) bool { return unicode.Is(unicode.Han, r) }) >= 0 || strings.IndexFunc(n.Content, func(r rune) bool { return unicode.Is(unicode.Han, r) }) >= 0 {
+			lang = "zh"
+		}
+		return lang == f.Lang
+	}
+	return true
+}
+func (f NoteFilter) Select(notes []Note) []Note {
+	return slices.DeleteFunc(notes, func(n Note) bool { return !f.Match(n) })
+}

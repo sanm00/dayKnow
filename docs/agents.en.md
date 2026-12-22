@@ -9,7 +9,7 @@ codex mcp add dayknow -- dk mcp -space web
 claude mcp add --transport stdio --scope local dayknow -- dk mcp -space web
 ```
 
-Restart the client and inspect its tools. For combined read-only access use `dk mcp -space web -space api --global`. Omit `--global` to exclude global notes. MCP excludes personal knowledge.
+Restart the client. `dk mcp -space web -space api --default` reads both projects and default storage. `dk mcp --global` reads all active named spaces and default storage. Both are read-only. Add `--personal --allow-personal` only if the client may read private notes.
 
 Start with `get_context` using arguments like these. File paths match note associations. Both the character budget and estimated token cap apply.
 

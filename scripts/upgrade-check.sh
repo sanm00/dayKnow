@@ -20,7 +20,7 @@ bin/dk doctor
 bin/dk backup "$tmp/backup"
 bin/dk restore "$tmp/backup" "$tmp/restored"
 for home in "$DAYKNOW_HOME" "$tmp/restored"; do
-  bin/dk review --global --home "$home" --json > "$tmp/check.json"
+  bin/dk review --default --home "$home" --json > "$tmp/check.json"
   python3 - "$tmp" <<'PY'
 import json, sys
 from pathlib import Path

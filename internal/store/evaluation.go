@@ -18,7 +18,7 @@ func (s *Store) VectorSearch(ctx context.Context, o SearchOptions) (Results, err
 		return Results{}, err
 	}
 	r := Results{Mode: "vector"}
-	for _, c := range ranked(s.vectorCandidates(ctx, notes, o.Query)) {
+	for _, c := range ranked(s.vectorCandidates(ctx, o.Filter.Select(notes), o.Query)) {
 		n, e := s.Get(ctx, c.hit.ID, c.hit.Scope)
 		if e == nil && n.Revision == c.hit.Revision && s.allowed(n, "embed") {
 			r.Items = append(r.Items, c.hit)

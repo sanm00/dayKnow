@@ -22,7 +22,7 @@ func (c *cli) importCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "import [PATH...]",
 		Short:   "批量导入 Markdown 文件或目录为待审核草稿",
-		Example: "  dk import ./docs --global --dry-run\n  dk import ./docs -space dayknow --tags guide --json",
+		Example: "  dk import ./docs --default --dry-run\n  dk import ./docs -space dayknow --tags guide --json",
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) == 0 && !opt.Sync {
 				return fmt.Errorf("%w: missing import path", store.ErrInvalid)
@@ -31,7 +31,7 @@ func (c *cli) importCommand() *cobra.Command {
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
-				for _, f := range []string{"type", "tags", "dedup", "recursive"} {
+				for _, f := range []string{"type", "tags", "dedup", "recursive", "include", "exclude"} {
 					if cmd.Flags().Changed(f) {
 						return fmt.Errorf("%w: 更换同步选项时请提供路径", store.ErrInvalid)
 					}
@@ -51,7 +51,10 @@ func (c *cli) importCommand() *cobra.Command {
 				for _, item := range r.Items {
 					fmt.Printf("%-10s %q %s %s\n", item.Action, item.Path, item.ID, safe(item.Error))
 				}
-				fmt.Printf("新增 %d · 修订 %d · 跳过 %d · 失败 %d\n", r.Created, r.Revised, r.Skipped, r.Failed)
+				fmt.Printf("范围 %s · 新增 %d · 修订 %d · 跳过 %d · 失败 %d\n", c.selection(), r.Created, r.Revised, r.Skipped, r.Failed)
+				if !r.DryRun && r.Created+r.Revised > 0 {
+					fmt.Println("已保存为草稿。请在同一空间运行 dk review --batch，逐篇输入 publish 后才可搜索。")
+				}
 			}
 			if v := r.Embedding; !c.json && v != nil {
 				fmt.Printf("待发布后向量化 %d 篇 · 已就绪 %d 块 · 排除 %d 篇 · 失败 %d 篇\n", v.Queued, v.Ready, v.Excluded, v.Failed)
@@ -66,8 +69,9 @@ func (c *cli) importCommand() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&c.scope, "scope", "", "兼容旧版")
-	_ = f.MarkHidden("scope")
+
+	f.StringVar(&opt.Include, "include", "", "仅导入匹配的文件名")
+	f.StringVar(&opt.Exclude, "exclude", "", "跳过匹配的文件名")
 	f.StringVar(&opt.Type, "type", "", "覆盖知识类型")
 	f.StringSliceVar(&opt.Tags, "tags", nil, "合并标签，逗号分隔")
 	f.BoolVar(&opt.Embed, "embed", false, "处理已授权空间的向量，草稿等待审核发布")
