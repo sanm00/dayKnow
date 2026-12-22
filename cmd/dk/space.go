@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/sanm00/dayKnow/internal/store"
@@ -53,7 +54,12 @@ func (c *cli) selectTarget(cmd *cobra.Command, args []string) error {
 		count++
 	}
 	explicit := count > 0 || c.global
-	if c.usage && explicit {
+	for key, p := range map[string]float64{"embed-price": c.embedPrice, "rerank-price": c.rerankPrice} {
+		if cmd.Flags().Changed(key) && (!c.usage || p <= 0 || math.IsNaN(p) || math.IsInf(p, 0)) {
+			return store.ErrInvalid
+		}
+	}
+	if (c.usage || c.cacheStats) && explicit {
 		return store.ErrInvalid
 	}
 	if name == "context" {
@@ -64,7 +70,7 @@ func (c *cli) selectTarget(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("%w: --approve-all 需要显式单空间与人工确认", store.ErrInvalid)
 	}
 	switch name {
-	case "config", "init", "backup", "restore":
+	case "cache", "config", "init", "backup", "restore":
 		if explicit {
 			return store.ErrInvalid
 		}
@@ -104,12 +110,12 @@ func (c *cli) selectTarget(cmd *cobra.Command, args []string) error {
 	}
 	if name == "search" {
 		selected := 0
-		for _, v := range []bool{c.keyword, c.vector, c.hybrid, c.rerank, c.mode != "", c.usePolicy} {
+		for _, v := range []bool{c.keyword, c.vector, c.hybrid, c.rerank, c.mode != "", c.usePolicy, c.auto} {
 			if v {
 				selected++
 			}
 		}
-		if selected > 1 || c.usePolicy && c.exact {
+		if selected > 1 || (c.usePolicy || c.auto) && c.exact {
 			return fmt.Errorf("%w: 请只选择一种检索模式", store.ErrInvalid)
 		}
 		switch c.mode {
@@ -124,7 +130,7 @@ func (c *cli) selectTarget(cmd *cobra.Command, args []string) error {
 			return store.ErrInvalid
 		}
 	}
-	if name == "search" && (c.snippet < 1 || c.snippet > 4000 || c.candidates < 2 || c.candidates > 100 || cmd.Flags().Changed("rerank-candidates") && !c.rerank && !c.usePolicy) {
+	if name == "search" && (c.snippet < 1 || c.snippet > 4000 || c.candidates < 2 || c.candidates > 100 || cmd.Flags().Changed("rerank-candidates") && !c.rerank && !c.usePolicy && !c.auto) {
 		return store.ErrInvalid
 	}
 	if name == "search" || name == "context" {

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"github.com/sanm00/dayKnow/internal/remote"
+	"time"
 )
 
 type Usage struct {
@@ -14,7 +15,8 @@ type Usage struct {
 // Best-effort counters in the derived index. A telemetry write failure
 // must never cause a paid request to be retried.
 func (s *Store) TrackUsage(ctx context.Context) context.Context {
-	return remote.Observe(ctx, func(path string, tokens int, reported bool) {
+	return remote.Observe(ctx, func(path string, tokens int, reported bool, elapsed time.Duration) {
+		_, _ = s.db.ExecContext(ctx, `INSERT INTO request_time VALUES(?,1,?) ON CONFLICT(endpoint) DO UPDATE SET calls=calls+1,elapsed_ms=elapsed_ms+excluded.elapsed_ms`, path, float64(elapsed)/1e6)
 		_, _ = s.db.ExecContext(ctx, `INSERT INTO usage_counts VALUES (?,1,?,?)
  ON CONFLICT(endpoint) DO UPDATE SET requests=requests+1,reported=reported+excluded.reported,tokens=tokens+excluded.tokens`, path, reported, tokens)
 	})

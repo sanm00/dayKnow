@@ -123,7 +123,7 @@ outer:
 				continue
 			}
 			if q == nil {
-				q, e = s.embedQuery(ctx, query)
+				q, e = s.embedQuery(ctx, query, len(v))
 				if e != nil {
 					break outer
 				}
@@ -144,6 +144,15 @@ outer:
 
 // Hybrid permits sending the query. Reranking requires independent note grants.
 func (s *Store) Hybrid(ctx context.Context, o SearchOptions, rerank bool) (Results, error) {
+	return s.hybrid(ctx, o, rerank, false)
+}
+
+// Auto permits remote query embedding and conditional reranking of granted
+// candidates. Agreement between lexical and vector leaders skips the latter.
+func (s *Store) Auto(ctx context.Context, o SearchOptions) (Results, error) {
+	return s.hybrid(ctx, o, true, true)
+}
+func (s *Store) hybrid(ctx context.Context, o SearchOptions, rerank, auto bool) (Results, error) {
 	limit := o.Limit
 	if limit == 0 {
 		limit = s.Config.Limit
@@ -180,7 +189,11 @@ func (s *Store) Hybrid(ctx context.Context, o SearchOptions, rerank bool) (Resul
 		for i, h := range hits {
 			merged[h.identity()] = candidate{h, 1 / float64(61+i)}
 		}
-		for i, v := range ranked(vectors) {
+		ordered := ranked(vectors)
+		if auto && len(hits) > 0 && hits[0].identity() == ordered[0].hit.identity() {
+			rerank = false
+		}
+		for i, v := range ordered {
 			if i >= o.Limit {
 				break
 			}
@@ -225,7 +238,7 @@ func (s *Store) Hybrid(ctx context.Context, o SearchOptions, rerank bool) (Resul
 				}
 				result.Mode = "reranked"
 			}
-		} else {
+		} else if !auto {
 			result.Warnings = append(result.Warnings, "insufficient_rerank_grants")
 		}
 	}

@@ -70,3 +70,18 @@ dk index -space web --embed --workers 2 --batch-size 8 --rate 4 --retry=2 --json
 ## 空间重排授权
 
 先用 `dk authorize -space web` 检查。只有确定该空间现有和未来发布的候选正文片段均可发送时，才执行 `dk authorize -space web --rerank`。单篇排除优先。追加 `--revoke` 只撤销该空间的重排授权，独立单篇授权仍有效，向量缓存不变。重排候选默认 20，可用 `--rerank-candidates N` 调整。
+
+## 按需重排和查询缓存
+
+`--auto` 在有已授权文档向量时允许外发查询做向量化。关键词与向量首选相同，或获得重排授权的候选少于两篇时跳过重排。其他情况下可发送查询和获准片段。通过 `mode` 与 `warnings` 检查降级。普通搜索保持离线。
+
+`--cache` 需配合向量、混合、重排或自动模式显式启用。在 index.sqlite 中保存查询摘要哈希与向量，按端点、模型、维度和所选空间隔离。哈希和向量也应妥善保护。有效期 24 小时，使用时清理过期项，全库至多 1,024 条。每次检索重新检查授权。基线脚本的查询复用机制独立。
+
+```sh
+dk search "SQLite" -space web --auto --cache --explain
+dk stats --cache
+dk stats --usage --embed-price 1 --rerank-price 2
+dk cache clear
+```
+
+`dk stats --cache` 汇总有效条目及上次清理后的命中率。`dk cache clear` 清除全库查询向量与命中计数，保留文档向量。`--usage` 显示自启用计时以来的接口平均耗时。示例价格为同币种每百万 token 的假设单价。按接口类型汇总全部模型已报告的正用量估算，null 表示未定价或未知，实际费用请核对账单。

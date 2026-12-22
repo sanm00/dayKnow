@@ -27,6 +27,13 @@ with tempfile.TemporaryDirectory() as home:
     assert run("config", "display.color", "never") == "never"
     assert run("config", "agent.tokens") == 2000
     assert run("stats", "--usage")["/embeddings"]["requests"] == 0
+    assert run("search","test","--auto","--cache")==[]
+    assert run("stats","--cache")["entries"]==0
+    assert run("stats","--usage","--embed-price","1")["/embeddings"]["estimated_reported_cost"] is None
+    run("cache","clear")
+    for invalid in (["cache","clear","--personal"],["search","q","--auto","--exact"],
+                    ["search","q","--keyword","--cache"],["stats","--cache","--global"]):
+        assert subprocess.run([binary,*invalid,"--json"],capture_output=True).returncode==2
     assert run("stats", "--tags") == run("stats", "--types") == {}
     assert run("stats", "--vectors")["pending_chunks"] == 0
     assert run("context", "--task", "abc", "--commit", "123", "--limit", "1")["markdown"] == ""

@@ -4,7 +4,7 @@
 
 本版包含破坏性更改。升级前检查脚本，将旧 `--global` 改为 `--default`，移除 `--scope`。原有 global 数据继续作为默认空间读取。
 
-[dk](#dk) · [dk init](#dk-init) · [dk config](#dk-config) · [dk status](#dk-status) · [dk doctor](#dk-doctor) · [dk space](#dk-space) · [dk stats](#dk-stats) · [dk new](#dk-new) · [dk add](#dk-add) · [dk import](#dk-import) · [dk sync](#dk-sync) · [dk duplicates](#dk-duplicates) · [dk review](#dk-review) · [dk edit](#dk-edit) · [dk rm](#dk-rm) · [dk ls](#dk-ls) · [dk show](#dk-show) · [dk search](#dk-search) · [dk context](#dk-context) · [dk index](#dk-index) · [dk authorize](#dk-authorize) · [dk export](#dk-export) · [dk backup](#dk-backup) · [dk restore](#dk-restore) · [dk mcp](#dk-mcp) · [dk help](#dk-help) · [dk completion](#dk-completion)
+[dk](#dk) · [dk init](#dk-init) · [dk config](#dk-config) · [dk status](#dk-status) · [dk doctor](#dk-doctor) · [dk space](#dk-space) · [dk stats](#dk-stats) · [dk cache](#dk-cache) · [dk new](#dk-new) · [dk add](#dk-add) · [dk import](#dk-import) · [dk sync](#dk-sync) · [dk duplicates](#dk-duplicates) · [dk review](#dk-review) · [dk edit](#dk-edit) · [dk rm](#dk-rm) · [dk ls](#dk-ls) · [dk show](#dk-show) · [dk search](#dk-search) · [dk context](#dk-context) · [dk index](#dk-index) · [dk authorize](#dk-authorize) · [dk export](#dk-export) · [dk backup](#dk-backup) · [dk restore](#dk-restore) · [dk mcp](#dk-mcp) · [dk help](#dk-help) · [dk completion](#dk-completion)
 
 ## 选择空间
 
@@ -119,6 +119,23 @@ agent:
 
 new、add、edit 支持 `--type TYPE`、`--tags a,b`、`--task ID`、`--commit HASH`、`--files a,b`、`--pin`、`--review-after YYYY-MM-DD`。写入生成草稿，需人工发布。
 
+## dk cache
+
+`dk cache clear`
+
+`--auto` 在有已授权文档向量时允许外发查询做向量化。关键词与向量首选相同，或获得重排授权的候选少于两篇时跳过重排。其他情况下可发送查询和获准片段。通过 `mode` 与 `warnings` 检查降级。普通搜索保持离线。
+
+`--cache` 需配合向量、混合、重排或自动模式显式启用。在 index.sqlite 中保存查询摘要哈希与向量，按端点、模型、维度和所选空间隔离。哈希和向量也应妥善保护。有效期 24 小时，使用时清理过期项，全库至多 1,024 条。每次检索重新检查授权。基线脚本的查询复用机制独立。
+
+```sh
+dk search "SQLite" -space web --auto --cache --explain
+dk stats --cache
+dk stats --usage --embed-price 1 --rerank-price 2
+dk cache clear
+```
+
+`dk stats --cache` 汇总有效条目及上次清理后的命中率。`dk cache clear` 清除全库查询向量与命中计数，保留文档向量。`--usage` 显示自启用计时以来的接口平均耗时。示例价格为同币种每百万 token 的假设单价。按接口类型汇总全部模型已报告的正用量估算，null 表示未定价或未知，实际费用请核对账单。
+
 ## dk new
 
 `dk new TITLE [--file FILE|-]`
@@ -200,7 +217,7 @@ dk duplicates --global --json
 
 ## dk search
 
-`dk search QUERY [SPACE...] [--mode keyword|vector|hybrid|rerank | --use-policy] [--limit N]`
+`dk search QUERY [SPACE...] [--cache] [--auto | --mode keyword|vector|hybrid|rerank | --use-policy] [--limit N]`
 
 默认本地关键词。快捷参数 `--keyword`、`--vector`、`--hybrid`、`--rerank`。重排包含混合检索。远程模式允许发送本次查询，重排仅发送单独授权的片段。检查实际模式及降级提示。
 

@@ -366,3 +366,18 @@ The benchmark runs both `keyword` (BM25 baseline) and `guided` (local CLI rankin
 ./scripts/benchmark.sh --docs --k 5 --output manuals.json
 ./scripts/benchmark.sh --docs --k 5 --compare manuals.json --check-regression --output manuals-next.json
 ```
+
+## Automatic reranking and query cache
+
+`--auto` permits sending the query for embedding when authorized document vectors exist. It skips reranking when lexical and vector leaders agree or fewer than two candidates have rerank grants. Otherwise the query and granted excerpts may leave the device. Check `mode` and `warnings` for fallback. Plain searches stay local.
+
+`--cache` is opt-in with vector, hybrid, rerank or auto searches. It stores a query digest and vector in index.sqlite, isolated by endpoint, model, dimensions and selected spaces. Treat vectors and hashes as sensitive. Entries expire after 24 hours and are pruned on cache use, with a 1,024-entry library limit. Grants are checked on each search. Benchmark query reuse is independent.
+
+```sh
+dk search "SQLite" -space web --auto --cache --explain
+dk stats --cache
+dk stats --usage --embed-price 1 --rerank-price 2
+dk cache clear
+```
+
+`dk stats --cache` shows active entries and lifetime hit rate since clear. `dk cache clear` removes all query vectors and hit counters across this library, leaving document vectors intact. `--usage` shows mean endpoint latency since timing was introduced. Prices are examples per million tokens in the same currency. Estimates use only positive reported totals across all models at each endpoint type. Null means unpriced or unknown. Verify actual fees with the service.

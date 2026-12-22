@@ -13,6 +13,10 @@ import (
 const schema = `
 PRAGMA busy_timeout=5000;
 PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS query_vectors(key TEXT PRIMARY KEY,expires INTEGER NOT NULL,vec BLOB NOT NULL);
+CREATE INDEX IF NOT EXISTS query_expiry ON query_vectors(expires);
+CREATE TABLE IF NOT EXISTS query_counts(id INTEGER PRIMARY KEY,hits INTEGER,misses INTEGER);
+CREATE TABLE IF NOT EXISTS request_time(endpoint TEXT PRIMARY KEY,calls INTEGER,elapsed_ms REAL);
 CREATE TABLE IF NOT EXISTS usage_counts(endpoint TEXT PRIMARY KEY, requests INTEGER,reported INTEGER,tokens INTEGER);
 CREATE TABLE IF NOT EXISTS failed_chunks(space TEXT,owner TEXT,id TEXT,revision TEXT,chunk TEXT,PRIMARY KEY(space,owner,id,revision,chunk));
 CREATE TABLE IF NOT EXISTS vectors(space TEXT,owner TEXT,id TEXT,revision TEXT,chunk TEXT,vec BLOB,PRIMARY KEY(space,owner,id,revision,chunk));

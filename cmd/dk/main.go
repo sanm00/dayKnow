@@ -25,6 +25,8 @@ var errStopReview = errors.New("review stopped")
 
 type object map[string]any
 type cli struct {
+	auto, cache, cacheStats                                          bool
+	embedPrice, rerankPrice                                          float64
 	quiet, verbose, noColor, highlight, plain, english               bool
 	statsTags, statsTypes, statsVectors, usage                       bool
 	format                                                           string
@@ -159,7 +161,11 @@ func (c *cli) root() *cobra.Command {
 	stats.Flags().BoolVar(&c.statsTypes, "types", false, "按类型统计")
 	stats.Flags().BoolVar(&c.statsVectors, "vectors", false, "汇总向量化进度")
 	stats.Flags().BoolVar(&c.usage, "usage", false, "整个知识库的远程请求与 token 计数，不接受空间参数")
-	stats.MarkFlagsMutuallyExclusive("tags", "types", "vectors", "usage")
+	stats.Flags().BoolVar(&c.cacheStats, "cache", false, "全库查询向量缓存命中率")
+	stats.Flags().Float64Var(&c.embedPrice, "embed-price", 0, "嵌入每百万 token 价格，用于 --usage")
+	stats.Flags().Float64Var(&c.rerankPrice, "rerank-price", 0, "重排每百万 token 价格，用于 --usage")
+	stats.MarkFlagsMutuallyExclusive("tags", "types", "vectors", "usage", "cache")
+	add("cache clear", "清除本库全部查询向量和命中计数", 1, 1)
 	add("init", "初始化知识库", 0, 0)
 	add("config [KEY [VALUE]]", "查看或修改本地配置", 0, 2)
 	add("status", "查看知识库、索引与向量状态", 0, 0)
@@ -213,6 +219,8 @@ func (c *cli) root() *cobra.Command {
 		f.StringSliceVar(&c.filter.Files, "files", nil, "包含任一关联文件")
 		f.StringVar(&c.filter.Lang, "lang", "", "zh | en（根据标题和正文估计）")
 	}
+	search.Flags().BoolVar(&c.auto, "auto", false, "允许远程向量查询，必要时重排已授权片段")
+	search.Flags().BoolVar(&c.cache, "cache", false, "复用并保存查询向量 24 小时，需远程检索模式")
 	search.Flags().BoolVar(&c.usePolicy, "use-policy", false, "使用 search.mode 配置，可能外发查询及已授权片段")
 	search.Flags().IntVar(&c.offset, "offset", 0, "跳过前 N 篇")
 	search.Flags().BoolVar(&c.filter.Stale, "stale", false, "仅待复核")
@@ -350,10 +358,18 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 	}
 	var data any
 	switch cmd.Name() {
+	case "cache":
+		if arg != "clear" {
+			return store.ErrInvalid
+		}
+		if e := s.ClearQueries(ctx); e != nil {
+			return e
+		}
+		return c.print("已清除查询缓存与命中计数")
 	case "duplicates":
 		return c.duplicates(ctx, s)
 	case "space", "stats":
-		if c.statsTypes || c.statsTags || c.statsVectors || c.usage {
+		if c.statsTypes || c.statsTags || c.statsVectors || c.usage || c.cacheStats {
 			return c.statistics(ctx, s)
 		}
 		return c.spacesCommand(ctx, s, args, cmd.Name() == "stats")

@@ -27,7 +27,7 @@ type Client struct {
 var ErrUnavailable = errors.New("remote unavailable or invalid response")
 
 type usageKey struct{}
-type Observer func(path string, tokens int, reported bool)
+type Observer func(path string, tokens int, reported bool, elapsed time.Duration)
 
 func Observe(ctx context.Context, fn Observer) context.Context {
 	return context.WithValue(ctx, usageKey{}, fn)
@@ -54,10 +54,11 @@ func (c Client) post(ctx context.Context, path string, input, out any, usage *js
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
 	h := http.Client{Transport: c.Transport, Timeout: time.Duration(cfg.Timeout) * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	start := time.Now()
 	if observe, _ := ctx.Value(usageKey{}).(Observer); observe != nil {
 		defer func() {
 			n, key := Tokens(*usage)
-			observe(path, n, key != "missing" && key != "invalid" && key != "unknown")
+			observe(path, n, key != "missing" && key != "invalid" && key != "unknown", time.Since(start))
 		}()
 	}
 	resp, e := h.Do(req)

@@ -141,6 +141,12 @@ func excerpt(body, snippet string, limit int) (string, string) {
 	return strings.Join(names, " › "), string(out)
 }
 func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
+	if c.cache {
+		if !c.vector && !c.hybrid && !c.auto {
+			return fmt.Errorf("%w: --cache 需指定远程检索模式", store.ErrInvalid)
+		}
+		ctx = store.WithQueryCache(ctx)
+	}
 	o := store.SearchOptions{Filter: c.filter, RerankCandidates: c.candidates, Query: q, Limit: c.limit, Scope: c.scope}
 	if o.Limit == 0 {
 		o.Limit = s.Config.Limit
@@ -159,6 +165,12 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 			return store.ErrInvalid
 		}
 		r.Items, err = s.Strict(ctx, o)
+	case c.auto:
+		requested = "auto"
+		r, err = s.Auto(ctx, o)
+		if err == nil && r.Mode == "keyword" {
+			r.Items, suggestion, effective, err = s.Guided(ctx, o, !c.noTypo)
+		}
 	case c.vector:
 		requested = "vector"
 		r, err = s.VectorSearch(ctx, o)
@@ -177,6 +189,10 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 	}
 	if err != nil {
 		return err
+	}
+	degraded := requested != r.Mode
+	if c.auto {
+		degraded = len(r.Warnings) > 0
 	}
 	r.Items = r.Items[min(len(r.Items), c.offset):]
 	if r.Items == nil {
@@ -206,7 +222,7 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 		rows = append(rows, row)
 	}
 	if c.json {
-		return json.NewEncoder(os.Stdout).Encode(object{"ok": true, "schema_version": 2, "data": rows, "mode": r.Mode, "warnings": r.Warnings, "meta": object{"query": q, "requested_mode": requested, "degraded": requested != r.Mode, "returned": len(rows), "suggestion": suggestion, "effective_query": effective}})
+		return json.NewEncoder(os.Stdout).Encode(object{"ok": true, "schema_version": 2, "data": rows, "mode": r.Mode, "warnings": r.Warnings, "meta": object{"query": q, "requested_mode": requested, "degraded": degraded, "returned": len(rows), "suggestion": suggestion, "effective_query": effective}})
 	}
 	if effective != q && !c.quiet {
 		if c.english {
@@ -247,7 +263,7 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 		}
 	}
 	if c.explain {
-		fmt.Printf(c.label("请求 %s · 实际 %s · 降级 %t\n", "Requested %s · actual %s · degraded %t\n"), requested, r.Mode, requested != r.Mode)
+		fmt.Printf(c.label("请求 %s · 实际 %s · 降级 %t\n", "Requested %s · actual %s · degraded %t\n"), requested, r.Mode, degraded)
 	}
 	mark := search.Highlighter(effective, c.highlight)
 	for i, h := range rows {

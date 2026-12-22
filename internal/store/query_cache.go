@@ -30,9 +30,12 @@ func (m *QueryMeter) Stats() (int, int, float64) {
 	defer m.mu.Unlock()
 	return m.hits, m.requests, float64(m.duration) / 1e6
 }
-func (s *Store) embedQuery(ctx context.Context, query string) ([]float64, error) {
+func (s *Store) embedQuery(ctx context.Context, query string, dim int) ([]float64, error) {
 	client := remote.Client{Config: s.Config.Remote}
 	m, _ := ctx.Value(queryMeterKey{}).(*QueryMeter)
+	if m == nil && ctx.Value(cacheKey{}) == true {
+		return s.cachedQuery(ctx, client, query, dim)
+	}
 	if m == nil {
 		return client.Embed(s.TrackUsage(ctx), query)
 	}

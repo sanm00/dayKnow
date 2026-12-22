@@ -91,18 +91,59 @@ func (c *cli) doctor(ctx context.Context, s *store.Store) error {
 }
 
 func (c *cli) statistics(ctx context.Context, s *store.Store) error {
+	if c.cacheStats {
+		v, e := s.QueryStats(ctx)
+		if e != nil {
+			return e
+		}
+		if c.json {
+			return c.print(v)
+		}
+		fmt.Printf("有效条目 %d · 命中 %d · 未命中 %d · 命中率 %.1f%%\n", v.Entries, v.Hits, v.Misses, v.HitRate*100)
+		return nil
+	}
 	if c.usage {
 		u, e := s.Usage(ctx)
 		if e != nil {
 			return e
 		}
-		if c.json {
-			return c.print(u)
+		type line struct {
+			store.Usage
+			Mean *float64 `json:"mean_request_ms"`
+			Cost *float64 `json:"estimated_reported_cost"`
 		}
-		fmt.Println("全库累计 · 仅统计服务返回的 token，未报告的请求不计入总量")
+		out := map[string]line{}
 		for _, path := range slices.Sorted(maps.Keys(u)) {
 			v := u[path]
-			fmt.Printf("%-12s 请求 %d · 已报告 %d · 未知 %d · token %d\n", safe(path), v.Requests, v.Reported, v.Requests-v.Reported, v.Tokens)
+			mean, e := s.MeanRequestMS(ctx, path)
+			if e != nil {
+				return e
+			}
+			price := c.embedPrice
+			if path == "/rerank" {
+				price = c.rerankPrice
+			}
+			item := line{Usage: v, Mean: mean}
+			if price > 0 && v.Tokens > 0 {
+				cost := float64(v.Tokens) / 1e6 * price
+				item.Cost = &cost
+			}
+			out[path] = item
+			if !c.json {
+				fmt.Printf("%-12s 请求 %d · 已报告 %d · 未知 %d · token %d", safe(path), v.Requests, v.Reported, v.Requests-v.Reported, v.Tokens)
+				if mean != nil {
+					fmt.Printf(" · 平均 %.1f ms", *mean)
+				}
+				if item.Cost != nil {
+					fmt.Printf(" · 已报告用量估价 %.6f", *item.Cost)
+				} else if price > 0 {
+					fmt.Print(" · 无正用量，费用未知")
+				}
+				fmt.Println()
+			}
+		}
+		if c.json {
+			return c.print(out)
 		}
 		return nil
 	}
