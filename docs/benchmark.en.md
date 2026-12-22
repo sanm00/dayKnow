@@ -68,7 +68,7 @@ Temporary data is removed by default. `--keep` creates an isolated library under
 ./scripts/benchmark.sh --reuse --compare benchmark.json --output benchmark-next.md
 ```
 
-`--output` creates a new file and keeps JSON on stdout. Single runs support Markdown and `--compare` against a successful JSON baseline with matching cases, K, modes and coverage. `Delta` is current minus previous. Top1/3/5 measure hit rate within min(K,N). Mean and P50/P95/P99 are in ms. `Usage.Endpoints` counts requests, cumulative time, failures, usage fields and explicit zeros per endpoint. Preference is total_tokens, then input_tokens or prompt_tokens (input only). Missing, unknown and invalid fields are counted separately. Missing or zero counts do not imply free usage.
+`--output` creates a new file and keeps JSON on stdout. Single runs support Markdown and `--compare` against a successful JSON baseline with matching cases, K, modes and coverage. `Delta` is current minus previous. Top1/3/5 measure hit rate within min(K,N). Mean and P50/P95/P99 are in ms. `Usage.Endpoints` counts requests, cumulative time, failures, usage fields and explicit zeros per endpoint. Preference is `total_tokens` / `totalTokens`, then `input_tokens` / `inputTokens` or `prompt_tokens` / `promptTokens` (input only). Missing, unknown and invalid fields are counted separately. Missing or zero counts do not imply free usage.
 
 ## Interpret results
 
@@ -86,3 +86,20 @@ Use `--keep` on the first run and `--reuse` on subsequent runs. This sends synth
 ```
 
 Per mode, `QueryRequests` counts query embedding calls, `QueryCacheHits` counts hits and `QueryNetworkMs` sums call duration in milliseconds. `--compare` requires matching `ReuseQuery`. In `Usage.Endpoints`, `UsageFields` counts types by field path, including `integer_zero`, `integer` and `decimal`, without field values. Zero or unknown usage does not imply free service.
+
+## Local labels and regression checks
+
+Generate local labels from current published titles and IDs in one space or the global library. The sensitive TSV is created with mode `0600` and never overwrites a file. Rewrite titles into realistic questions and verify expected IDs before benchmarking. Title matches can inflate scores.
+
+```sh
+./scripts/benchmark.sh --space dayknow --generate-cases "$HOME/dayknow-cases.tsv"
+```
+
+Generation allows only `--home` and one source (`--space` or `--global`). It makes no model calls. After reviewing the labels, run the following.
+
+```sh
+./scripts/benchmark.sh --space dayknow --cases "$HOME/dayknow-cases.tsv" --output "$HOME/base.json"
+./scripts/benchmark.sh --space dayknow --cases "$HOME/dayknow-cases.tsv" --compare "$HOME/base.json" --check-regression --max-p95-increase 25 --output "$HOME/check.md"
+```
+
+Alone, `--compare` reports differences. `Delta.Improved` and `Delta.Worse` list one-based question numbers by first relevant rank, with misses last. `--check-regression` fails on any decline in Recall, MRR or Top1 in any mode. `--max-p95-increase 25` allows up to 25% P95 growth and fails if the old P95 is zero. Either check can run independently. Failures preserve the report, set `Passed=false` and exit nonzero. Latency checks are off by default because network and short-query timings vary.

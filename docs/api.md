@@ -129,3 +129,15 @@ dk context "SQLite" -space web --use-policy --json
 策略与显式 `--hybrid`、`--rerank` 互斥。 MCP 的 `search_knowledge` 和 `get_context` 支持 `use_policy: true`。更改配置后重启服务。混合检索要求启动参数 `--allow-hybrid`，重排还需 `--allow-rerank`。
 
 Go SDK 通过 `Client.AgentModes()` 读取偏好，通过 `ContextOptions{Task: "SQLite", UsePolicy: true}` 在本次调用使用。
+
+## DevFlow 任务授权
+
+示例适配器读取当前配置，按调用方传入的任务授权上限检查，超出时返回 `dk.ErrInvalid`。下例只允许混合检索。
+
+```go
+brief, err := devflow.PolicyReferences(ctx, home, []string{"web", "api"}, "SQLite", nil, true, false)
+```
+
+```sh
+go test ./examples/devflow -run TestPolicyReferences
+```

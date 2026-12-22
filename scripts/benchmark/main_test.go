@@ -39,7 +39,11 @@ func (fake) RoundTrip(req *http.Request) (*http.Response, error) {
 			rows = append(rows, map[string]any{"index": i, "relevance_score": 1})
 		}
 	}
-	raw, _ := json.Marshal(map[string]any{key: rows, "usage": map[string]int{"total_tokens": 3}})
+	usage := map[string]int{"total_tokens": 3}
+	if key == "results" {
+		usage = map[string]int{"totalTokens": 3, "promptTokens": 2}
+	}
+	raw, _ := json.Marshal(map[string]any{key: rows, "usage": usage})
 	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(raw)))}, nil
 }
 func TestSynthetic(t *testing.T) {
@@ -49,7 +53,7 @@ func TestSynthetic(t *testing.T) {
 	http.DefaultTransport = fake{}
 	defer func() { http.DefaultTransport = old }()
 	r, e := run(t.Context(), options{k: 10, live: true, rerank: true})
-	if e != nil || !r.Passed || len(r.Modes) != 4 || r.Usage.Requests != 101 || r.Usage.ReportedTokens != 303 || r.Batch.Ready != 24 || r.Modes["keyword"].Recall < 17.0/24 {
+	if e != nil || !r.Passed || len(r.Modes) != 4 || r.Usage.Requests != 101 || r.Usage.ReportedTokens != 303 || r.Usage.Endpoints["rerank"].Fields["totalTokens"] != 25 || r.Batch.Ready != 24 || r.Modes["keyword"].Recall < 17.0/24 {
 		t.Fatalf("%+v %+v %v", r, r.Usage, e)
 	}
 }

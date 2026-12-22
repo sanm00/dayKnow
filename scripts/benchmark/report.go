@@ -62,7 +62,28 @@ func top(m score, k int) float64 {
 	return float64(n) / float64(m.Valid)
 }
 
-type delta struct{ Recall, MRR, Top1, P95ms float64 }
+type delta struct {
+	Recall, MRR, Top1, P95ms float64
+	Improved, Worse          []int
+	PreviousP95ms            float64
+}
+
+func (r report) checkRegression(quality bool, maxP95 int) error {
+	var failures []string
+	for name, d := range r.Delta {
+		if quality && (d.Recall < 0 || d.MRR < 0 || d.Top1 < 0) {
+			failures = append(failures, name+" quality")
+		}
+		if maxP95 >= 0 && (d.PreviousP95ms <= 0 || d.P95ms > d.PreviousP95ms*float64(maxP95)/100) {
+			failures = append(failures, name+" P95")
+		}
+	}
+	if len(failures) == 0 {
+		return nil
+	}
+	slices.Sort(failures)
+	return fmt.Errorf("regression check failed: %s", strings.Join(failures, ", "))
+}
 
 func (r *report) compare(path string) error {
 	b, e := os.ReadFile(path)
@@ -77,10 +98,29 @@ func (r *report) compare(path string) error {
 	d := map[string]delta{}
 	for name, m := range r.Modes {
 		p, ok := old.Modes[name]
-		if !ok || p.Valid != r.Questions || p.Degraded != 0 || len(p.Ranks) != p.Valid || m.Valid != p.Valid {
+		if !ok || p.Valid != r.Questions || p.Degraded != 0 || len(p.Ranks) != p.Valid || m.Valid != p.Valid || len(m.Ranks) != p.Valid {
 			return bad
 		}
-		d[name] = delta{m.Recall - p.Recall, m.MRR - p.MRR, m.Top1 - top(p, 1), m.P95ms - p.P95ms}
+		change := delta{Recall: m.Recall - p.Recall, MRR: m.MRR - p.MRR, Top1: m.Top1 - top(p, 1), P95ms: m.P95ms - p.P95ms, PreviousP95ms: p.P95ms}
+		for i, rank := range m.Ranks {
+			oldRank := p.Ranks[i]
+			if oldRank < 0 || oldRank > r.K || rank < 0 || rank > r.K {
+				return bad
+			}
+			if oldRank == 0 {
+				oldRank = r.K + 1
+			}
+			if rank == 0 {
+				rank = r.K + 1
+			}
+			if rank < oldRank {
+				change.Improved = append(change.Improved, i+1)
+			}
+			if rank > oldRank {
+				change.Worse = append(change.Worse, i+1)
+			}
+		}
+		d[name] = change
 	}
 	r.Delta = d
 	return nil
@@ -115,6 +155,13 @@ func saveReport(path string, v any) error {
 		for _, n := range names {
 			m := r.Modes[n]
 			fmt.Fprintf(&b, "|%s|%d|%d|%.4f|%.4f|%.4f|%.4f|%.4f|%.2f|%.2f|%.2f|%.2f|\n", n, m.Valid, m.Degraded, m.Recall, m.MRR, m.Top1, m.Top3, m.Top5, m.MeanMs, m.P50ms, m.P95ms, m.P99ms)
+		}
+		if len(r.Delta) > 0 {
+			fmt.Fprintln(&b, "\n|Mode|Δ Recall|Δ MRR|Δ Top1|Δ P95 ms|Improved|Worse|\n|---|---:|---:|---:|---:|---:|---:|")
+			for _, name := range names {
+				d := r.Delta[name]
+				fmt.Fprintf(&b, "|%s|%+.4f|%+.4f|%+.4f|%+.2f|%d|%d|\n", name, d.Recall, d.MRR, d.Top1, d.P95ms, len(d.Improved), len(d.Worse))
+			}
 		}
 		fmt.Fprintf(&b, "\n```json\n%s\n```\n", raw)
 		raw = []byte(b.String())

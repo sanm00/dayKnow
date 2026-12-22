@@ -4,6 +4,8 @@
 
 ## 1.1.0 (Unreleased)
 
+- Handle camelCase token fields, generate local labels, compare per-query ranks, add optional regression checks and demonstrate DevFlow task permissions.
+
 - Improve bilingual keyword fallback and add 120-query regression checks, benchmark query reuse, usage diagnostics and per-task Agent retrieval preferences.
 
 - Added `dk config` and `dk status`, initialization hints, SQLite integrity checks and note consistency diagnostics.

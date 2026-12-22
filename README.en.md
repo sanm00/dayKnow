@@ -248,14 +248,22 @@ Keep synthetic data and compare runs with the commands below. For live evaluatio
 
 ```sh
 ./scripts/benchmark.sh --keep --output benchmark.json
-./scripts/benchmark.sh --reuse --compare benchmark.json --output benchmark-next.md
+./scripts/benchmark.sh --reuse --compare benchmark.json --check-regression --output benchmark-next.md
 ```
+
+`--check-regression` exits nonzero if Recall, MRR or Top 1 drops. Add `--max-p95-increase 25` to catch a P95 increase above 25% in any mode. Query reuse cut requests from 482 to 242 in the [v3 run](docs/baseline.en.md).
 
 ### Evaluate an existing library
 
+Generate local labels from current published titles and IDs in one space or the global library. The sensitive TSV is created with mode `0600` and never overwrites a file. Rewrite titles into realistic questions and verify expected IDs before benchmarking. Title matches can inflate scores.
+
+```sh
+./scripts/benchmark.sh --space dayknow --generate-cases "$HOME/dayknow-cases.tsv"
+```
+
 For live tests, publish notes in the selected space, enable the Moark configuration above and index authorized content first. The script reuses cached vectors. It never approves real notes, grants access or generates document vectors.
 
-Create `$HOME/dayknow-cases.tsv` in UTF-8 with the tab-separated headers `query` and `ids`. Each row contains a question and the full relevant note IDs, separated by commas if needed. Replace `dayknow` with your space name or replace `--space dayknow` with `--global` for global notes.
+Alternatively, create `$HOME/dayknow-cases.tsv` in UTF-8 with the tab-separated headers `query` and `ids`. Each row contains a question and the full relevant note IDs, separated by commas if needed. Replace `dayknow` with your space name or replace `--space dayknow` with `--global` for global notes.
 
 ```sh
 ./scripts/benchmark.sh --space dayknow --cases "$HOME/dayknow-cases.tsv"

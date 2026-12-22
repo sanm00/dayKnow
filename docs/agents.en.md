@@ -48,3 +48,18 @@ dk context "SQLite" -space web --use-policy --json
 Policy selection excludes explicit `--hybrid` and `--rerank`. MCP `search_knowledge` and `get_context` accept `use_policy: true`. Restart after configuration changes. Hybrid requires `--allow-hybrid` at startup and reranking also requires `--allow-rerank`.
 
 In Go, inspect the preference with `Client.AgentModes()` and opt in per call with `ContextOptions{Task: "SQLite", UsePolicy: true}`.
+
+## Choose a strategy per task
+
+Keep identifiers and sensitive tasks local. For paraphrases, use hybrid only after approval to send the query. Select `rerank` when ordering matters and reranking is permitted. Limit MCP startup permissions to the current session.
+
+```sh
+dk config agent.retrieval hybrid
+dk mcp -space web --allow-hybrid
+```
+
+```json
+{"name":"get_context","arguments":{"query":"SQLite busy timeout","tokens":400,"use_policy":true}}
+```
+
+Check the actual `mode` on warnings. Verify source IDs and revisions with `get_knowledge` before citing. If permission is missing, omit `use_policy` for a local retry. Never elevate permissions automatically.

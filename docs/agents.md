@@ -48,3 +48,18 @@ dk context "SQLite" -space web --use-policy --json
 策略与显式 `--hybrid`、`--rerank` 互斥。 MCP 的 `search_knowledge` 和 `get_context` 支持 `use_policy: true`。更改配置后重启服务。混合检索要求启动参数 `--allow-hybrid`，重排还需 `--allow-rerank`。
 
 Go SDK 通过 `Client.AgentModes()` 读取偏好，通过 `ContextOptions{Task: "SQLite", UsePolicy: true}` 在本次调用使用。
+
+## 按任务选策略
+
+精确标识符或敏感任务保持本地。用户允许外发查询后，可用混合检索处理改写问题。候选排序影响答案且用户允许重排时，再选择 `rerank`。MCP 进程可按本次会话所需权限启动。
+
+```sh
+dk config agent.retrieval hybrid
+dk mcp -space web --allow-hybrid
+```
+
+```json
+{"name":"get_context","arguments":{"query":"SQLite busy timeout","tokens":400,"use_policy":true}}
+```
+
+返回 `warnings` 时检查实际 `mode`，引用前用 `get_knowledge` 核对 `sources` 中的 ID 和版本。授权不足时不得自动扩大权限，可移除 `use_policy` 改为本地检索。

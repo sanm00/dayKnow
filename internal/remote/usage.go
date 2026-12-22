@@ -11,7 +11,7 @@ func Tokens(raw json.RawMessage) (int, string) {
 	if json.Unmarshal(raw, &u) != nil {
 		return 0, "invalid"
 	}
-	for _, field := range []string{"total_tokens", "input_tokens", "prompt_tokens"} {
+	for _, field := range []string{"total_tokens", "totalTokens", "input_tokens", "inputTokens", "prompt_tokens", "promptTokens"} {
 		value, ok := u[field]
 		if !ok {
 			continue

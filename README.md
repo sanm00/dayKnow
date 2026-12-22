@@ -248,14 +248,22 @@ go mod download
 
 ```sh
 ./scripts/benchmark.sh --keep --output benchmark.json
-./scripts/benchmark.sh --reuse --compare benchmark.json --output benchmark-next.md
+./scripts/benchmark.sh --reuse --compare benchmark.json --check-regression --output benchmark-next.md
 ```
+
+`--check-regression` 在 Recall、MRR 或首位命中率下降时返回非零。可另加 `--max-p95-increase 25` 检查各模式 P95 增幅是否超过 25%。[v3 实测](docs/baseline.md)中查询复用将请求数从 482 降至 242。
 
 ### 评测已有知识库
 
-先确认所选空间已发布笔记、已启用上文的 Moark 配置，并已为授权内容建立向量索引。脚本复用现有缓存，不会自动审批、授权或生成笔记向量。
+先在本地生成标注草稿。只导出一个空间或全局库中已发布且有效的笔记标题和 ID。文件可能包含敏感信息，默认权限为 `0600`，已有文件不会被覆盖。请把标题改写为真实问题，核对目标 ID，再开始评测。直接用标题测量容易高估检索质量。
 
-准备 UTF-8 文件 `$HOME/dayknow-cases.tsv`，首行为 `query` 和 `ids`，两列用制表符分隔。每行填写一个问题和对应的完整笔记 ID，多个 ID 用英文逗号分隔。将示例中的 `dayknow` 换成你的空间名，全局库使用 `--global` 替换 `--space dayknow`。
+```sh
+./scripts/benchmark.sh --space dayknow --generate-cases "$HOME/dayknow-cases.tsv"
+```
+
+远程评测前确认所选空间已发布笔记、已启用上文的 Moark 配置，并已为授权内容建立向量索引。脚本复用现有缓存，不会自动审批、授权或生成笔记向量。
+
+也可以手动准备 UTF-8 文件 `$HOME/dayknow-cases.tsv`，首行为 `query` 和 `ids`，两列用制表符分隔。每行填写一个问题和对应的完整笔记 ID，多个 ID 用英文逗号分隔。将示例中的 `dayknow` 换成你的空间名，全局库使用 `--global` 替换 `--space dayknow`。
 
 ```sh
 ./scripts/benchmark.sh --space dayknow --cases "$HOME/dayknow-cases.tsv"

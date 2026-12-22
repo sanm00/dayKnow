@@ -67,7 +67,15 @@ func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank bool) 
 		if err != nil {
 			return nil, err
 		}
-		return c.BuildContext(ctx, dk.ContextOptions{Hybrid: hybrid, Rerank: rank, Task: r.GetString("query", ""), Tokens: r.GetInt("tokens", 400), Budget: r.GetInt("budget", 0), Files: r.GetStringSlice("files", nil)})
+		opts := dk.ContextOptions{Hybrid: hybrid, Rerank: rank}
+		if policy, _ := r.GetArguments()["use_policy"].(bool); policy {
+			opts = dk.ContextOptions{UsePolicy: true}
+		}
+		opts.Task = r.GetString("query", "")
+		opts.Tokens = r.GetInt("tokens", 400)
+		opts.Budget = r.GetInt("budget", 0)
+		opts.Files = r.GetStringSlice("files", nil)
+		return c.BuildContext(ctx, opts)
 	}, options(mcp.WithString("query"), mcp.WithNumber("tokens"), mcp.WithNumber("budget"), mcp.WithArray("files", mcp.WithStringItems()))...)
 	add("search_knowledge", "Search approved notes. Local by default.", func(ctx context.Context, r request) (any, error) {
 		hybrid, rank, err := retrieval(r)

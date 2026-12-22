@@ -157,3 +157,15 @@ dk context "SQLite" -space web --use-policy --json
 Policy selection excludes explicit `--hybrid` and `--rerank`. MCP `search_knowledge` and `get_context` accept `use_policy: true`. Restart after configuration changes. Hybrid requires `--allow-hybrid` at startup and reranking also requires `--allow-rerank`.
 
 In Go, inspect the preference with `Client.AgentModes()` and opt in per call with `ContextOptions{Task: "SQLite", UsePolicy: true}`.
+
+## DevFlow task permissions
+
+The sample adapter checks the configured mode against task permissions before retrieval. Excess permissions return `dk.ErrInvalid`. This example allows hybrid but excludes reranking.
+
+```go
+brief, err := devflow.PolicyReferences(ctx, home, []string{"web", "api"}, "SQLite", nil, true, false)
+```
+
+```sh
+go test ./examples/devflow -run TestPolicyReferences
+```

@@ -80,8 +80,12 @@ with tempfile.TemporaryDirectory() as home:
                     assert data["mode"]=="keyword" and "vector_unavailable" in data["warnings"]
                 else:
                     assert hybrid.get("isError"), hybrid
-            policy=send("tools/call", dict(name="get_context",arguments=dict(query="hidden", use_policy=True)), 9)
-            assert bool(policy.get("isError")) == (not extra), policy
+                policy = send("tools/call", dict(name=name, arguments=dict(query="hidden", use_policy=True)), 20+i)
+                assert bool(policy.get("isError")) == (not extra), policy
+                if extra:
+                    assert json.loads(policy["content"][0]["text"])["mode"] == "keyword"
+                mixed = send("tools/call", dict(name=name, arguments=dict(query="hidden", use_policy=True, hybrid=True)), 30+i)
+                assert mixed.get("isError"), mixed
             if extra:
                 assert names == reads
                 p.stdin.close()

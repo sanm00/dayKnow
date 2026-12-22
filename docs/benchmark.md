@@ -68,7 +68,7 @@ printf 'query\tids\n如何恢复数据库？\tID_A,ID_B\nSQLite 写锁\tID_C\n' 
 ./scripts/benchmark.sh --reuse --compare benchmark.json --output benchmark-next.md
 ```
 
-`--output` 只创建新文件，标准输出保留 JSON。单次报告支持 Markdown 和 `--compare`。对比要求成功的 JSON 基线、相同样本、K、模式和授权覆盖。`Delta` 为本次减历史值。Top1/3/5 是前 min(K,N) 的命中率。平均延迟和 P50/P95/P99 用毫秒表示。`Usage.Endpoints` 按接口列出请求数、累计耗时、失败、用量字段分布及显式零值。优先读取 total_tokens，其次 input_tokens、prompt_tokens，后两项仅为输入量。missing、unknown、invalid 分别指缺失、不认识的字段和无效值。不要把未报告或零值当作免费。
+`--output` 只创建新文件，标准输出保留 JSON。单次报告支持 Markdown 和 `--compare`。对比要求成功的 JSON 基线、相同样本、K、模式和授权覆盖。`Delta` 为本次减历史值。Top1/3/5 是前 min(K,N) 的命中率。平均延迟和 P50/P95/P99 用毫秒表示。`Usage.Endpoints` 按接口列出请求数、累计耗时、失败、用量字段分布及显式零值。优先读取 `total_tokens` / `totalTokens`，其次 `input_tokens` / `inputTokens`、`prompt_tokens` / `promptTokens`，后两项仅为输入量。missing、unknown、invalid 分别指缺失、不认识的字段和无效值。不要把未报告或零值当作免费。
 
 ## 判读报告
 
@@ -86,3 +86,20 @@ printf 'query\tids\n如何恢复数据库？\tID_A,ID_B\nSQLite 写锁\tID_C\n' 
 ```
 
 各模式的 `QueryRequests`、`QueryCacheHits`、`QueryNetworkMs` 分别记录查询向量调用数、缓存命中数和调用累计毫秒。`--compare` 要求 `ReuseQuery` 一致。`Usage.Endpoints` 下的 `UsageFields` 按字段路径统计类型次数，如 `integer_zero`、`integer` 和 `decimal`，不保存字段值。零值或未知用量都不能说明免费。
+
+## 本地生成标注与回归检查
+
+先在本地生成标注草稿。只导出一个空间或全局库中已发布且有效的笔记标题和 ID。文件可能包含敏感信息，默认权限为 `0600`，已有文件不会被覆盖。请把标题改写为真实问题，核对目标 ID，再开始评测。直接用标题测量容易高估检索质量。
+
+```sh
+./scripts/benchmark.sh --space dayknow --generate-cases "$HOME/dayknow-cases.tsv"
+```
+
+生成时仅允许 `--home` 和一个来源（`--space` 或 `--global`）。不调用模型。人工复核后运行以下命令。
+
+```sh
+./scripts/benchmark.sh --space dayknow --cases "$HOME/dayknow-cases.tsv" --output "$HOME/base.json"
+./scripts/benchmark.sh --space dayknow --cases "$HOME/dayknow-cases.tsv" --compare "$HOME/base.json" --check-regression --max-p95-increase 25 --output "$HOME/check.md"
+```
+
+单独使用 `--compare` 只报告差异。`Delta.Improved` 和 `Delta.Worse` 列出首个正确结果排名变化的题号（从 1 开始，未命中排最后）。`--check-regression` 检查每个模式的 Recall、MRR、Top1，任一降低即失败。`--max-p95-increase 25` 允许 P95 最多增加 25%，旧 P95 为零时无法计算也会失败。两项可独立使用，触发时保留报告、设置 `Passed=false` 并返回非零。网络和短查询耗时容易波动，默认不检查延迟。

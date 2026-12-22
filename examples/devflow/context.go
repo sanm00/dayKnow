@@ -41,3 +41,21 @@ func ApprovedReferences(ctx context.Context, home string, spaces []string, task 
 	defer c.Close()
 	return c.BuildContext(ctx, dk.ContextOptions{Task: task, Files: files, Hybrid: true, Rerank: rerank, Tokens: 1000, Budget: 4000})
 }
+
+// PolicyReferences applies the library preference within the caller's explicit
+// permissions for this task. Reject mismatches before any remote operation.
+func PolicyReferences(ctx context.Context, home string, spaces []string, task string, files []string, allowHybrid, allowRerank bool) (dk.ContextResult, error) {
+	if len(spaces) == 0 || allowRerank && !allowHybrid {
+		return dk.ContextResult{}, dk.ErrInvalid
+	}
+	client, err := dk.Open(ctx, dk.Options{Home: home, Spaces: spaces})
+	if err != nil {
+		return dk.ContextResult{}, err
+	}
+	defer client.Close()
+	hybrid, rank := client.AgentModes()
+	if hybrid && !allowHybrid || rank && !allowRerank {
+		return dk.ContextResult{}, dk.ErrInvalid
+	}
+	return client.BuildContext(ctx, dk.ContextOptions{Task: task, Files: files, UsePolicy: true, Tokens: 1000, Budget: 4000})
+}

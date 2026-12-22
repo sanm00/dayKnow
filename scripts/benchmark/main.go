@@ -67,6 +67,9 @@ type report struct {
 
 func main() {
 	var o options
+	generate := flag.String("generate-cases", "", "write a new private TSV of published titles and IDs for manual review")
+	check := flag.Bool("check-regression", false, "fail if Recall, MRR or Top1 drops versus --compare")
+	maxP95 := flag.Int("max-p95-increase", -1, "maximum P95 increase in percent versus --compare (-1 disables)")
 	flag.StringVar(&o.home, "home", os.Getenv("DAYKNOW_HOME"), "DayKnow home (defaults to ~/.dayknow)")
 	flag.StringVar(&o.space, "space", "", "one real space")
 	flag.BoolVar(&o.global, "global", false, "real global library")
@@ -85,6 +88,29 @@ func main() {
 	flag.BoolVar(&o.extended, "extended", false, "include 96 bilingual paraphrases in synthetic evaluation")
 	flag.BoolVar(&o.reuseQuery, "reuse-query", false, "reuse query embeddings within a live run (changes timing)")
 	flag.Parse()
+	if *generate != "" {
+		valid := flag.NArg() == 0 && o.global != (o.space != "")
+		flag.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "generate-cases", "home", "space", "global":
+			default:
+				valid = false
+			}
+		})
+		if !valid {
+			fmt.Fprintln(os.Stderr, "--generate-cases accepts only --home and exactly one of --space or --global")
+			os.Exit(2)
+		}
+		if err := generateCases(context.Background(), o, *generate); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if *maxP95 < -1 || ((*check || *maxP95 >= 0) && o.history == "") {
+		fmt.Fprintln(os.Stderr, "regression checks require --compare and a nonnegative percentage or -1")
+		os.Exit(2)
+	}
 	o.keep = o.keep || o.dir != "" || o.reuse
 	if o.reuseQuery && !o.live || (o.keep || o.extended) && o.cases != "" || o.file != "" && (o.history != "" || strings.HasSuffix(o.output, ".md")) {
 		flag.Usage()
@@ -107,6 +133,9 @@ func main() {
 		single, e = run(context.Background(), o)
 		if e == nil && o.history != "" {
 			e = single.compare(o.history)
+			if e == nil {
+				e = single.checkRegression(*check, *maxP95)
+			}
 			if e != nil {
 				single.Passed = false
 			}

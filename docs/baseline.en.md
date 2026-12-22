@@ -36,3 +36,20 @@ Live commands in the [benchmark guide](benchmark.en.md) send data and may incur 
 ./scripts/benchmark.sh
 ./scripts/benchmark.sh --extended
 ```
+
+## v3 live run with query reuse, 120 questions
+
+Same baseline, authorization coverage and models. All 24 document chunks were cached. No mode degraded.
+
+| Mode | Recall@10 | MRR@10 | Top 1 | Top 3 | P95 ms |
+|---|---:|---:|---:|---:|---:|
+| keyword | 0.6500 | 0.5701 | 60/120 | 77/120 | 0.67 |
+| vector | 1.0000 | 0.9100 | 100/120 | 119/120 | 458.93 |
+| hybrid | 1.0000 | 0.9197 | 102/120 | 119/120 | 12.98 |
+| reranked | 1.0000 | 0.9639 | 112/120 | 120/120 | 425.54 |
+
+Against the previous 120 questions, keyword gained 62 hits. Vector and hybrid ranks were identical. Only reranked case 92 fell from first to second. Reranking gained ten first-place hits over hybrid in v3.
+
+Requests fell from 482 to 242. Vector computed 120 query embeddings. Hybrid and reranking reused all 120 each. Their P95 excludes query embedding network time and cannot predict standalone latency.
+
+All 121 embedding calls reported `total_tokens` of zero. All 121 rerank responses included integer `totalTokens` and `promptTokens`. v3 retained field types and frequencies only. Actual counts cannot be recovered. The parser now handles both naming conventions. Consult provider billing for costs.
