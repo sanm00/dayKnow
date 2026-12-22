@@ -20,3 +20,5 @@ MCP 默认仅本地检索。只有用户允许外发任务查询时，才用 `dk
 
 MCP 的 `get_context` 和 `search_knowledge` 支持按 `task` 任务 ID、`commit` 提交前缀筛选，`limit` 取 1–10000。筛选先于检索。将引用中的 `id`、`revision` 和 `source` 传给 `get_knowledge`，遇到冲突重新获取上下文。SDK 对应 `Client.LocalSearch`、`ContextOptions.Filter` 和 `Client.VerifyCitation`。草稿经人工审核后才能被后续会话检索。
 使用 propose_knowledge 时传入 task、type、tags、files 和可选的 review_after。记录决策、证据和复核条件。
+
+`get_context`、`search_knowledge` 可同时按 `task`、`commit`、`type` 和 `tags` 筛选。标签需全部匹配。上下文优先置顶笔记，同组中优先覆盖更多关联文件的笔记，指定任务时同分优先最近更新。置顶笔记也受筛选约束。重试时保持任务 ID 和 Markdown 正文一致，提交时写明证据、相关文件及适用的复核日期，仍由人审核发布。

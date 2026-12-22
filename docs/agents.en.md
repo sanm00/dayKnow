@@ -82,3 +82,23 @@ MCP `get_context` and `search_knowledge` accept a task ID (`task`), a commit pre
 ```json
 {"name":"propose_knowledge","arguments":{"task":"T42","type":"solution","tags":["sqlite"],"files":["store.go"],"content":"# SQLite\nKeep network calls outside write transactions."}}
 ```
+
+## Agent acceptance checks
+
+`get_context` and `search_knowledge` accept `type` and `tags` alongside `task` and `commit`. All tags must match. Context gives pinned notes priority and prefers more matching file paths within each priority group. Task-filtered ties favor newer updates. The filter also applies to pinned notes. Submit a task ID and stable Markdown body for retries. Include evidence, affected files and a review date when relevant. Human review still gates publication.
+
+```sh
+make build
+python3 scripts/agent-check.py
+python3 scripts/agent-check.py --clients codex claude
+go test ./examples/devflow -run TestTaskMemory -count=1 -v
+```
+
+The first Python check uses the standard library and a temporary home. It creates a synthetic MCP draft, retries, simulates a human reviewing only that fixture via a terminal, restarts read-only and verifies citations, stale revisions and scope. The optional client check requires the selected executables on PATH. Use only `--clients codex` or `--clients claude` if appropriate. It checks Codex app-server tool discovery and Claude Code MCP connection without starting a model turn. It does not configure your normal account.
+
+For a live client check, select a disposable project and authorize only synthetic content. Ask the client to submit a draft for task T42. Check `dk review -space web`, inspect and publish its ID yourself. Open a new conversation, ask for the finding with its ID and revision, then confirm T43 does not return it. Replace web with your selected space.
+
+- No tools: verify the absolute path to dk, restart the client and run `codex mcp get dayknow` or `claude mcp get dayknow`.
+- Read-only tools only: writing requires a single named space without `--read-only`.
+- Empty results: verify both processes use the same `--home`, check `dk ls -space web --task T42`, tags and freshness. Never widen the selection automatically.
+- A stale citation requires a new context. Verify the revision before using it.

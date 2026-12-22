@@ -187,3 +187,7 @@ MCP `get_context` and `search_knowledge` accept a task ID (`task`), a commit pre
 The [SDK adapter](../examples/devflow/memory.go) reads approved task references across explicit spaces and writes a draft to one selected destination. Run `go test ./examples/devflow -run TestTaskMemory -v` for the offline workflow.
 
 `TaskMemory.Start` verifies citations. `Finish` uses `Client.ProposeTask` with a nonempty task ID. The same project, task ID and exact Markdown body share a receipt even across concurrent retries. MCP `propose_knowledge` uses this behavior when given a task. Existing metadata stays unchanged. Read the published version with `Get`. Rejected or stale matches return a conflict. Human review is still required.
+
+## Agent acceptance checks
+
+`get_context` and `search_knowledge` accept `type` and `tags` alongside `task` and `commit`. All tags must match. Context gives pinned notes priority and prefers more matching file paths within each priority group. Task-filtered ties favor newer updates. The filter also applies to pinned notes. Submit a task ID and stable Markdown body for retries. Include evidence, affected files and a review date when relevant. Human review still gates publication.

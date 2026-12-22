@@ -28,3 +28,5 @@ Omit remote options by default. Verify IDs and revisions in `sources`. Report fa
 
 MCP `get_context` and `search_knowledge` accept a task ID (`task`), a commit prefix (`commit`) and `limit` (1–10000). Filters apply before retrieval. Pass `id`, `revision` and `source` from a citation to `get_knowledge`. Refresh the context on conflicts. The SDK equivalents are `Client.LocalSearch`, `ContextOptions.Filter` and `Client.VerifyCitation`. A draft is visible to retrieval only after human approval.
 Pass task, type, tags, files and optional review_after with propose_knowledge. Record decision, evidence and review conditions.
+
+`get_context` and `search_knowledge` accept `type` and `tags` alongside `task` and `commit`. All tags must match. Context gives pinned notes priority and prefers more matching file paths within each priority group. Task-filtered ties favor newer updates. The filter also applies to pinned notes. Submit a task ID and stable Markdown body for retries. Include evidence, affected files and a review date when relevant. Human review still gates publication.

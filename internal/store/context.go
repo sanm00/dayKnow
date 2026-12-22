@@ -69,15 +69,36 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 			seen[n.identity()] = true
 		}
 	}
-	sort.SliceStable(all, func(i, j int) bool { return all[i].Pinned && !all[j].Pinned })
+	// Preserve pinned priority, then prefer evidence covering more of
+	// the supplied files. Repeated hints must not increase the score.
+	hints := map[string]bool{}
+	for _, file := range o.Files {
+		hints[file] = true
+	}
+	overlap := map[string]int{}
 	for _, n := range all {
-		if n.Pinned {
-			add(n)
-		}
-		for _, file := range o.Files {
+		for file := range hints {
 			if slices.Contains(n.Files, file) {
-				add(n)
+				overlap[n.identity()]++
 			}
+		}
+	}
+	sort.SliceStable(all, func(i, j int) bool {
+		a, b := all[i], all[j]
+		if a.Pinned != b.Pinned {
+			return a.Pinned
+		}
+		if x, y := overlap[a.identity()], overlap[b.identity()]; x != y {
+			return x > y
+		}
+		if o.Filter.Task != "" {
+			return a.Updated > b.Updated
+		}
+		return false
+	})
+	for _, n := range all {
+		if n.Pinned || overlap[n.identity()] > 0 {
+			add(n)
 		}
 	}
 	if o.Task == "" {

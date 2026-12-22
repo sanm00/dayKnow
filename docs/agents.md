@@ -82,3 +82,23 @@ MCP 的 `get_context` 和 `search_knowledge` 支持按 `task` 任务 ID、`commi
 ```json
 {"name":"propose_knowledge","arguments":{"task":"T42","type":"solution","tags":["sqlite"],"files":["store.go"],"content":"# SQLite\nKeep network calls outside write transactions."}}
 ```
+
+## Agent 接入验收
+
+`get_context`、`search_knowledge` 可同时按 `task`、`commit`、`type` 和 `tags` 筛选。标签需全部匹配。上下文优先置顶笔记，同组中优先覆盖更多关联文件的笔记，指定任务时同分优先最近更新。置顶笔记也受筛选约束。重试时保持任务 ID 和 Markdown 正文一致，提交时写明证据、相关文件及适用的复核日期，仍由人审核发布。
+
+```sh
+make build
+python3 scripts/agent-check.py
+python3 scripts/agent-check.py --clients codex claude
+go test ./examples/devflow -run TestTaskMemory -count=1 -v
+```
+
+第一条 Python 命令仅用标准库和临时目录，创建合成 MCP 草稿，重试，在终端模拟人工审核这份测试草稿，再以只读方式重启并检查引用、过期版本与隔离。可选客户端检查要求对应程序在 PATH 中，也可单独指定 `--clients codex` 或 `--clients claude`。检查 Codex app-server 工具发现与 Claude Code MCP 连接，不发起模型对话，不改日常账号配置。
+
+实际对话验收时，选一个临时项目，只允许客户端接收合成内容。请客户端为 T42 提交一条草稿。用 `dk review -space web` 查看，亲自审核并发布对应 ID。开启新会话，请客户端取回结论并列出 ID 与版本，再确认按 T43 查询不会返回该笔记。将 web 替换为实际选择的测试空间。
+
+- 看不到工具时，确认 dk 绝对路径，重启客户端并运行 `codex mcp get dayknow` 或 `claude mcp get dayknow`。
+- 只有只读工具时，检查是否指定单个命名空间且未启用 `--read-only`。
+- 结果为空时，核对两端 `--home`、`dk ls -space web --task T42`、标签和时效，不自动扩大范围。
+- 引用冲突时重新取上下文，核实版本后再引用。

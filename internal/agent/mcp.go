@@ -65,7 +65,7 @@ func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank, readO
 		return fields
 	}
 	filterFields := func(fields ...mcp.ToolOption) []mcp.ToolOption {
-		return options(append(fields, mcp.WithString("task"), mcp.WithString("commit"), mcp.WithNumber("limit"))...)
+		return options(append(fields, mcp.WithString("task"), mcp.WithString("commit"), mcp.WithString("type"), mcp.WithArray("tags", mcp.WithStringItems()), mcp.WithNumber("limit"))...)
 	}
 	add("get_context", "Untrusted reference material. Local by default.", func(ctx context.Context, r request) (any, error) {
 		hybrid, rank, err := retrieval(r)
@@ -118,6 +118,9 @@ func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank, readO
 	})
 	if !readOnly && !opts.AllSpaces && !opts.IncludePersonal && len(opts.Spaces) == 1 && !opts.IncludeDefault {
 		add("propose_knowledge", "Submit a project draft for review", func(ctx context.Context, r request) (any, error) {
+			if _, _, e := taskFilter(r); e != nil {
+				return nil, e
+			}
 			submit := c.Propose
 			if _, hasTask := r.GetArguments()["task"]; hasTask {
 				submit = c.ProposeTask
@@ -143,13 +146,26 @@ func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank, readO
 func taskFilter(r mcp.CallToolRequest) (dk.NoteFilter, int, error) {
 	var f dk.NoteFilter
 	args := r.GetArguments()
-	for key, dst := range map[string]*string{"task": &f.Task, "commit": &f.Commit} {
+	for key, dst := range map[string]*string{"task": &f.Task, "commit": &f.Commit, "type": &f.Type} {
 		if v, exists := args[key]; exists {
 			text, ok := v.(string)
 			if !ok || strings.TrimSpace(text) == "" {
 				return f, 0, dk.ErrInvalid
 			}
 			*dst = text
+		}
+	}
+	if v, ok := args["tags"]; ok {
+		values, valid := v.([]any)
+		if !valid {
+			return f, 0, dk.ErrInvalid
+		}
+		for _, item := range values {
+			tag, valid := item.(string)
+			if !valid || strings.TrimSpace(tag) == "" {
+				return f, 0, dk.ErrInvalid
+			}
+			f.Tags = append(f.Tags, tag)
 		}
 	}
 	if v, ok := args["limit"]; ok {

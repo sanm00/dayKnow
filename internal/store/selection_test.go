@@ -114,3 +114,16 @@ func TestRerankSpaceGrant(t *testing.T) {
 		t.Fatal("revoked note leaked")
 	}
 }
+
+func TestContextFileCoverage(t *testing.T) {
+	s := library(t, t.TempDir(), "api")
+	publish(t, s, Proposal{Task: "T", Content: "one", Files: []string{"a"}})
+	both := publish(t, s, Proposal{Task: "T", Content: "both", Files: []string{"a", "b"}})
+	publish(t, s, Proposal{Task: "T", Content: "newer", Files: []string{"b"}})
+	publish(t, s, Proposal{Task: "other", Pinned: true, Content: "excluded"})
+	r, e := s.BuildContext(t.Context(), ContextOptions{Filter: NoteFilter{Task: "T"}, Files: []string{"a", "a", "b"}, Limit: 1})
+	must(t, e)
+	if len(r.Sources) != 1 || r.Sources[0].ID != both.ID || !r.Truncated {
+		t.Fatal(r)
+	}
+}

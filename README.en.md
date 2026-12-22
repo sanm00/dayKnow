@@ -381,3 +381,7 @@ dk cache clear
 ```
 
 `dk stats --cache` shows active entries and lifetime hit rate since clear. `dk cache clear` removes all query vectors and hit counters across this library, leaving document vectors intact. `--usage` shows mean endpoint latency since timing was introduced. Prices are examples per million tokens in the same currency. Estimates use only positive reported totals across all models at each endpoint type. Null means unpriced or unknown. Verify actual fees with the service.
+
+### Agent acceptance checks
+
+After `make build` run `python3 scripts/agent-check.py` for a disposable cross-session MCP test. Add `--clients codex claude` for installed client connection checks. See [troubleshooting](docs/agents.en.md#agent-acceptance-checks).

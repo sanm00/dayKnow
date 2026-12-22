@@ -381,3 +381,7 @@ dk cache clear
 ```
 
 `dk stats --cache` 汇总有效条目及上次清理后的命中率。`dk cache clear` 清除全库查询向量与命中计数，保留文档向量。`--usage` 显示自启用计时以来的接口平均耗时。示例价格为同币种每百万 token 的假设单价。按接口类型汇总全部模型已报告的正用量估算，null 表示未定价或未知，实际费用请核对账单。
+
+### Agent 接入验收
+
+构建后执行 `python3 scripts/agent-check.py`，在临时库验收 MCP 跨会话流程。追加 `--clients codex claude` 可检查已安装客户端的连接。详见[验收和排障](docs/agents.md#agent-接入验收)。
