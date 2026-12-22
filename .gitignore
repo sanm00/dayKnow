@@ -4,3 +4,9 @@
 *.sqlite*
 .env
 .DS_Store
+
+# Local benchmark output and configuration
+providers.local.yaml
+/.benchmark/
+benchmark*.json
+/benchmark*.md

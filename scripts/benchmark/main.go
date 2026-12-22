@@ -23,6 +23,8 @@ import (
 const fixturePath = "internal/store/testdata/retrieval.tsv"
 
 type options struct {
+	keep, reuse          bool
+	dir, output, history string
 	file, names          string
 	remote               config.Remote
 	batch                int
@@ -35,14 +37,17 @@ type question struct {
 	ids   []string
 }
 type score struct {
-	Valid, Degraded int
-	Recall, MRR     float64
-	P95ms           float64
+	Top1, Top3, Top5, MeanMs, P50ms, P99ms float64
+	Valid, Degraded                        int
+	Recall, MRR                            float64
+	P95ms                                  float64
 	// One-based case numbers and ranks. Zero means missed and -1 means unavailable.
 	Ranks    []int
 	Warnings map[string]int
 }
 type report struct {
+	DataDir             string           `json:",omitempty"`
+	Delta               map[string]delta `json:",omitempty"`
 	Baseline, Coverage  string
 	CachedChunks        int
 	Usage               *usage `json:",omitempty"`
@@ -67,7 +72,21 @@ func main() {
 	flag.StringVar(&o.file, "providers", "", "trusted YAML profiles")
 	flag.StringVar(&o.names, "provider", "", "comma-separated profile names")
 	flag.IntVar(&o.batch, "batch-size", 8, "synthetic chunks per request (1-64)")
+	flag.BoolVar(&o.keep, "keep", false, "retain synthetic library in .benchmark")
+	flag.BoolVar(&o.reuse, "reuse", false, "reuse a retained synthetic library")
+	flag.StringVar(&o.dir, "data-dir", "", "parent for retained synthetic runs")
+	flag.StringVar(&o.output, "output", "", "new JSON or Markdown report (.json or .md)")
+	flag.StringVar(&o.history, "compare", "", "compare against a previous single-run JSON report")
 	flag.Parse()
+	o.keep = o.keep || o.dir != "" || o.reuse
+	if o.keep && o.cases != "" || o.file != "" && (o.history != "" || strings.HasSuffix(o.output, ".md")) {
+		flag.Usage()
+		os.Exit(2)
+	}
+	if err := checkOutput(o.output); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
 	if o.batch < 1 || o.batch > 64 || (o.file == "") != (o.names == "") || o.file != "" && !o.live || flag.NArg() != 0 || o.k < 1 || o.k > 100 || o.rerank && !o.live || o.global && o.space != "" || (o.cases != "") != (o.global || o.space != "") {
 		flag.Usage()
 		os.Exit(2)
@@ -77,7 +96,18 @@ func main() {
 	if o.file != "" {
 		r, e = compare(context.Background(), o)
 	} else {
-		r, e = run(context.Background(), o)
+		var single report
+		single, e = run(context.Background(), o)
+		if e == nil && o.history != "" {
+			e = single.compare(o.history)
+			if e != nil {
+				single.Passed = false
+			}
+		}
+		r = single
+	}
+	if o.output != "" {
+		e = errors.Join(e, saveReport(o.output, r))
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
@@ -95,11 +125,14 @@ func run(ctx context.Context, o options) (report, error) {
 	opt := store.Options{Home: o.home}
 	synthetic := o.cases == ""
 	if synthetic {
-		dir, e := os.MkdirTemp("", "dk-moark-*")
+		dir, cleanup, e := libraryDir(o)
 		if e != nil {
 			return r, e
 		}
-		defer os.RemoveAll(dir)
+		defer cleanup()
+		if o.keep {
+			r.DataDir = dir
+		}
 		opt = store.Options{Home: dir, Spaces: []string{"evaluation"}}
 		o.cases = fixturePath
 	} else {
@@ -142,6 +175,9 @@ func run(ctx context.Context, o options) (report, error) {
 	notes, e := s.List(ctx, "", false)
 	if e != nil {
 		return r, e
+	}
+	if synthetic && len(notes) != len(qs) {
+		return r, errors.New("unexpected synthetic notes")
 	}
 	r.Notes = len(notes)
 	r.Questions = len(qs)
@@ -231,7 +267,16 @@ func load(ctx context.Context, s *store.Store, o options, synthetic bool) ([]que
 	var qs []question
 	for i, row := range rows[1:] {
 		if synthetic {
-			n, err := s.EvaluationDraft(strings.Repeat("0", 30)+row[0], row[1])
+			id := strings.Repeat("0", 30) + row[0]
+			if o.reuse {
+				n, err := s.Get(ctx, id, "project")
+				if err != nil || n.Content != row[1] || n.Title != row[1] {
+					return nil, errors.New("retained data does not match fixture")
+				}
+				qs = append(qs, question{row[2], []string{id}})
+				continue
+			}
+			n, err := s.EvaluationDraft(id, row[1])
 			if err != nil {
 				return nil, err
 			}
@@ -310,7 +355,12 @@ func measure(ctx context.Context, s *store.Store, qs []question, mode string, k 
 	}
 	if m.Valid > 0 {
 		slices.Sort(times)
-		m.P95ms = times[int(math.Ceil(.95*float64(m.Valid)))-1]
+		percentile := func(p float64) float64 { return times[int(math.Ceil(p*float64(m.Valid)))-1] }
+		m.P50ms, m.P95ms, m.P99ms = percentile(.5), percentile(.95), percentile(.99)
+		for _, v := range times {
+			m.MeanMs += v / float64(m.Valid)
+		}
+		m.Top1, m.Top3, m.Top5 = top(m, 1), top(m, 3), top(m, 5)
 		m.MRR /= float64(m.Valid)
 		m.Recall /= float64(m.Valid)
 	}

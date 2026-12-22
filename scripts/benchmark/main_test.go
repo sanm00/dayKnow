@@ -129,3 +129,38 @@ b: {base_url: https://b.example/v1, api_key_env: B_KEY, embedding: model-b}
 		t.Fatal("duplicate provider")
 	}
 }
+
+func TestRetained(t *testing.T) {
+	t.Chdir("../..")
+	t.Setenv("MOARK_API_KEY", "fake")
+	prev := http.DefaultTransport
+	http.DefaultTransport = fake{}
+	defer func() { http.DefaultTransport = prev }()
+	o := options{live: true, keep: true, k: 10, dir: t.TempDir()}
+	r, e := run(t.Context(), o)
+	if e != nil {
+		t.Fatal(e)
+	}
+	p := filepath.Join(o.dir, "first.json")
+	if e = saveReport(p, r); e != nil {
+		t.Fatal(e)
+	}
+	if checkOutput(p) == nil {
+		t.Fatal("would overwrite report")
+	}
+	o.reuse = true
+	b, e := run(t.Context(), o)
+	if e != nil || b.Batch.Requests != 0 || b.Batch.Cached != 24 || b.Usage.Endpoints["embeddings"].Requests != 49 {
+		t.Fatal(e, b)
+	}
+	if e = b.compare(p); e != nil || b.Delta["keyword"].MRR != 0 || b.Modes["keyword"].Top1 != .625 {
+		t.Fatal(e, b)
+	}
+	b.K = 3
+	if b.compare(p) == nil {
+		t.Fatal("incompatible K")
+	}
+	if e = saveReport(p+".md", r); e != nil {
+		t.Fatal(e)
+	}
+}

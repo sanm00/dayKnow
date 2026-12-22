@@ -227,6 +227,13 @@ go mod download
 ./scripts/benchmark.sh --live --rerank > "$HOME/dayknow-sample.json"
 ```
 
+要保留合成数据并对比两次运行，可执行以下命令。测远程模型时，两次都追加 `--live --rerank`。复用只节省文档向量化，查询和重排仍会计费。见[实测基线](docs/baseline.md)。
+
+```sh
+./scripts/benchmark.sh --keep --output benchmark.json
+./scripts/benchmark.sh --reuse --compare benchmark.json --output benchmark-next.md
+```
+
 ### 评测已有知识库
 
 先确认所选空间已发布笔记、已启用上文的 Moark 配置，并已为授权内容建立向量索引。脚本复用现有缓存，不会自动审批、授权或生成笔记向量。

@@ -110,9 +110,7 @@ func (c Client) Batch(ctx context.Context, input []string) ([][]float64, int, er
 			Index     *int
 			Embedding []float64
 		}
-		Usage struct {
-			Tokens int `json:"total_tokens"`
-		}
+		Usage json.RawMessage
 	}
 	if e := c.post(ctx, "/embeddings", map[string]any{"model": c.Config.Embedding, "input": payload}, &out); e != nil {
 		return nil, 0, e
@@ -136,7 +134,8 @@ func (c Client) Batch(ctx context.Context, input []string) ([][]float64, int, er
 		}
 		result[i] = row.Embedding
 	}
-	return result, max(0, out.Usage.Tokens), nil
+	tokens, _ := Tokens(out.Usage)
+	return result, tokens, nil
 }
 
 // Probe never accepts user data. Both requests contain fixed test strings.

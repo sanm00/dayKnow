@@ -3,14 +3,23 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/sanm00/dayKnow/internal/remote"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
+	"time"
 )
 
 // Count provider-reported usage without logging request or response data.
 type usage struct {
 	Requests, ResponsesWithUsage, ReportedTokens int
+	Endpoints                                    map[string]*calls
+}
+type calls struct {
+	Requests, ResponsesWithUsage, ReportedTokens, Zero, Failed int
+	ElapsedMs                                                  float64
+	Fields                                                     map[string]int
 }
 type meter struct {
 	next   http.RoundTripper
@@ -19,9 +28,41 @@ type meter struct {
 }
 
 func (m *meter) RoundTrip(req *http.Request) (*http.Response, error) {
-	m.mu.Lock()
-	m.totals.Requests++
-	m.mu.Unlock()
+	start := time.Now()
+	tokens, field := 0, "failed"
+	defer func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.totals.Endpoints == nil {
+			m.totals.Endpoints = map[string]*calls{}
+		}
+		endpoint := "embeddings"
+		if strings.HasSuffix(req.URL.Path, "/rerank") {
+			endpoint = "rerank"
+		}
+		c := m.totals.Endpoints[endpoint]
+		if c == nil {
+			c = &calls{Fields: map[string]int{}}
+			m.totals.Endpoints[endpoint] = c
+		}
+		c.Requests++
+		m.totals.Requests++
+		c.ElapsedMs += float64(time.Since(start)) / 1e6
+		c.Fields[field]++
+		switch field {
+		case "failed":
+			c.Failed++
+		case "missing", "unknown", "invalid":
+		default:
+			c.ResponsesWithUsage++
+			m.totals.ResponsesWithUsage++
+			c.ReportedTokens += tokens
+			m.totals.ReportedTokens += tokens
+			if tokens == 0 {
+				c.Zero++
+			}
+		}
+	}()
 	resp, err := m.next.RoundTrip(req)
 	if err != nil || resp.StatusCode != http.StatusOK {
 		return resp, err
@@ -32,16 +73,9 @@ func (m *meter) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	resp.Body = io.NopCloser(bytes.NewReader(raw))
-	var body struct {
-		Usage struct {
-			Total *int `json:"total_tokens"`
-		}
-	}
-	if json.Unmarshal(raw, &body) == nil && body.Usage.Total != nil && *body.Usage.Total >= 0 {
-		m.mu.Lock()
-		m.totals.ResponsesWithUsage++
-		m.totals.ReportedTokens += *body.Usage.Total
-		m.mu.Unlock()
+	var body struct{ Usage json.RawMessage }
+	if json.Unmarshal(raw, &body) == nil {
+		tokens, field = remote.Tokens(body.Usage)
 	}
 	return resp, nil
 }

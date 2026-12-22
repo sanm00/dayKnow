@@ -57,9 +57,20 @@ printf 'query\tids\nHow do I restore the database?\tID_A,ID_B\nSQLite locks\tID_
 
 Replace `--space web` with `--global` for global notes. Home precedence is `--home`, `DAYKNOW_HOME`, then `~/.dayknow`. The script validates labels first and never approves, grants access to or embeds real notes. With a real library, `--live` uses existing Moark settings and cached vectors, probes embedding and, with `--rerank`, reranking with fixed text and sends queries for embedding. Only adding `--rerank` sends queries and authorized snippets for reranking. Candidates can include unlabeled notes from the selected source. Fewer than two eligible candidates causes fallback. Check that queries may leave the device. Budget up to four requests per question plus two probes.
 
+## Retain synthetic libraries and compare reports
+
+Temporary data is removed by default. `--keep` creates an isolated library under `.benchmark/`. `--data-dir DIR` selects a parent directory. `--reuse` requires matching fixtures, models and remote modes. Do not add notes manually. These options exclude real libraries. Live query and rerank calls still run.
+
+```sh
+./scripts/benchmark.sh --keep --output benchmark.json
+./scripts/benchmark.sh --reuse --compare benchmark.json --output benchmark-next.md
+```
+
+`--output` creates a new file and keeps JSON on stdout. Single runs support Markdown and `--compare` against a successful JSON baseline with matching cases, K, modes and coverage. `Delta` is current minus previous. Top1/3/5 measure hit rate within min(K,N). Mean and P50/P95/P99 are in ms. `Usage.Endpoints` counts requests, cumulative time, failures, usage fields and explicit zeros per endpoint. Preference is total_tokens, then input_tokens or prompt_tokens (input only). Missing, unknown and invalid fields are counted separately. Missing or zero counts do not imply free usage.
+
 ## Interpret results
 
 - `Passed` requires no degradation and at least one hit per requested mode. Failures exit nonzero. This is a functional minimum. Compare quality on the same labels.
 - `Recall` averages the fraction of relevant IDs retrieved in the top K per query. `MRR` averages reciprocal first-hit ranks. `P95ms` includes network latency. K defaults to 10.
 - `Ranks` follows query order with 0 for misses and -1 for degradation. Metrics use `Valid` samples only. Check `Degraded` and `Warnings` before comparisons. For `vector_unavailable` check cache, grants and network. For `insufficient_rerank_grants` check candidate permissions. Avoid comparing different valid subsets.
-- `Usage` counts requests and provider-reported `usage.total_tokens`. Counts are partial when `ResponsesWithUsage` is below `Requests`. `Batch` is a subset for synthetic indexing. Avoid double counting and check billing with the provider. Reports omit keys, notes and query text.
+- `Usage` counts requests and recognized provider usage. Counts are partial when `ResponsesWithUsage` is below `Requests`. `Batch` is a subset for synthetic indexing. Avoid double counting and check billing with the provider. Reports omit keys, notes and query text.

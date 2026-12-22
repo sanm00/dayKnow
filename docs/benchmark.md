@@ -57,9 +57,20 @@ printf 'query\tids\n如何恢复数据库？\tID_A,ID_B\nSQLite 写锁\tID_C\n' 
 
 全局库把 `--space web` 换成 `--global`。库路径依次取 `--home`、`DAYKNOW_HOME`、`~/.dayknow`。脚本不为真实笔记审批、授权或生成向量。先校验标注 ID。真实库的 `--live` 使用现有 Moark 配置和缓存，向嵌入模型发送固定探测文本（指定 `--rerank` 时也探测重排），再将问题送给嵌入服务。仅在同时指定 `--rerank` 时发送问题及已授权候选片段给重排服务。候选来自整个所选范围，可包含标注之外的笔记。授权候选少于两篇会导致重排降级。请只使用可外发的问题。真实库每个问题最多 4 次请求，另有 2 次探测。
 
+## 保留合成库和对比报告
+
+默认临时库在退出时清理。`--keep` 在 `.benchmark/` 下创建独立库，`--data-dir DIR` 可指定父目录。`--reuse` 只打开匹配样本、模型、远程模式的已有库。不要手工添加笔记。真实库不接受这些参数。复用仍会调用已启用的查询和重排服务。
+
+```sh
+./scripts/benchmark.sh --keep --output benchmark.json
+./scripts/benchmark.sh --reuse --compare benchmark.json --output benchmark-next.md
+```
+
+`--output` 只创建新文件，标准输出保留 JSON。单次报告支持 Markdown 和 `--compare`。对比要求成功的 JSON 基线、相同样本、K、模式和授权覆盖。`Delta` 为本次减历史值。Top1/3/5 是前 min(K,N) 的命中率。平均延迟和 P50/P95/P99 用毫秒表示。`Usage.Endpoints` 按接口列出请求数、累计耗时、失败、用量字段分布及显式零值。优先读取 total_tokens，其次 input_tokens、prompt_tokens，后两项仅为输入量。missing、unknown、invalid 分别指缺失、不认识的字段和无效值。不要把未报告或零值当作免费。
+
 ## 判读报告
 
 - `Passed` 表示所有选定模式均无降级且各自至少命中一个问题。失败返回非零退出码。这是最低功能检查，质量验收请比较同一批标注下各模式的表现。
 - `Recall` 为前 K 条命中相关 ID 比例的逐题均值，`MRR` 为首个命中排名倒数均值，`P95ms` 为检索延迟第 95 百分位，包含网络耗时。默认 K 为 10。
 - `Ranks` 按问题顺序记录首次命中位置，0 为未命中，-1 为降级。仅 `Valid` 样本参与统计。先检查 `Degraded` 和 `Warnings`。`vector_unavailable` 请查向量缓存、授权和网络，`insufficient_rerank_grants` 请核对候选授权。不同模式的有效样本不同时不宜直接比较。
-- `Usage` 统计请求数和服务返回的 `usage.total_tokens`。若 `ResponsesWithUsage` 小于 `Requests`，用量不完整。`Batch` 只列合成库建索引的子集，不能重复累加。费用以服务商账单为准。报告不含密钥、正文或查询文本。
+- `Usage` 统计请求数和服务返回的可识别用量。若 `ResponsesWithUsage` 小于 `Requests`，用量不完整。`Batch` 只列合成库建索引的子集，不能重复累加。费用以服务商账单为准。报告不含密钥、正文或查询文本。

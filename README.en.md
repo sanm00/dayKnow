@@ -227,6 +227,13 @@ Set `MOARK_API_KEY` through a secret manager in the shell running the script. `-
 ./scripts/benchmark.sh --live --rerank > "$HOME/dayknow-sample.json"
 ```
 
+Keep synthetic data and compare runs with the commands below. For live evaluation add `--live --rerank` to both runs. Reuse saves document embedding calls. Queries and reranking may still incur charges. See the [measured baseline](docs/baseline.en.md).
+
+```sh
+./scripts/benchmark.sh --keep --output benchmark.json
+./scripts/benchmark.sh --reuse --compare benchmark.json --output benchmark-next.md
+```
+
 ### Evaluate an existing library
 
 For live tests, publish notes in the selected space, enable the Moark configuration above and index authorized content first. The script reuses cached vectors. It never approves real notes, grants access or generates document vectors.
