@@ -142,6 +142,9 @@ func (s *Store) Strict(ctx context.Context, o SearchOptions) ([]Hit, error) {
 	return s.keyword(ctx, o, false)
 }
 func (s *Store) keyword(ctx context.Context, o SearchOptions, relax bool) ([]Hit, error) {
+	return s.rankedKeyword(ctx, o, relax, nil)
+}
+func (s *Store) rankedKeyword(ctx context.Context, o SearchOptions, relax bool, rank *headingRank) ([]Hit, error) {
 	keys, err := s.scopes(o.Scope)
 	if err != nil {
 		return nil, err
@@ -153,12 +156,12 @@ func (s *Store) keyword(ctx context.Context, o SearchOptions, relax bool) ([]Hit
 	if o.Limit == 0 {
 		o.Limit = s.Config.Limit
 	}
-	hits, err := s.match(ctx, o, keys, q)
+	hits, err := s.match(ctx, o, keys, q, rank)
 	if !relax || err != nil || len(hits) > 0 {
 		return hits, err
 	}
 	for _, query := range search.Relaxed(o.Query) {
-		hits, err = s.match(ctx, o, keys, query)
+		hits, err = s.match(ctx, o, keys, query, rank)
 		if err != nil || len(hits) > 0 {
 			break
 		}
@@ -166,19 +169,25 @@ func (s *Store) keyword(ctx context.Context, o SearchOptions, relax bool) ([]Hit
 	return hits, err
 }
 
-func (s *Store) match(ctx context.Context, o SearchOptions, keys []string, q string) ([]Hit, error) {
+func (s *Store) match(ctx context.Context, o SearchOptions, keys []string, q string, rank *headingRank) ([]Hit, error) {
 	args := []any{q}
 	for _, key := range keys {
 		args = append(args, key)
 	}
 	marks := strings.Repeat(",?", len(keys)-1)
 	rows, err := s.db.QueryContext(ctx, `SELECT owner,id,revision FROM docs
- WHERE docs MATCH ? AND owner IN (?`+marks+`) ORDER BY bm25(docs,0,0,0,5,1),id`, args...)
+ WHERE docs MATCH ? AND owner IN (?`+marks+`) ORDER BY bm25(docs,0,0,0,5,1),id,owner`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []Hit{}
+	limit := o.Limit
+	var scores []int
+	seen := map[string]bool{}
+	if rank != nil {
+		limit = max(40, limit)
+	}
 	for rows.Next() {
 		var k, id, rev string
 		if err = rows.Scan(&k, &id, &rev); err != nil {
@@ -195,14 +204,35 @@ func (s *Store) match(ctx context.Context, o SearchOptions, keys []string, q str
 		if n.Revision != rev || !o.Filter.Match(n) {
 			continue
 		}
+		if rank != nil {
+			key := hash([]byte(n.Content))
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+		}
 		snippet := search.Snippet(n.Content, o.Query, q)
+		if rank != nil && len(out) < 40 {
+			score, heading := rank.score(n)
+			scores = append(scores, score)
+			if heading != "" {
+				snippet = heading
+			}
+		}
 		n.Content = ""
 		out = append(out, Hit{n, snippet})
-		if len(out) == o.Limit {
+		if len(out) == limit {
 			break
 		}
 	}
-	return out, rows.Err()
+	// Stable bounded insertion sort keeps BM25 order on ties and across pages.
+	for i := 1; i < len(scores); i++ {
+		for j := i; j > 0 && scores[j] > scores[j-1]; j-- {
+			scores[j], scores[j-1] = scores[j-1], scores[j]
+			out[j], out[j-1] = out[j-1], out[j]
+		}
+	}
+	return out[:min(len(out), o.Limit)], rows.Err()
 }
 
 func (s *Store) Diagnostics(ctx context.Context) string {

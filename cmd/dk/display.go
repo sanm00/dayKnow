@@ -206,10 +206,13 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 	if !c.quiet {
 		if c.english {
 			fmt.Printf("Scope %s · %s · %d results\n", c.selection(), r.Mode, len(rows))
+			if len(rows) == 0 {
+				fmt.Println("Check scope and filters with dk ls, drafts with dk review and indexes with dk doctor.")
+			}
 		} else {
 			fmt.Printf("范围  %s · %s检索 · 返回 %d 篇\n", c.selection(), modes[r.Mode], len(rows))
 			if len(rows) == 0 {
-				fmt.Println("无匹配结果。请检查拼写，或用 dk space 查看已发布知识。")
+				fmt.Println("无匹配结果。用 dk ls 检查范围和筛选条件，dk review 查看未发布草稿，dk doctor 检查索引。")
 			}
 		}
 	}

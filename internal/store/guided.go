@@ -2,9 +2,10 @@ package store
 
 import (
 	"context"
+	"github.com/sanm00/dayKnow/internal/search"
 	"regexp"
-	"slices"
 	"strings"
+	"unicode"
 )
 
 var word = regexp.MustCompile(`[A-Za-z][A-Za-z0-9_]*`)
@@ -100,58 +101,82 @@ func (s *Store) Guided(ctx context.Context, o SearchOptions, typo bool) ([]Hit, 
 			o.Query = word.ReplaceAllString(o.Query, correction)
 		}
 	}
-	if subject == nil {
-		hits, e := s.Search(ctx, o)
-		return hits, correction, o.Query, e
-	}
-	limit := o.Limit
-	if limit == 0 {
-		limit = s.Config.Limit
-	}
-	o.Limit = max(limit, 40)
-	hits, e := s.Search(ctx, o)
-	if e != nil {
-		return nil, "", original, e
-	}
-	if len(hits) == 0 {
-		o.Query = original
-		o.Limit = limit
-		hits, e = s.Search(ctx, o)
-		return hits, "", original, e
-	}
-	var preferred, guides, others []Hit
-	for _, h := range hits {
-		owner, err := s.Owner(h.Note)
-		if err != nil {
-			return nil, "", original, err
+	if !strings.ContainsAny(original, "\"\x60_") {
+		normalized := phrases.Replace(o.Query)
+		if search.Terms(normalized, true) != "" {
+			o.Query = strings.TrimSpace(normalized)
 		}
-		n, err := owner.Get(ctx, h.ID, h.Scope)
-		if err != nil || n.Revision != h.Revision {
+	}
+	rank := newHeadingRank(o.Query, original, subject != nil)
+	hits, e := s.rankedKeyword(ctx, o, true, &rank)
+	if e == nil && len(hits) == 0 && o.Query != original {
+		o.Query = original
+		correction = ""
+		hits, e = s.rankedKeyword(ctx, o, true, &rank)
+	}
+	return hits, correction, o.Query, e
+}
+
+var phrases = strings.NewReplacer("如何", " ", "怎么", " ", "怎样", " ", "装上", "安装", "导进", "导入", "汇入", "导入", "向量化模型", "向量模型", "搜不到", "搜索", "检索不到", "搜索", "设定", "配置", "说明书", "手册", "命令行", "CLI")
+
+type headingRank struct {
+	terms          []string
+	guide, chinese bool
+}
+
+func newHeadingRank(q, original string, guide bool) headingRank {
+	terms := strings.Fields(strings.ToLower(strings.ReplaceAll(search.Terms(q, true), `"`, "")))
+	return headingRank{terms[:min(32, len(terms))], guide, hasHan(original)}
+}
+func hasHan(s string) bool {
+	return strings.IndexFunc(s, func(r rune) bool { return unicode.Is(unicode.Han, r) }) >= 0
+}
+func (r headingRank) weight(line string) int {
+	text := strings.ToLower(line)
+	score := 0
+	for _, w := range r.terms {
+		if strings.Contains(text, w) {
+			score += 2
+			if text == w {
+				score++
+			}
+		}
+	}
+	return score
+}
+func (r headingRank) score(n Note) (int, string) {
+	title := r.weight(n.Title)
+	best := 0
+	heading := ""
+	fenced := false
+	for line := range strings.SplitSeq(n.Content, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+			fenced = !fenced
 			continue
 		}
-		found := false
-		fenced := false
-		for line := range strings.SplitSeq(n.Content, "\n") {
-			line = strings.TrimSpace(line)
-			if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
-				fenced = !fenced
-				continue
-			}
-			if !fenced && guideHeading.MatchString(line) {
-				h.Snippet = line
-				if strings.Contains(strings.ToLower(h.Title), strings.ToLower(o.Query)) && (strings.ContainsAny(original, "如怎样") == strings.ContainsAny(line, "上入快使")) {
-					preferred = append(preferred, h)
-				} else {
-					guides = append(guides, h)
-				}
-				found = true
-				break
+		if fenced || !strings.HasPrefix(line, "#") {
+			continue
+		}
+		rest := strings.TrimLeft(line, "#")
+		if len(line)-len(rest) > 6 || !strings.HasPrefix(rest, " ") {
+			continue
+		}
+		name := strings.TrimSpace(rest)
+		if name == n.Title {
+			continue
+		}
+		value := r.weight(name)
+		if r.guide && guideHeading.MatchString(line) && (title > 0 || len(r.terms) == 1) {
+			value += 8
+			if r.chinese == hasHan(name) {
+				value += 2
 			}
 		}
-		if !found {
-			others = append(others, h)
+		if value > best {
+			heading = line
+			best = value
 		}
 	}
-	hits = slices.Concat(preferred, guides, others)
-	return hits[:min(limit, len(hits))], correction, o.Query, nil
+	return title + best, heading
 }

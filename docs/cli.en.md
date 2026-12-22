@@ -250,3 +250,7 @@ Print command help.
 `dk completion bash|zsh|fish|powershell [--no-descriptions]`
 
 Generate shell completions.
+
+### Local retrieval regression
+
+Ordinary keyword search uses titles and Markdown headings to reorder the first 40 candidates and collapses identical bodies. Use `--exact` for strict matches or select a source with `-space`. Run `go test ./internal/store -run TestManualRetrieval -count=1 -v` to compare top-five hits and mean reciprocal rank for 12 questions against bilingual manuals in a temporary library offline.

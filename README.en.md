@@ -318,3 +318,7 @@ dk context "SQLite" -space web --use-policy --json
 See [Contributing](CONTRIBUTING.en.md) for tests and PR guidance. Use [Issues](https://github.com/sanm00/dayKnow/issues) for bugs and feature requests. Report vulnerabilities [privately](SECURITY.en.md) and follow our [code of conduct](CODE_OF_CONDUCT.en.md).
 
 DayKnow is distributed under the [MIT license](LICENSE). Keep the copyright and license notice in copies or substantial portions. Dependencies retain their own licenses.
+
+### Local retrieval regression
+
+Ordinary keyword search uses titles and Markdown headings to reorder the first 40 candidates and collapses identical bodies. Use `--exact` for strict matches or select a source with `-space`. Run `go test ./internal/store -run TestManualRetrieval -count=1 -v` to compare top-five hits and mean reciprocal rank for 12 questions against bilingual manuals in a temporary library offline.
