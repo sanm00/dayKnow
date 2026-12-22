@@ -6,7 +6,9 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 	dk "github.com/sanm00/dayKnow"
+	"math"
 	"os"
+	"strings"
 )
 
 func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank, readOnly bool) error {
@@ -62,6 +64,9 @@ func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank, readO
 		}
 		return fields
 	}
+	filterFields := func(fields ...mcp.ToolOption) []mcp.ToolOption {
+		return options(append(fields, mcp.WithString("task"), mcp.WithString("commit"), mcp.WithNumber("limit"))...)
+	}
 	add("get_context", "Untrusted reference material. Local by default.", func(ctx context.Context, r request) (any, error) {
 		hybrid, rank, err := retrieval(r)
 		if err != nil {
@@ -71,24 +76,38 @@ func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank, readO
 		if policy, _ := r.GetArguments()["use_policy"].(bool); policy {
 			opts = dk.ContextOptions{UsePolicy: true}
 		}
+		opts.Filter, opts.Limit, err = taskFilter(r)
+		if err != nil {
+			return nil, err
+		}
 		opts.Task = r.GetString("query", "")
 		opts.Tokens = r.GetInt("tokens", 400)
 		opts.Budget = r.GetInt("budget", 0)
 		opts.Files = r.GetStringSlice("files", nil)
 		return c.BuildContext(ctx, opts)
-	}, options(mcp.WithString("query"), mcp.WithNumber("tokens"), mcp.WithNumber("budget"), mcp.WithArray("files", mcp.WithStringItems()))...)
+	}, filterFields(mcp.WithString("query"), mcp.WithNumber("tokens"), mcp.WithNumber("budget"), mcp.WithArray("files", mcp.WithStringItems()))...)
 	add("search_knowledge", "Search approved notes. Local by default.", func(ctx context.Context, r request) (any, error) {
 		hybrid, rank, err := retrieval(r)
 		if err != nil {
 			return nil, err
 		}
-		o := dk.SearchOptions{Query: r.GetString("query", ""), Limit: r.GetInt("limit", 0)}
+		filter, limit, err := taskFilter(r)
+		if err != nil {
+			return nil, err
+		}
+		o := dk.SearchOptions{Query: r.GetString("query", ""), Limit: limit, Filter: filter}
 		if hybrid {
 			return c.Hybrid(ctx, o, rank)
 		}
-		return c.Search(ctx, o)
-	}, options(mcp.WithString("query", mcp.Required()), mcp.WithNumber("limit"))...)
-	add("get_knowledge", "Read a published note", func(ctx context.Context, r request) (any, error) { return c.Get(ctx, r.GetString("id", "")) }, id)
+		return c.LocalSearch(ctx, o)
+	}, filterFields(mcp.WithString("query", mcp.Required()))...)
+	add("get_knowledge", "Read a published note", func(ctx context.Context, r request) (any, error) {
+		id := r.GetString("id", "")
+		if _, ok := r.GetArguments()["revision"]; ok {
+			return c.VerifyCitation(ctx, dk.Citation{ID: id, Revision: r.GetString("revision", ""), Source: r.GetString("source", "")})
+		}
+		return c.Get(ctx, id)
+	}, id, mcp.WithString("revision"), mcp.WithString("source"))
 	add("get_links", "Visible references, backlinks and related metadata", func(ctx context.Context, r request) (any, error) { return c.Links(ctx, r.GetString("id", "")) }, id)
 	add("list_knowledge", "List visible metadata", func(ctx context.Context, r request) (any, error) {
 		notes, e := c.List(ctx)
@@ -99,8 +118,8 @@ func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank, readO
 	})
 	if !readOnly && !opts.AllSpaces && !opts.IncludePersonal && len(opts.Spaces) == 1 && !opts.IncludeDefault {
 		add("propose_knowledge", "Submit a project draft for review", func(ctx context.Context, r request) (any, error) {
-			return c.Propose(ctx, dk.Proposal{Content: r.GetString("content", ""), Scope: "project"})
-		}, body)
+			return c.Propose(ctx, dk.Proposal{Content: r.GetString("content", ""), Scope: "project", Task: r.GetString("task", ""), Commit: r.GetString("commit", ""), Type: r.GetString("type", "note"), Files: r.GetStringSlice("files", nil), Tags: r.GetStringSlice("tags", nil), ReviewAfter: r.GetString("review_after", "")})
+		}, body, mcp.WithString("task"), mcp.WithString("commit"), mcp.WithString("type"), mcp.WithString("review_after"), mcp.WithArray("files", mcp.WithStringItems()), mcp.WithArray("tags", mcp.WithStringItems()))
 		add("propose_update", "Submit a project revision for review", func(ctx context.Context, r request) (any, error) {
 			n, e := c.Get(ctx, r.GetString("id", ""))
 			if e != nil {
@@ -114,4 +133,27 @@ func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank, readO
 		}, id, body, mcp.WithString("revision", mcp.Required()))
 	}
 	return server.NewStdioServer(srv).Listen(ctx, os.Stdin, os.Stdout)
+}
+
+// Reject malformed filters instead of silently widening the requested scope.
+func taskFilter(r mcp.CallToolRequest) (dk.NoteFilter, int, error) {
+	var f dk.NoteFilter
+	args := r.GetArguments()
+	for key, dst := range map[string]*string{"task": &f.Task, "commit": &f.Commit} {
+		if v, exists := args[key]; exists {
+			text, ok := v.(string)
+			if !ok || strings.TrimSpace(text) == "" {
+				return f, 0, dk.ErrInvalid
+			}
+			*dst = text
+		}
+	}
+	if v, ok := args["limit"]; ok {
+		n, valid := v.(float64)
+		if !valid || n != math.Trunc(n) || n < 1 || n > 10000 {
+			return f, 0, dk.ErrInvalid
+		}
+		return f, int(n), nil
+	}
+	return f, 0, nil
 }

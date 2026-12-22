@@ -369,3 +369,62 @@ func TestEmbeddingWithoutGrant(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+func TestTaskMemoryAcrossSessions(t *testing.T) {
+	ctx := t.Context()
+	opts := dk.Options{Home: t.TempDir(), Spaces: []string{"api"}}
+	if e := dk.Init(ctx, opts); e != nil {
+		t.Fatal(e)
+	}
+	open := func() *dk.Client {
+		c, e := dk.Open(ctx, opts)
+		if e != nil {
+			t.Fatal(e)
+		}
+		t.Cleanup(func() { c.Close() })
+		return c
+	}
+	client := open()
+	n, e := client.Propose(ctx, dk.Proposal{Content: "# DayKnow\n## Quick start\ndk init", Task: "T42", Tags: []string{"guide"}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	req := dk.ContextOptions{Filter: dk.NoteFilter{Task: "T42"}, Limit: 1}
+	if r, e := client.BuildContext(ctx, req); e != nil || len(r.Sources) != 0 {
+		t.Fatal(r, e)
+	}
+	client.Close()
+	human, e := store.Open(ctx, opts, false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer human.Close()
+	if e = human.Approve(ctx, n); e != nil {
+		t.Fatal(e)
+	}
+	next := open()
+	r, e := next.BuildContext(ctx, req)
+	if e != nil || len(r.Sources) != 1 {
+		t.Fatal(r, e)
+	}
+	ref := r.Sources[0]
+	current, e := next.VerifyCitation(ctx, ref)
+	if e != nil || current.ID != n.ID {
+		t.Fatal(current, e)
+	}
+	hits, e := next.LocalSearch(ctx, dk.SearchOptions{Query: "daykown", Filter: req.Filter})
+	if e != nil || len(hits) != 1 {
+		t.Fatal(hits, e)
+	}
+	current.Content = "replacement"
+	d, e := next.ProposeUpdate(ctx, current.ID, current.Revision, current.Proposal)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = human.Approve(ctx, d); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = next.VerifyCitation(ctx, ref); !errors.Is(e, dk.ErrConflict) {
+		t.Fatal(e)
+	}
+}

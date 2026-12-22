@@ -141,3 +141,15 @@ brief, err := devflow.PolicyReferences(ctx, home, []string{"web", "api"}, "SQLit
 ```sh
 go test ./examples/devflow -run TestPolicyReferences
 ```
+
+## 引用核验
+
+MCP 的 `get_context` 和 `search_knowledge` 支持按 `task` 任务 ID、`commit` 提交前缀筛选，`limit` 取 1–10000。筛选先于检索。将引用中的 `id`、`revision` 和 `source` 传给 `get_knowledge`，遇到冲突重新获取上下文。SDK 对应 `Client.LocalSearch`、`ContextOptions.Filter` 和 `Client.VerifyCitation`。草稿经人工审核后才能被后续会话检索。
+
+```json
+{"name":"get_context","arguments":{"task":"T42","limit":3,"tokens":600}}
+```
+
+```json
+{"name":"propose_knowledge","arguments":{"task":"T42","type":"solution","tags":["sqlite"],"files":["store.go"],"content":"# SQLite\nKeep network calls outside write transactions."}}
+```

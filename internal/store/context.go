@@ -92,7 +92,7 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 			result.Mode, result.Warnings = ranked.Mode, ranked.Warnings
 			hits = ranked.Items
 		} else {
-			hits, e = s.Search(ctx, SearchOptions{Query: o.Task, Filter: o.Filter, Limit: o.Limit})
+			hits, _, _, e = s.Guided(ctx, SearchOptions{Query: o.Task, Filter: o.Filter, Limit: o.Limit}, s.Config.Search.Typo)
 		}
 		if e != nil {
 			return ContextResult{}, e

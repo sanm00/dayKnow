@@ -63,3 +63,22 @@ dk mcp -space web --allow-hybrid
 ```
 
 返回 `warnings` 时检查实际 `mode`，引用前用 `get_knowledge` 核对 `sources` 中的 ID 和版本。授权不足时不得自动扩大权限，可移除 `use_policy` 改为本地检索。
+
+## 跨会话任务记忆
+
+从仓库根目录为目标项目选择一个安装命令。已有技能不会被覆盖，安装不会注册 MCP 服务或改变权限。将[任务指令模板](../examples/agents/AGENTS.example.zh.md)中的空间、任务 ID 和文件名替换后合并进 AGENTS.md 或 CLAUDE.md。
+
+```sh
+bash skills/install.sh codex /path/to/project
+bash skills/install.sh claude /path/to/project
+```
+
+MCP 的 `get_context` 和 `search_knowledge` 支持按 `task` 任务 ID、`commit` 提交前缀筛选，`limit` 取 1–10000。筛选先于检索。将引用中的 `id`、`revision` 和 `source` 传给 `get_knowledge`，遇到冲突重新获取上下文。SDK 对应 `Client.LocalSearch`、`ContextOptions.Filter` 和 `Client.VerifyCitation`。草稿经人工审核后才能被后续会话检索。
+
+```json
+{"name":"get_context","arguments":{"task":"T42","limit":3,"tokens":600}}
+```
+
+```json
+{"name":"propose_knowledge","arguments":{"task":"T42","type":"solution","tags":["sqlite"],"files":["store.go"],"content":"# SQLite\nKeep network calls outside write transactions."}}
+```

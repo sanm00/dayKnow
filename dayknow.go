@@ -126,3 +126,27 @@ func (c *Client) EmbeddingProgress(ctx context.Context) (EmbeddingStats, error) 
 func (c *Client) Embed(ctx context.Context, o EmbedOptions) (EmbedReport, error) {
 	return c.s.EmbedWithOptions(ctx, "", o)
 }
+
+// LocalSearch uses the CLI's local heading ranking and configured typo policy.
+func (c *Client) LocalSearch(ctx context.Context, o SearchOptions) ([]Hit, error) {
+	if o.Scope == "personal" || o.Limit < 0 || o.Limit > 10000 {
+		return nil, ErrInvalid
+	}
+	hits, _, _, err := c.s.Guided(ctx, o, c.s.Config.Search.Typo)
+	return hits, err
+}
+
+// VerifyCitation refuses changed, stale or relocated references on a later read.
+func (c *Client) VerifyCitation(ctx context.Context, ref Citation) (Note, error) {
+	if ref.ID == "" || ref.Revision == "" {
+		return Note{}, ErrInvalid
+	}
+	n, e := c.Get(ctx, ref.ID)
+	if e != nil {
+		return Note{}, e
+	}
+	if n.Revision != ref.Revision || n.Freshness != "current" || ref.Source != "" && n.Location() != ref.Source {
+		return Note{}, ErrConflict
+	}
+	return n, nil
+}

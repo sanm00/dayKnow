@@ -88,6 +88,11 @@ with tempfile.TemporaryDirectory() as home:
                           arguments=dict(query="hidden", limit=3)), 5)
             assert not search.get("isError"), search
             for i,name in enumerate(["get_context","search_knowledge"]):
+                scoped=send("tools/call",dict(name=name, arguments=dict(query="hidden",task="T42",limit=1)),40+i)
+                assert not scoped.get("isError"), scoped
+                invalid=send("tools/call",dict(name=name, arguments=dict(query="hidden",task=123)),50+i)
+                assert invalid.get("isError"),invalid
+            for i,name in enumerate(["get_context","search_knowledge"]):
                 hybrid = send("tools/call", dict(name=name, arguments=dict(query="hidden", hybrid=True, rerank=True)), 6+i)
                 if extra:
                     assert not hybrid.get("isError"), hybrid
@@ -108,8 +113,10 @@ with tempfile.TemporaryDirectory() as home:
                 continue
             assert names == reads | {"propose_knowledge", "propose_update"}
             result = send("tools/call", dict(name="propose_knowledge",
-                          arguments=dict(content="MCP draft")), 3)
+                          arguments=dict(content="MCP draft",task="T42",tags=["review"],files=["main.go"],type="solution")), 3)
             assert not result.get("isError"), result
+            draft=json.loads(result["content"][0]["text"])
+            assert draft["task"]=="T42" and draft["files"]==["main.go"] and draft["tags"]==["review"]
             assert run("search", "MCP") == []
             assert len(run("review")) == 2
             assert len(run("-space", space, "review")) == 1

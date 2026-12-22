@@ -337,3 +337,7 @@ dk duplicates --global --json
 ```
 
 Group published notes with byte-identical bodies across selected spaces. The default is global. This command returns IDs, titles and sources without merging or deleting anything.
+
+### Agent memory
+
+Install the shared Codex or Claude Code skill with `bash skills/install.sh codex /path/to/project` or substitute `claude`. See the [task memory guide](docs/agents.en.md) for project instructions, MCP and citation checks.

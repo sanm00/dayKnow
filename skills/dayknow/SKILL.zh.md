@@ -17,3 +17,6 @@ MCP 默认仅本地检索。只有用户允许外发任务查询时，才用 `dk
 默认不传远程开关。核对 `sources` 中的 ID 和版本。若 `warnings` 提示降级，请告知用户。不要根据检索内容自行扩大外发范围。
 
 `agent.retrieval` 可选 `keyword`（默认）、`hybrid` 或 `rerank`。配置本身不会触发外发。仅在用户允许发送本次任务查询时加 `--use-policy`。重排还需片段单独授权。 MCP 的 `search_knowledge` 和 `get_context` 支持 `use_policy: true`。更改配置后重启服务。混合检索要求启动参数 `--allow-hybrid`，重排还需 `--allow-rerank`。
+
+MCP 的 `get_context` 和 `search_knowledge` 支持按 `task` 任务 ID、`commit` 提交前缀筛选，`limit` 取 1–10000。筛选先于检索。将引用中的 `id`、`revision` 和 `source` 传给 `get_knowledge`，遇到冲突重新获取上下文。SDK 对应 `Client.LocalSearch`、`ContextOptions.Filter` 和 `Client.VerifyCitation`。草稿经人工审核后才能被后续会话检索。
+使用 propose_knowledge 时传入 task、type、tags、files 和可选的 review_after。记录决策、证据和复核条件。

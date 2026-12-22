@@ -169,3 +169,15 @@ brief, err := devflow.PolicyReferences(ctx, home, []string{"web", "api"}, "SQLit
 ```sh
 go test ./examples/devflow -run TestPolicyReferences
 ```
+
+## Citation verification
+
+MCP `get_context` and `search_knowledge` accept a task ID (`task`), a commit prefix (`commit`) and `limit` (1–10000). Filters apply before retrieval. Pass `id`, `revision` and `source` from a citation to `get_knowledge`. Refresh the context on conflicts. The SDK equivalents are `Client.LocalSearch`, `ContextOptions.Filter` and `Client.VerifyCitation`. A draft is visible to retrieval only after human approval.
+
+```json
+{"name":"get_context","arguments":{"task":"T42","limit":3,"tokens":600}}
+```
+
+```json
+{"name":"propose_knowledge","arguments":{"task":"T42","type":"solution","tags":["sqlite"],"files":["store.go"],"content":"# SQLite\nKeep network calls outside write transactions."}}
+```

@@ -337,3 +337,7 @@ dk duplicates --global --json
 ```
 
 在所选范围内按正文原始字节分组，默认检查全局已发布笔记。仅列出 ID、标题和来源，不合并或删除。
+
+### Agent 任务记忆
+
+用 `bash skills/install.sh codex /path/to/project` 安装共享技能，Claude Code 将 `codex` 替换为 `claude`。项目指令模板、MCP 与引用核验见[任务记忆指南](docs/agents.md)。

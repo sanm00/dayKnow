@@ -63,3 +63,22 @@ dk mcp -space web --allow-hybrid
 ```
 
 Check the actual `mode` on warnings. Verify source IDs and revisions with `get_knowledge` before citing. If permission is missing, omit `use_policy` for a local retry. Never elevate permissions automatically.
+
+## Cross-session task memory
+
+From the repository run one installer for the target project. It refuses to overwrite an existing skill. It does not register an MCP server or change permissions. Merge the [instruction template](../examples/agents/AGENTS.example.md) into AGENTS.md or CLAUDE.md after replacing the space, task ID and file names.
+
+```sh
+bash skills/install.sh codex /path/to/project
+bash skills/install.sh claude /path/to/project
+```
+
+MCP `get_context` and `search_knowledge` accept a task ID (`task`), a commit prefix (`commit`) and `limit` (1–10000). Filters apply before retrieval. Pass `id`, `revision` and `source` from a citation to `get_knowledge`. Refresh the context on conflicts. The SDK equivalents are `Client.LocalSearch`, `ContextOptions.Filter` and `Client.VerifyCitation`. A draft is visible to retrieval only after human approval.
+
+```json
+{"name":"get_context","arguments":{"task":"T42","limit":3,"tokens":600}}
+```
+
+```json
+{"name":"propose_knowledge","arguments":{"task":"T42","type":"solution","tags":["sqlite"],"files":["store.go"],"content":"# SQLite\nKeep network calls outside write transactions."}}
+```
