@@ -26,6 +26,9 @@ func (c *cli) diagnose(ctx context.Context, s *store.Store) error {
 
 func (c *cli) index(cmd *cobra.Command, s *store.Store) error {
 	ctx := cmd.Context()
+	if c.embedding.FailedOnly && (!c.embed || c.dryRun || c.rebuild) {
+		return fmt.Errorf("%w: --failed requires --embed without --dry-run or --rebuild", store.ErrInvalid)
+	}
 	if !c.embed {
 		for _, name := range []string{"workers", "batch-size", "rate", "retry"} {
 			if cmd.Flags().Changed(name) {
@@ -63,7 +66,7 @@ func (c *cli) index(cmd *cobra.Command, s *store.Store) error {
 	if !c.embed {
 		return c.print("索引已更新")
 	}
-	if !c.json && term.IsTerminal(int(os.Stderr.Fd())) {
+	if !c.quiet && !c.json && term.IsTerminal(int(os.Stderr.Fd())) {
 		c.embedding.Progress = func(r store.EmbedReport) {
 			fmt.Fprintf(os.Stderr, "\r向量就绪 %d/%d · 缓存 %d · 请求 %d · 重试 %d", r.Ready, r.Total, r.Cached, r.Requests, r.Retries)
 		}

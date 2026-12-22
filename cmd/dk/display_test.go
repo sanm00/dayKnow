@@ -22,7 +22,7 @@ func TestLocalSuggestions(t *testing.T) {
 		}
 	}
 	for query, want := range map[string]string{"如何使用daykown": "DayKnow", "DayKnow": "", "privtae": "", "\"daykown\"": ""} {
-		if got := suggest(ctx, db, query); got != want {
+		if _, got, _, err := db.Guided(ctx, store.SearchOptions{Query: query}, true); got != want || err != nil {
 			t.Fatalf("%s: %s", query, got)
 		}
 	}

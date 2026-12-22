@@ -13,6 +13,8 @@ import (
 const schema = `
 PRAGMA busy_timeout=5000;
 PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS usage_counts(endpoint TEXT PRIMARY KEY, requests INTEGER,reported INTEGER,tokens INTEGER);
+CREATE TABLE IF NOT EXISTS failed_chunks(space TEXT,owner TEXT,id TEXT,revision TEXT,chunk TEXT,PRIMARY KEY(space,owner,id,revision,chunk));
 CREATE TABLE IF NOT EXISTS vectors(space TEXT,owner TEXT,id TEXT,revision TEXT,chunk TEXT,vec BLOB,PRIMARY KEY(space,owner,id,revision,chunk));
 CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5(
  owner UNINDEXED, id UNINDEXED, revision UNINDEXED, title, body

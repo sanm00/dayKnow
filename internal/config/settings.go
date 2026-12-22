@@ -17,10 +17,38 @@ func (a Agent) Modes() (hybrid, rerank bool) {
 }
 func (c Config) Values() map[string]any {
 	r := c.Remote
-	return map[string]any{"agent.retrieval": c.Agent.Retrieval, "version": c.Version, "limit": c.Limit, "budget": c.Budget, "remote.enabled": r.Enabled, "remote.base_url": r.BaseURL, "remote.api_key_env": r.KeyEnv, "remote.embedding": r.Embedding, "remote.rerank": r.Rerank, "remote.timeout_seconds": r.Timeout}
+	return map[string]any{
+		"agent.tokens":             c.Agent.Tokens,
+		"search.mode":              c.Search.Mode,
+		"search.typo":              c.Search.Typo,
+		"search.highlight":         c.Search.Highlight,
+		"search.snippet_length":    c.Search.SnippetLength,
+		"search.rerank_candidates": c.Search.Candidates,
+		"display.language":         c.Display.Language,
+		"display.color":            c.Display.Color,
+		"display.short_id":         c.Display.ShortID,
+		"display.markdown":         c.Display.Markdown,
+		"agent.retrieval":          c.Agent.Retrieval, "version": c.Version, "limit": c.Limit, "budget": c.Budget, "remote.enabled": r.Enabled, "remote.base_url": r.BaseURL, "remote.api_key_env": r.KeyEnv, "remote.embedding": r.Embedding, "remote.rerank": r.Rerank, "remote.timeout_seconds": r.Timeout}
 }
 
+func (c Config) validateDisplaySearch() error {
+	switch c.Search.Mode {
+	case "keyword", "hybrid", "vector", "rerank":
+	default:
+		return errors.New("invalid search.mode")
+	}
+	if c.Search.SnippetLength < 1 || c.Search.SnippetLength > 4000 || c.Search.Candidates < 2 || c.Search.Candidates > 100 || c.Agent.Tokens < 1 {
+		return errors.New("snippet_length 1..4000, rerank_candidates 2..100, agent.tokens > 0")
+	}
+	if c.Display.Language != "zh" && c.Display.Language != "en" || c.Display.Color != "auto" && c.Display.Color != "never" {
+		return errors.New("display.language zh|en, display.color auto|never")
+	}
+	return nil
+}
 func (c Config) Validate() error {
+	if err := c.validateDisplaySearch(); err != nil {
+		return err
+	}
 	if !c.Agent.Valid() {
 		return errors.New("agent.retrieval must be keyword, hybrid or rerank")
 	}
@@ -46,6 +74,26 @@ func (c *Config) Set(key, value string) error {
 	next := *c
 	var err error
 	switch key {
+	case "agent.tokens":
+		next.Agent.Tokens, err = strconv.Atoi(value)
+	case "search.mode":
+		next.Search.Mode = value
+	case "search.typo":
+		next.Search.Typo, err = strconv.ParseBool(value)
+	case "search.highlight":
+		next.Search.Highlight, err = strconv.ParseBool(value)
+	case "search.snippet_length":
+		next.Search.SnippetLength, err = strconv.Atoi(value)
+	case "search.rerank_candidates":
+		next.Search.Candidates, err = strconv.Atoi(value)
+	case "display.language":
+		next.Display.Language = value
+	case "display.color":
+		next.Display.Color = value
+	case "display.short_id":
+		next.Display.ShortID, err = strconv.ParseBool(value)
+	case "display.markdown":
+		next.Display.Markdown, err = strconv.ParseBool(value)
 	case "agent.retrieval":
 		next.Agent.Retrieval = value
 	case "limit":
@@ -71,7 +119,7 @@ func (c *Config) Set(key, value string) error {
 		return errors.New("unknown or read-only setting")
 	}
 	if err != nil {
-		return errors.New("expected integer")
+		return errors.New("invalid setting value")
 	}
 	if err = next.Validate(); err != nil {
 		return err

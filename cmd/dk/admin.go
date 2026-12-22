@@ -89,3 +89,57 @@ func (c *cli) doctor(ctx context.Context, s *store.Store) error {
 	}
 	return c.print(s.Diagnostics(ctx))
 }
+
+func (c *cli) statistics(ctx context.Context, s *store.Store) error {
+	if c.usage {
+		u, e := s.Usage(ctx)
+		if e != nil {
+			return e
+		}
+		if c.json {
+			return c.print(u)
+		}
+		fmt.Println("全库累计 · 仅统计服务返回的 token，未报告的请求不计入总量")
+		for _, path := range slices.Sorted(maps.Keys(u)) {
+			v := u[path]
+			fmt.Printf("%-12s 请求 %d · 已报告 %d · 未知 %d · token %d\n", safe(path), v.Requests, v.Reported, v.Requests-v.Reported, v.Tokens)
+		}
+		return nil
+	}
+	if c.statsVectors {
+		v, e := s.Summary(ctx, false)
+		if e != nil {
+			return e
+		}
+		if c.json {
+			return c.print(v)
+		}
+		fmt.Printf("授权分块 %d · 向量就绪 %d · 待处理 %d\n", v.Chunks, v.Embedded, v.Pending)
+		return nil
+	}
+	notes, e := s.List(ctx, c.scope, false)
+	if e != nil {
+		return e
+	}
+	counts := map[string]int{}
+	for _, n := range notes {
+		if c.statsTypes {
+			counts[n.Type]++
+			continue
+		}
+		seen := map[string]bool{}
+		for _, tag := range n.Tags {
+			if !seen[tag] {
+				counts[tag]++
+				seen[tag] = true
+			}
+		}
+	}
+	if c.json {
+		return c.print(counts)
+	}
+	for _, k := range slices.Sorted(maps.Keys(counts)) {
+		fmt.Printf("%6d  %s\n", counts[k], safe(k))
+	}
+	return nil
+}

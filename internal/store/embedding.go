@@ -48,8 +48,7 @@ func (s *Store) SetSpaceGrant(ctx context.Context, purpose string, revoke bool) 
 			if purpose == "rerank" {
 				return nil
 			}
-			_, e := s.db.ExecContext(ctx, "DELETE FROM vectors WHERE owner=?", k)
-			return e
+			return s.purgeVectors(ctx, k, "")
 		}
 		if s.purposeGrant(k, purpose) != "" {
 			return nil
@@ -222,4 +221,18 @@ func (b *batch) planEmbeddings() error {
 		}
 	}
 	return nil
+}
+
+func (s *Store) purgeVectors(ctx context.Context, owner, id string) error {
+	tx, e := s.db.BeginTx(ctx, nil)
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	for _, table := range []string{"vectors", "failed_chunks"} {
+		if _, e = tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE owner=? AND (?='' OR id=?)", owner, id, id); e != nil {
+			return e
+		}
+	}
+	return tx.Commit()
 }

@@ -21,6 +21,19 @@ with tempfile.TemporaryDirectory() as home:
     assert run("config", "limit", "10") == 10
     assert run("status")["totals"]["published"] == 0
     assert "FTS5" in run("doctor")
+    assert run("config", "search.snippet_length", "80") == 80
+    assert run("config", "display.color", "never") == "never"
+    assert run("config", "agent.tokens") == 2000
+    assert run("stats", "--usage")["/embeddings"]["requests"] == 0
+    assert run("stats", "--tags") == run("stats", "--types") == {}
+    assert run("stats", "--vectors")["pending_chunks"] == 0
+    assert run("context", "--task", "abc", "--commit", "123", "--limit", "1")["markdown"] == ""
+    assert run("export", home + "/preview", "--format", "json", "--dry-run") == 0
+    assert not Path(home, "preview").exists()
+    for invalid in (["index", "--failed"], ["stats", "--usage", "--personal"],
+                    ["search", "test", "--use-policy", "--exact"],
+                    ["config", "search.snippet_length", "0"]):
+        assert subprocess.run([binary, *invalid, "--json"], capture_output=True).returncode == 2
     assert run("config", "remote.api_key_env", "DK_MISSING_TEST_KEY") == "DK_MISSING_TEST_KEY"
     os.environ.pop("DK_MISSING_TEST_KEY", None)
     assert run("config", "remote.enabled", "true")

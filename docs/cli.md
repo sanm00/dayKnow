@@ -2,7 +2,7 @@
 
 [English](cli.en.md) · [README](../README.md)
 
-本文是破坏性重构的目标规范。标为「计划」的功能尚未交付。升级前检查自动化脚本，旧 `--global` 请改用 `--default`，移除 `--scope`。磁盘中原有 global 数据继续作为默认空间读取。
+本版包含破坏性更改。升级前检查脚本，将旧 `--global` 改为 `--default`，移除 `--scope`。原有 global 数据继续作为默认空间读取。
 
 [dk](#dk) · [dk init](#dk-init) · [dk config](#dk-config) · [dk status](#dk-status) · [dk doctor](#dk-doctor) · [dk space](#dk-space) · [dk stats](#dk-stats) · [dk new](#dk-new) · [dk add](#dk-add) · [dk import](#dk-import) · [dk review](#dk-review) · [dk edit](#dk-edit) · [dk rm](#dk-rm) · [dk ls](#dk-ls) · [dk show](#dk-show) · [dk search](#dk-search) · [dk context](#dk-context) · [dk index](#dk-index) · [dk authorize](#dk-authorize) · [dk export](#dk-export) · [dk backup](#dk-backup) · [dk restore](#dk-restore) · [dk mcp](#dk-mcp) · [dk help](#dk-help) · [dk completion](#dk-completion)
 
@@ -24,7 +24,7 @@ dk search "SQLite" --global --personal
 
 ## 通用参数与输出
 
-`--home DIR` 优先于 `DAYKNOW_HOME` 和 `~/.dayknow`。`-h/--help` 查看帮助，`-v/--version` 查看版本。`--json` 给自动化使用，保留完整 ID。终端可用唯一的 8 到 32 位十六进制前缀，冲突时补充字符。计划增加 `--quiet`、`--verbose`、`--no-color`。
+`--home DIR` 优先于 `DAYKNOW_HOME` 和 `~/.dayknow`。`-h/--help` 查看帮助，`-v/--version` 查看版本。`--json` 给自动化使用，保留完整 ID。终端可用唯一的 8 到 32 位十六进制前缀，冲突时补充字符。`--quiet` 精简列表和搜索输出并隐藏索引进度。`--verbose` 将命令和范围写到标准错误并解释搜索模式。两者互斥。`--no-color` 或 `NO_COLOR` 关闭终端样式。
 
 JSON 信封包含 `schema_version`、`ok`、`data` 和 `warnings`，失败检查 `error.code`、`error.message`。退出码 0 成功（含空结果或已提示的降级），1 运行错误或部分失败，2 参数错误，3 不存在或不可见，4 版本冲突。MCP 使用 stdio 协议。
 
@@ -32,7 +32,7 @@ JSON 信封包含 `schema_version`、`ok`、`data` 和 `warnings`，失败检查
 
 `dk [SPACE...]`
 
-交互终端打开 TUI，非交互显示帮助。
+终端中打开 TUI，宽屏并排显示空间、结果与预览，窄屏上下排列。`/` 实时搜索，↑↓ 选择，Enter 切换详情，PgUp/PgDn 翻页。`g` 全局、`d` 默认、`s` 私人、`p` 选择命名空间或 Git 路径。`t` 查看全库用量，`i` 诊断，`u` 更新当前范围索引。Tab 切换草稿，在详情按 a 并输入 publish 批准，按 r 输入驳回原因。q 退出。非交互显示帮助。
 
 `SPACE` 表示一个实际目标，`SPACE...` 表示可组合读取的范围。
 
@@ -46,7 +46,7 @@ JSON 信封包含 `schema_version`、`ok`、`data` 和 `warnings`，失败检查
 
 `dk config [KEY [VALUE]]`
 
-列出、读取或设置配置。只保存密钥变量名。计划增加 search、display 及 agent.tokens 配置。
+列出、读取或设置配置。只保存密钥变量名。
 
 ```sh
 dk config limit 10
@@ -60,7 +60,7 @@ dk config remote.rerank Qwen3-Reranker-4B
 dk config remote.timeout_seconds 30
 ```
 
-计划中的配置示例（当前严格校验 YAML，请勿写入现有配置）：
+以下为可合并到 config.yaml 的默认值。`display.language` 控制搜索摘要提示（zh、en），其余交互提示仍为中文。颜色支持 auto、never。`search.mode` 可选 keyword、vector、hybrid、rerank，仅在 `dk search --use-policy` 时读取。显式参数优先。
 
 ```yaml
 search:
@@ -99,9 +99,9 @@ agent:
 
 ## dk stats
 
-`dk stats [SPACE...]`
+`dk stats [SPACE...] [--tags | --types | --vectors]`
 
-查看统计。指定单个命名空间可查看向量化进度。计划增加 `--tags`、`--types`、`--vectors`、`--usage`。
+`--tags`、`--types` 按标签或类型统计已发布笔记，`--vectors` 汇总授权分块进度。`dk stats --usage` 单独运行，按接口显示全库累计请求、有效计数响应和已报告 token。包含私人请求和远程诊断，仅保存计数。0 和未报告分开统计。计数从本版开始，保存在 index.sqlite，删除索引文件或从备份恢复会清零，不能作为账单。
 
 ## 写入参数
 
@@ -165,11 +165,13 @@ dk search "DayKnow"
 
 ## dk search
 
-`dk search QUERY [SPACE...] [--mode keyword|vector|hybrid|rerank] [--limit N]`
+`dk search QUERY [SPACE...] [--mode keyword|vector|hybrid|rerank | --use-policy] [--limit N]`
 
 默认本地关键词。快捷参数 `--keyword`、`--vector`、`--hybrid`、`--rerank`。重排包含混合检索。远程模式允许发送本次查询，重排仅发送单独授权的片段。检查实际模式及降级提示。
 
-`--exact` 只使用严格关键词匹配；`--no-typo` 关闭本地标题拼写建议。`--snippet N` 限制摘要长度（默认 240），`--rerank-candidates N` 控制重排候选数（2–100，默认 20），`--explain` 显示实际模式与降级。搜索终端展示文件和章节，JSON v2 保留完整 ID。ls 和 search 支持 `--tags`、`--type`、`--task`、`--commit`、`--files`、`--lang` 筛选与 `--offset N` 分页。标签需全部匹配，文件匹配任一项，提交按前缀筛选。语言根据标题或正文有无汉字粗分为 zh / en，混合语言可能误判。
+`--exact` 只使用严格关键词匹配；`--no-typo` 关闭本地拼写纠正。`--snippet N` 限制摘要长度（默认 240），`--rerank-candidates N` 控制重排候选数（2–100，默认 20），`--explain` 显示实际模式与降级。搜索终端展示文件和章节，JSON v2 保留完整 ID。ls 和 search 支持 `--tags`、`--type`、`--task`、`--commit`、`--files`、`--lang` 筛选与 `--offset N` 分页。标签需全部匹配，文件匹配任一项，提交按前缀筛选。语言根据标题或正文有无汉字粗分为 zh / en，混合语言可能误判。
+
+本地关键词检索可依据可见标题和标签纠正单个英文词的拼写，候选不唯一时保留原词。“如何使用 DayKnow”优先展示入门章节。JSON 在 `meta.query` 和 `meta.effective_query` 保留原查询和实际检索词。`--exact` 跳过两种改写。仅终端高亮。`--use-policy` 可能远程发送原始查询和已授权片段。
 
 ```sh
 dk search "DayKnow"
@@ -189,15 +191,15 @@ dk search SQLite --default --json
 
 ## dk context
 
-`dk context [QUERY] [--tokens N] [--budget N] [--files a,b] [--use-policy | --hybrid | --rerank]`
+`dk context [QUERY] [--task ID] [--commit SHA] [--limit N] [--tokens N] [--budget N] [--files a,b] [--use-policy | --hybrid | --rerank]`
 
-按预算生成带引用的上下文。偏好 keyword、hybrid 或 rerank 仅在 --use-policy 时生效。计划增加 --task、--commit、--limit。
+按预算生成带引用的上下文。偏好 keyword、hybrid 或 rerank 仅在 --use-policy 时生效。按任务 ID 和提交前缀筛选，置顶笔记也受约束。`--limit` 限制引用篇数。默认使用 `agent.tokens`（2000），同时受字符预算约束。
 
 ## dk index
 
-`dk index [--rebuild] [--embed] [--workers N] [--batch-size N] [--rate N] [--retry=N]`
+`dk index [--dry-run] [--rebuild] [--embed [--failed]] [--workers N] [--batch-size N] [--rate N] [--retry=N]`
 
-增量更新或重建全文索引。--embed 复用授权向量。并发、批量、每秒请求、重试默认 2、8、4、2。`dk index --global` 依次更新默认库与活动命名空间，跨空间操作不具备整体事务性。`--dry-run` 仅汇总当前进度。计划增加 `--failed`。
+增量更新或重建全文索引。--embed 复用授权向量。并发、批量、每秒请求、重试默认 2、8、4、2。`dk index --global` 依次更新默认库与活动命名空间，跨空间操作不具备整体事务性。`--dry-run` 仅汇总当前进度。`dk index --embed --failed` 只重试当前模型和版本下仍获授权且曾请求失败的分块。未发送的分块需用 `--embed` 继续。`--failed` 与 `--dry-run`、`--rebuild` 互斥。
 
 ## dk authorize
 
@@ -215,9 +217,9 @@ dk authorize -space dayknow --rerank --revoke
 
 ## dk export
 
-`dk export DIR [SPACE...]`
+`dk export DIR [SPACE...] [--format markdown|json] [--tags a,b] [--dry-run]`
 
-导出已发布 Markdown 到新目录。计划增加 --format markdown|json、--tags 和 --dry-run。
+导出包含全部指定标签的已发布笔记。默认每篇一个 Markdown 文件，JSON 写入新目录的 notes.json。`--dry-run` 只返回篇数，不创建目录。`--json` 仅改变命令回执。
 
 ## dk backup
 

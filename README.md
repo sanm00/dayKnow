@@ -45,7 +45,19 @@ dk context '写锁' --tokens 400 --json
 dk
 ```
 
-直接运行 `dk` 打开 TUI。按 `/` 搜索，方向键选择，Enter 查看，Tab 切换审核，详情页按 a 批准或 r 驳回。按 s 切换范围，p 输入空间名或 Git 路径，留空回到全局，i 查看索引与配置摘要，u 更新索引，q 退出。
+直接运行 `dk` 打开 TUI。按 `/` 搜索，方向键选择，Enter 查看，Tab 切换审核，详情页按 a 批准或 r 驳回。按 g 回全局、d 选默认、s 选私人、t 看用量、PgUp/PgDn 翻页，p 输入空间名或 Git 路径，留空回到全局，i 查看索引与配置摘要，u 更新索引，q 退出。
+
+宽屏 TUI 同时显示空间、结果和预览。本地搜索支持拼写纠正，“如何使用”类问题优先显示入门章节。`--exact` 跳过改写，`--no-color` 关闭高亮。`search.mode` 仅在指定 `--use-policy` 时生效，此时可能外发查询。
+
+```sh
+dk search "如何使用 DayKnow" --limit 3
+dk stats --tags
+dk stats --usage
+dk context --task T42 --limit 3
+dk export ./out --format json --tags guide --dry-run
+```
+
+`dk stats --usage` 汇总全库已报告 token，区分零值与未报告，仅供参考。`dk index -space web --embed --failed` 可重试此前失败且仍获授权的分块，可能计费。去掉 `--failed` 可继续所有未完成分块。
 
 ### 查看状态和配置
 

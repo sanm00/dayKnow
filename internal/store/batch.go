@@ -14,6 +14,7 @@ import (
 )
 
 type EmbedOptions struct {
+	FailedOnly                        bool
 	Workers, BatchSize, Rate, Retries int
 	Progress                          func(EmbedReport)
 }
@@ -74,6 +75,7 @@ func (l *limiter) pause(d time.Duration) {
 }
 
 type batchResult struct {
+	recordErr              error
 	size, requests, tokens int
 	err                    error
 }
@@ -98,7 +100,7 @@ func (s *Store) sendBatch(ctx context.Context, jobs []chunkJob, o EmbedOptions, 
 			}
 		}
 		result.requests++
-		vectors, tokens, e := client.Batch(ctx, input)
+		vectors, tokens, e := client.Batch(s.TrackUsage(ctx), input)
 		if e == nil {
 			result.tokens = tokens
 			result.err = s.saveVectors(ctx, jobs, vectors)
@@ -127,6 +129,9 @@ func (s *Store) saveVectors(ctx context.Context, jobs []chunkJob, vectors [][]fl
 			}
 			b, e := json.Marshal(vectors[i])
 			if e != nil {
+				return e
+			}
+			if _, e = tx.ExecContext(ctx, "DELETE FROM failed_chunks WHERE "+failedKey, s.space("embed"), n.owner, n.ID, n.Revision, j.digest); e != nil {
 				return e
 			}
 			if _, e = tx.ExecContext(ctx, "INSERT OR REPLACE INTO vectors VALUES(?,?,?,?,?,?)", s.space("embed"), n.owner, n.ID, n.Revision, j.digest, b); e != nil {
@@ -169,6 +174,15 @@ func (s *Store) runEmbeddings(ctx context.Context, notes []Note, o EmbedOptions)
 				continue
 			}
 			seen[digest] = true
+			if o.FailedOnly {
+				var found bool
+				if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM failed_chunks WHERE "+failedKey+")", s.space("embed"), n.owner, n.ID, n.Revision, digest).Scan(&found); err != nil {
+					return report, err
+				}
+				if !found {
+					continue
+				}
+			}
 			report.Total++
 			_, e := s.vector(ctx, *n, chunk)
 			if e == nil {
@@ -200,6 +214,11 @@ func (s *Store) runEmbeddings(ctx context.Context, notes []Note, o EmbedOptions)
 				result := s.sendBatch(runCtx, batch, o, gate)
 				if result.err != nil {
 					cancel(result.err)
+					if result.requests > 0 && ctx.Err() == nil {
+						if err := s.recordFailure(ctx, batch); err != nil {
+							result.recordErr = err
+						}
+					}
 				}
 				results <- result
 				if result.err != nil {
@@ -222,11 +241,13 @@ func (s *Store) runEmbeddings(ctx context.Context, notes []Note, o EmbedOptions)
 	}()
 	go func() { workers.Wait(); close(results) }()
 
+	var recordErr error
 	for result := range results {
 		report.Requests += result.requests
 		report.Retries += max(0, result.requests-1)
 		report.Tokens += result.tokens
 		if result.err != nil {
+			recordErr = errors.Join(recordErr, result.recordErr)
 			report.Failed += result.size
 		} else {
 			report.Ready += result.size
@@ -240,7 +261,28 @@ func (s *Store) runEmbeddings(ctx context.Context, notes []Note, o EmbedOptions)
 		return report, ctx.Err()
 	}
 	if first := context.Cause(runCtx); first != nil {
-		return report, fmt.Errorf("embedding failed for %d chunks: %w", report.Failed, first)
+		return report, fmt.Errorf("embedding failed for %d chunks: %w", report.Failed, errors.Join(first, recordErr))
 	}
 	return report, nil
+}
+
+const failedKey = "space=? AND owner=? AND id=? AND revision=? AND chunk=?"
+
+// Record only attempted batches, never the remaining unsubmitted queue.
+func (s *Store) recordFailure(ctx context.Context, jobs []chunkJob) error {
+	tx, e := s.db.BeginTx(ctx, nil)
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	for _, j := range jobs {
+		n := j.note
+		if !s.allowed(*n, "embed") {
+			continue
+		}
+		if _, e = tx.ExecContext(ctx, "INSERT OR IGNORE INTO failed_chunks VALUES(?,?,?,?,?)", s.space("embed"), n.owner, n.ID, n.Revision, j.digest); e != nil {
+			return e
+		}
+	}
+	return tx.Commit()
 }

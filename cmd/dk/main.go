@@ -25,6 +25,9 @@ var errStopReview = errors.New("review stopped")
 
 type object map[string]any
 type cli struct {
+	quiet, verbose, noColor, highlight, plain, english               bool
+	statsTags, statsTypes, statsVectors, usage                       bool
+	format                                                           string
 	filter                                                           store.NoteFilter
 	sortBy                                                           string
 	dryRun                                                           bool
@@ -111,8 +114,12 @@ func (c *cli) root() *cobra.Command {
 			}
 			return cmd.Help()
 		}
-		return tui.Run(cmd.Context(), c.options())
+		return tui.Run(cmd.Context(), c.options(), c.noColor)
 	}
+	r.PersistentFlags().BoolVar(&c.quiet, "quiet", false, "精简列表和搜索，关闭进度提示")
+	r.PersistentFlags().BoolVar(&c.verbose, "verbose", false, "在标准错误输出命令与范围")
+	r.PersistentFlags().BoolVar(&c.noColor, "no-color", false, "禁用颜色和终端样式")
+	r.MarkFlagsMutuallyExclusive("quiet", "verbose")
 	r.PersistentFlags().StringVar(&c.home, "home", os.Getenv("DAYKNOW_HOME"), "知识库目录（默认 ~/.dayknow）")
 	r.PersistentFlags().BoolVar(&c.json, "json", false, "结构化输出")
 	r.SetFlagErrorFunc(func(_ *cobra.Command, e error) error { return fmt.Errorf("%w: %v", store.ErrInvalid, e) })
@@ -134,10 +141,18 @@ func (c *cli) root() *cobra.Command {
 	r.AddCommand(c.importCommand())
 	add("backup DIR", "完整备份到新目录（包含个人知识）", 1, 1)
 	add("restore BACKUP DIR", "从可信备份恢复到新目录", 2, 2)
-	add("export DIR", "导出已发布 Markdown 到新目录", 1, 1)
+	ex := add("export DIR", "导出已发布内容到新目录", 1, 1)
+	ex.Flags().StringVar(&c.format, "format", "markdown", "markdown | json")
+	ex.Flags().StringSliceVar(&c.filter.Tags, "tags", nil, "包含所有指定标签")
+	ex.Flags().BoolVar(&c.dryRun, "dry-run", false, "只统计导出篇数")
 	space := add("space [NAME | create NAME | rename OLD NEW | rm NAME | restore NAME | claim NAME]", "列出、查看或管理空间", 0, 3)
 	space.Flags().BoolVar(&c.archived, "archived", false, "列出已归档空间")
-	add("stats", "查看总览或使用 -space NAME 查看向量化进度", 0, 0)
+	stats := add("stats", "查看总览或指定统计项", 0, 0)
+	stats.Flags().BoolVar(&c.statsTags, "tags", false, "按标签统计")
+	stats.Flags().BoolVar(&c.statsTypes, "types", false, "按类型统计")
+	stats.Flags().BoolVar(&c.statsVectors, "vectors", false, "汇总向量化进度")
+	stats.Flags().BoolVar(&c.usage, "usage", false, "整个知识库的远程请求与 token 计数，不接受空间参数")
+	stats.MarkFlagsMutuallyExclusive("tags", "types", "vectors", "usage")
 	add("init", "初始化知识库", 0, 0)
 	add("config [KEY [VALUE]]", "查看或修改本地配置", 0, 2)
 	add("status", "查看知识库、索引与向量状态", 0, 0)
@@ -191,12 +206,13 @@ func (c *cli) root() *cobra.Command {
 		f.StringSliceVar(&c.filter.Files, "files", nil, "包含任一关联文件")
 		f.StringVar(&c.filter.Lang, "lang", "", "zh | en（根据标题和正文估计）")
 	}
+	search.Flags().BoolVar(&c.usePolicy, "use-policy", false, "使用 search.mode 配置，可能外发查询及已授权片段")
 	search.Flags().IntVar(&c.offset, "offset", 0, "跳过前 N 篇")
 	search.Flags().BoolVar(&c.filter.Stale, "stale", false, "仅待复核")
 	search.Flags().IntVar(&c.snippet, "snippet", 240, "摘要字符上限 1..4000")
 	search.Flags().IntVar(&c.candidates, "rerank-candidates", 20, "重排候选数 2..100")
 	search.Flags().BoolVar(&c.explain, "explain", false, "显示请求模式、实际模式和降级")
-	search.Flags().BoolVar(&c.noTypo, "no-typo", false, "禁用本地拼写建议")
+	search.Flags().BoolVar(&c.noTypo, "no-typo", false, "禁用本地拼写纠正")
 	search.Flags().BoolVar(&c.exact, "exact", false, "严格关键词，禁用宽松匹配")
 	search.Flags().StringVar(&c.mode, "mode", "", "keyword | vector | hybrid | rerank")
 	search.Flags().BoolVar(&c.keyword, "keyword", false, "关键词检索")
@@ -214,10 +230,14 @@ func (c *cli) root() *cobra.Command {
 	con.Flags().BoolVar(&c.usePolicy, "use-policy", false, "本次任务使用 agent.retrieval 配置，可能外发查询和已授权片段")
 	con.Flags().BoolVar(&c.hybrid, "hybrid", false, "允许远程向量化本次任务查询")
 	con.Flags().BoolVar(&c.rerank, "rerank", false, "允许重排查询与已授权片段，需 --hybrid")
+	con.Flags().StringVar(&c.task, "task", "", "筛选关联任务")
+	con.Flags().StringVar(&c.commit, "commit", "", "筛选关联提交前缀")
+	con.Flags().IntVar(&c.limit, "limit", 0, "引用篇数上限")
 	con.Flags().IntVar(&c.tokens, "tokens", 0, "估算 token 上限")
 	con.Flags().StringSliceVar(&c.files, "files", nil, "关联文件优先")
 	con.Flags().IntVar(&c.budget, "budget", 0, "最大字符数")
 	idx := add("index", "更新检索索引", 0, 0)
+	idx.Flags().BoolVar(&c.embedding.FailedOnly, "failed", false, "仅重试之前失败的授权分块，需 --embed")
 	idx.Flags().BoolVar(&c.dryRun, "dry-run", false, "预览当前范围，不修改索引或调用模型")
 	idx.Flags().BoolVar(&c.embed, "embed", false, "为已授权正文生成向量")
 	idx.Flags().BoolVar(&c.rebuild, "rebuild", false, "重新索引全部可见笔记")
@@ -266,6 +286,34 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	defer s.Close()
+	ctx = s.TrackUsage(ctx)
+	cmd.SetContext(ctx)
+	c.fullID = c.fullID || !s.Config.Display.ShortID
+	c.noColor = c.noColor || s.Config.Display.Color == "never" || os.Getenv("NO_COLOR") != "" || !term.IsTerminal(int(os.Stdout.Fd()))
+	c.plain = !s.Config.Display.Markdown
+	c.english = s.Config.Display.Language == "en"
+	if cmd.Name() == "search" {
+		cfg := s.Config.Search
+		if !cmd.Flags().Changed("snippet") {
+			c.snippet = cfg.SnippetLength
+		}
+		if !cmd.Flags().Changed("rerank-candidates") {
+			c.candidates = cfg.Candidates
+		}
+		if !cmd.Flags().Changed("no-typo") {
+			c.noTypo = !cfg.Typo
+		}
+		c.highlight = cfg.Highlight && !c.noColor
+		if c.usePolicy {
+			c.rerank = cfg.Mode == "rerank"
+			c.hybrid = c.rerank || cfg.Mode == "hybrid"
+			c.vector = cfg.Mode == "vector"
+			if cmd.Flags().Changed("rerank-candidates") && !c.rerank {
+				return store.ErrInvalid
+			}
+		}
+	}
+
 	var arg string
 	if len(args) > 0 {
 		arg = args[0]
@@ -293,9 +341,12 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 	var data any
 	switch cmd.Name() {
 	case "space", "stats":
+		if c.statsTypes || c.statsTags || c.statsVectors || c.usage {
+			return c.statistics(ctx, s)
+		}
 		return c.spacesCommand(ctx, s, args, cmd.Name() == "stats")
 	case "export":
-		data, err = s.Export(ctx, c.scope, arg)
+		data, err = s.ExportSelected(ctx, c.scope, arg, c.format, c.filter, c.dryRun)
 	case "init":
 		return c.initialized(s)
 	case "config":
@@ -403,7 +454,7 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 				notes = notes[:min(c.limit, len(notes))]
 			}
 		}
-		if !c.json {
+		if !c.json && !c.quiet {
 			fmt.Printf("范围  %s · 显示 %d 篇\n", c.selection(), len(notes))
 			if len(notes) == 0 {
 				fmt.Println("没有匹配的知识。可用 dk space 查看空间。")
@@ -424,7 +475,7 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 	case "search":
 		return c.searchNotes(ctx, s, arg)
 	case "context":
-		data, err = s.BuildContext(ctx, store.ContextOptions{UsePolicy: c.usePolicy, Hybrid: c.hybrid, Rerank: c.rerank, Task: arg, Budget: c.budget, Tokens: c.tokens, Files: c.files})
+		data, err = s.BuildContext(ctx, store.ContextOptions{Limit: c.limit, Filter: c.filter, UsePolicy: c.usePolicy, Hybrid: c.hybrid, Rerank: c.rerank, Task: arg, Budget: c.budget, Tokens: c.tokens, Files: c.files})
 	}
 	if err != nil {
 		return err

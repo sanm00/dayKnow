@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -165,11 +166,28 @@ func Restore(ctx context.Context, src, dst string) error {
 
 // Export writes approved Markdown bodies only. No library permissions travel with them.
 func (s *Store) Export(ctx context.Context, scope, dst string) (int, error) {
+	return s.ExportSelected(ctx, scope, dst, "markdown", NoteFilter{}, false)
+}
+func (s *Store) ExportSelected(ctx context.Context, scope, dst, format string, f NoteFilter, dry bool) (int, error) {
+	if format != "markdown" && format != "json" {
+		return 0, ErrInvalid
+	}
 	notes, e := s.List(ctx, scope, false)
 	if e != nil {
 		return 0, e
 	}
+	notes = f.Select(notes)
+	if dry {
+		return len(notes), nil
+	}
 	e = newDirectory(dst, func(dir string) error {
+		if format == "json" {
+			b, err := json.MarshalIndent(append([]Note{}, notes...), "", "  ")
+			if err != nil {
+				return err
+			}
+			return writeNew(filepath.Join(dir, "notes.json"), b)
+		}
 		for _, n := range notes {
 			if err := ctx.Err(); err != nil {
 				return err

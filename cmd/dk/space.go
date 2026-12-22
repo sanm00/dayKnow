@@ -28,15 +28,15 @@ func (c *cli) options() store.Options {
 func (c *cli) selection() string {
 	var labels []string
 	if c.global {
-		labels = append(labels, "全局")
+		labels = append(labels, c.label("全局", "global"))
 	} else if c.def || !c.personal && len(c.spaces) == 0 {
-		labels = append(labels, "默认")
+		labels = append(labels, c.label("默认", "default"))
 	}
 	for _, s := range c.spaces {
 		labels = append(labels, "-space "+s)
 	}
 	if c.personal {
-		labels = append(labels, "私人")
+		labels = append(labels, c.label("私人", "personal"))
 	}
 	return safe(strings.Join(labels, " + "))
 }
@@ -53,6 +53,13 @@ func (c *cli) selectTarget(cmd *cobra.Command, args []string) error {
 		count++
 	}
 	explicit := count > 0 || c.global
+	if c.usage && explicit {
+		return store.ErrInvalid
+	}
+	if name == "context" {
+		c.filter.Task = c.task
+		c.filter.Commit = c.commit
+	}
 	if c.approveAll && (len(args) > 0 || c.batch || c.json || c.global || count != 1) {
 		return fmt.Errorf("%w: --approve-all 需要显式单空间与人工确认", store.ErrInvalid)
 	}
@@ -97,12 +104,12 @@ func (c *cli) selectTarget(cmd *cobra.Command, args []string) error {
 	}
 	if name == "search" {
 		selected := 0
-		for _, v := range []bool{c.keyword, c.vector, c.hybrid, c.rerank, c.mode != ""} {
+		for _, v := range []bool{c.keyword, c.vector, c.hybrid, c.rerank, c.mode != "", c.usePolicy} {
 			if v {
 				selected++
 			}
 		}
-		if selected > 1 {
+		if selected > 1 || c.usePolicy && c.exact {
 			return fmt.Errorf("%w: 请只选择一种检索模式", store.ErrInvalid)
 		}
 		switch c.mode {
@@ -117,7 +124,7 @@ func (c *cli) selectTarget(cmd *cobra.Command, args []string) error {
 			return store.ErrInvalid
 		}
 	}
-	if name == "search" && (c.snippet < 1 || c.snippet > 4000 || c.candidates < 2 || c.candidates > 100 || cmd.Flags().Changed("rerank-candidates") && !c.rerank) {
+	if name == "search" && (c.snippet < 1 || c.snippet > 4000 || c.candidates < 2 || c.candidates > 100 || cmd.Flags().Changed("rerank-candidates") && !c.rerank && !c.usePolicy) {
 		return store.ErrInvalid
 	}
 	if name == "search" || name == "context" {
@@ -125,6 +132,10 @@ func (c *cli) selectTarget(cmd *cobra.Command, args []string) error {
 	}
 	if c.sortBy != "" && c.sortBy != "updated" && c.sortBy != "title" || c.filter.Lang != "" && c.filter.Lang != "zh" && c.filter.Lang != "en" {
 		return store.ErrInvalid
+	}
+	if c.verbose {
+		fmt.Fprintf(cmd.ErrOrStderr(), "dk %s · %s\n", name, c.selection())
+		c.explain = true
 	}
 	if c.offset < 0 || c.limit < 0 || c.limit > 10000 {
 		return store.ErrInvalid

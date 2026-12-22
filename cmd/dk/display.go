@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/sanm00/dayKnow/internal/search"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -14,6 +14,12 @@ import (
 	"golang.org/x/term"
 )
 
+func (c *cli) label(zh, en string) string {
+	if c.english {
+		return en
+	}
+	return zh
+}
 func location(n store.Note) string {
 	if n.Space != "" {
 		return n.Space
@@ -51,7 +57,7 @@ func (c *cli) showNote(n store.Note) error {
 		return nil
 	}
 	body := safe(n.Content)
-	if term.IsTerminal(int(os.Stdout.Fd())) && os.Getenv("NO_COLOR") == "" {
+	if !c.noColor && !c.plain {
 		if rendered, e := glamour.Render(body, "dark"); e == nil {
 			body = rendered
 		}
@@ -61,62 +67,6 @@ func (c *cli) showNote(n store.Note) error {
 		fmt.Println()
 	}
 	return nil
-}
-
-var word = regexp.MustCompile(`[A-Za-z][A-Za-z0-9_]*`)
-
-// Suggest one moved letter only from visible titles. Never change a
-// remote query, or rewrite an identifier already present in a visible note.
-func suggest(ctx context.Context, s *store.Store, q string) string {
-	if strings.ContainsAny(q, "\"\x60_") || len(q) > 512 {
-		return ""
-	}
-	tokens := word.FindAllString(q, -1)
-	if len(tokens) != 1 || len(tokens[0]) < 5 || len(tokens[0]) > 40 {
-		return ""
-	}
-	token := strings.ToLower(tokens[0])
-	if hits, err := s.Strict(ctx, store.SearchOptions{Query: token, Limit: 1}); err != nil || len(hits) > 0 {
-		return ""
-	}
-	notes, e := s.List(ctx, "", false)
-	if e != nil {
-		return ""
-	}
-	vocab := map[string]string{}
-	for _, n := range notes {
-		if strings.Contains(strings.ToLower(n.Content), token) || strings.Contains(strings.ToLower(n.Title), token) {
-			return ""
-		}
-		for _, w := range word.FindAllString(n.Title, -1) {
-			vocab[strings.ToLower(w)] = w
-		}
-	}
-	match := ""
-	for candidate, original := range vocab {
-		if !movedLetter(token, candidate) {
-			continue
-		}
-		if match != "" && match != original {
-			return ""
-		}
-		match = original
-	}
-	return match
-}
-func movedLetter(a, b string) bool {
-	if len(a) != len(b) || a == b {
-		return false
-	}
-	for len(a) > 0 && a[0] == b[0] {
-		a = a[1:]
-		b = b[1:]
-	}
-	for len(a) > 0 && a[len(a)-1] == b[len(b)-1] {
-		a = a[:len(a)-1]
-		b = b[:len(b)-1]
-	}
-	return len(a) >= 2 && (a[1:]+a[:1] == b || b[1:]+b[:1] == a)
 }
 
 type resultRow struct {
@@ -185,6 +135,7 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 	o.Limit += c.offset
 	r := store.Results{Mode: "keyword", Warnings: []string{}}
 	var err error
+	suggestion, effective := "", q
 	requested := "keyword"
 	switch {
 	case c.exact:
@@ -206,7 +157,7 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 		}
 		r, err = s.Hybrid(ctx, o, c.rerank)
 	default:
-		r.Items, err = s.Search(ctx, o)
+		r.Items, suggestion, effective, err = s.Guided(ctx, o, !c.noTypo)
 	}
 	if err != nil {
 		return err
@@ -218,10 +169,7 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 	if r.Warnings == nil {
 		r.Warnings = []string{}
 	}
-	suggestion := ""
-	if !c.noTypo && r.Mode == "keyword" && !c.exact {
-		suggestion = suggest(ctx, s, q)
-	}
+
 	rows := make([]resultRow, 0, len(r.Items))
 	for i, h := range r.Items {
 		one, e := s.Owner(h.Note)
@@ -238,27 +186,42 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 		rows = append(rows, resultRow{h, section, c.offset + i + 1})
 	}
 	if c.json {
-		return json.NewEncoder(os.Stdout).Encode(object{"ok": true, "schema_version": 2, "data": rows, "mode": r.Mode, "warnings": r.Warnings, "meta": object{"query": q, "requested_mode": requested, "degraded": requested != r.Mode, "returned": len(rows), "suggestion": suggestion}})
+		return json.NewEncoder(os.Stdout).Encode(object{"ok": true, "schema_version": 2, "data": rows, "mode": r.Mode, "warnings": r.Warnings, "meta": object{"query": q, "requested_mode": requested, "degraded": requested != r.Mode, "returned": len(rows), "suggestion": suggestion, "effective_query": effective}})
 	}
-	if suggestion != "" {
-		fmt.Printf("你是否想搜索 %s？以下仍为原查询结果。\n", safe(suggestion))
+	if effective != q && !c.quiet {
+		if c.english {
+			fmt.Printf("Local search · %s\n", safe(effective))
+		} else {
+			fmt.Printf("本地检索词 · %s（--exact 使用原查询）\n", safe(effective))
+		}
 	}
 	for _, w := range r.Warnings {
 		message := map[string]string{"vector_unavailable": "向量不可用，已回退到关键词。请检查索引、授权或网络。", "insufficient_rerank_grants": "获授权的重排候选不足，保留混合排名。", "rerank_unavailable": "重排服务不可用，保留混合排名。"}[w]
-		if message == "" {
+		if message == "" || c.english {
 			message = w
 		}
 		fmt.Fprintln(os.Stderr, safe(message))
 	}
 	modes := map[string]string{"keyword": "关键词", "vector": "向量", "hybrid": "混合", "reranked": "混合 + 重排"}
-	fmt.Printf("范围  %s · %s检索 · 返回 %d 篇\n", c.selection(), modes[r.Mode], len(rows))
-	if len(rows) == 0 {
-		fmt.Println("无匹配结果。请检查拼写，或用 dk space 查看已发布知识。")
+	if !c.quiet {
+		if c.english {
+			fmt.Printf("Scope %s · %s · %d results\n", c.selection(), r.Mode, len(rows))
+		} else {
+			fmt.Printf("范围  %s · %s检索 · 返回 %d 篇\n", c.selection(), modes[r.Mode], len(rows))
+			if len(rows) == 0 {
+				fmt.Println("无匹配结果。请检查拼写，或用 dk space 查看已发布知识。")
+			}
+		}
 	}
 	if c.explain {
-		fmt.Printf("请求 %s · 实际 %s · 降级 %t\n", requested, r.Mode, requested != r.Mode)
+		fmt.Printf(c.label("请求 %s · 实际 %s · 降级 %t\n", "Requested %s · actual %s · degraded %t\n"), requested, r.Mode, requested != r.Mode)
 	}
+	mark := search.Highlighter(effective, c.highlight)
 	for i, h := range rows {
+		if c.quiet {
+			fmt.Printf("%s  %s\n", c.noteID(h.Note), safe(h.Title))
+			continue
+		}
 		source := location(h.Note)
 		if h.Source != "" {
 			source += " · " + h.Source
@@ -266,7 +229,7 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 		if h.Section != "" {
 			source += " › " + h.Section
 		}
-		fmt.Printf("\n%d. %s  [%s]\n   %s\n   %s\n", c.offset+i+1, safe(h.Title), c.noteID(h.Note), safe(source), safe(strings.Join(strings.Fields(h.Snippet), " ")))
+		fmt.Printf("\n%d. %s  [%s]\n   %s\n   %s\n", c.offset+i+1, mark(safe(h.Title)), c.noteID(h.Note), mark(safe(source)), mark(safe(strings.Join(strings.Fields(h.Snippet), " "))))
 	}
 	return nil
 }

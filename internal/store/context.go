@@ -15,6 +15,8 @@ type ContextOptions struct {
 	Hybrid, Rerank bool
 	// UsePolicy opts into the configured agent retrieval mode for this task.
 	UsePolicy bool
+	Filter    NoteFilter
+	Limit     int
 	Task      string
 	Files     []string
 	Tokens    int
@@ -45,8 +47,11 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 			result.Mode = "keyword"
 		}
 	}
-	if o.Budget < 0 || o.Tokens < 0 || o.Rerank && !o.Hybrid || o.Hybrid && strings.TrimSpace(o.Task) == "" {
+	if o.Limit < 0 || o.Limit > 10000 || o.Budget < 0 || o.Tokens < 0 || o.Rerank && !o.Hybrid || o.Hybrid && strings.TrimSpace(o.Task) == "" {
 		return ContextResult{}, ErrInvalid
+	}
+	if o.Tokens == 0 {
+		o.Tokens = s.Config.Agent.Tokens
 	}
 	if o.Budget == 0 {
 		o.Budget = s.Config.Budget
@@ -55,6 +60,7 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 	if e != nil {
 		return ContextResult{}, e
 	}
+	all = o.Filter.Select(all)
 	var notes []Note
 	seen := map[string]bool{}
 	add := func(n Note) {
@@ -82,11 +88,11 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 		var hits []Hit
 		if o.Hybrid {
 			var ranked Results
-			ranked, e = s.Hybrid(ctx, SearchOptions{Query: o.Task}, o.Rerank)
+			ranked, e = s.Hybrid(ctx, SearchOptions{Query: o.Task, Filter: o.Filter, Limit: o.Limit}, o.Rerank)
 			result.Mode, result.Warnings = ranked.Mode, ranked.Warnings
 			hits = ranked.Items
 		} else {
-			hits, e = s.Search(ctx, SearchOptions{Query: o.Task})
+			hits, e = s.Search(ctx, SearchOptions{Query: o.Task, Filter: o.Filter, Limit: o.Limit})
 		}
 		if e != nil {
 			return ContextResult{}, e
@@ -100,6 +106,10 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 	var b strings.Builder
 	units := 0
 	for _, n := range notes {
+		if o.Limit > 0 && len(result.Sources) >= o.Limit {
+			result.Truncated = true
+			break
+		}
 		// Recheck pinned and file-linked notes after waiting for remote search.
 		if o.Hybrid {
 			current, err := s.Get(ctx, n.ID, n.Scope)

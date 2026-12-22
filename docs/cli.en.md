@@ -2,7 +2,7 @@
 
 [简体中文](cli.md) · [README](../README.en.md)
 
-This is the target specification for a breaking redesign. Features marked “planned” are pending. Audit scripts before upgrading. Replace the old `--global` with `--default` and remove `--scope`. Existing global storage remains the default library.
+This version includes breaking changes. Audit scripts before upgrading. Replace the old `--global` with `--default` and remove `--scope`. Existing global storage remains the default library.
 
 [dk](#dk) · [dk init](#dk-init) · [dk config](#dk-config) · [dk status](#dk-status) · [dk doctor](#dk-doctor) · [dk space](#dk-space) · [dk stats](#dk-stats) · [dk new](#dk-new) · [dk add](#dk-add) · [dk import](#dk-import) · [dk review](#dk-review) · [dk edit](#dk-edit) · [dk rm](#dk-rm) · [dk ls](#dk-ls) · [dk show](#dk-show) · [dk search](#dk-search) · [dk context](#dk-context) · [dk index](#dk-index) · [dk authorize](#dk-authorize) · [dk export](#dk-export) · [dk backup](#dk-backup) · [dk restore](#dk-restore) · [dk mcp](#dk-mcp) · [dk help](#dk-help) · [dk completion](#dk-completion)
 
@@ -24,7 +24,7 @@ Global by default for `dk`, `ls`, `search`, `show`, `review`, `stats` and `statu
 
 ## Common flags and output
 
-`--home DIR` overrides `DAYKNOW_HOME` and `~/.dayknow`. Use `-h/--help` and `-v/--version` for help and version. `--json` keeps full IDs for automation. Unique hexadecimal prefixes of 8 to 32 characters work in the terminal. Extend ambiguous IDs. Planned flags include `--quiet`, `--verbose` and `--no-color`.
+`--home DIR` overrides `DAYKNOW_HOME` and `~/.dayknow`. Use `-h/--help` and `-v/--version` for help and version. `--json` keeps full IDs for automation. Unique hexadecimal prefixes of 8 to 32 characters work in the terminal. Extend ambiguous IDs. Use `--quiet` for compact lists, search results and hidden index progress. `--verbose` prints command and scope to stderr and explains searches. Choose one. `--no-color` and `NO_COLOR` disable styling.
 
 JSON envelopes contain `schema_version`, `ok`, `data` and `warnings`. Check `error.code` and `error.message` on failure. Exit codes are 0 success including empty or degraded results, 1 runtime or partial failure, 2 invalid arguments, 3 missing or invisible, 4 conflict. MCP uses stdio.
 
@@ -32,7 +32,7 @@ JSON envelopes contain `schema_version`, `ok`, `data` and `warnings`. Check `err
 
 `dk [SPACE...]`
 
-Open the TUI in a terminal or print help otherwise.
+The TUI shows spaces, results and preview side by side on wide terminals and stacks results and preview on narrow ones. Use `/` for live search, arrows to select, Enter for details, PgUp/PgDn to scroll. Use `g` for global, `d` for default, `s` for personal, `p` for a name or Git path, `t` for library usage, `i` for diagnostics and `u` to refresh selected indexes. Tab opens drafts. In details press a and type publish to approve, or r and enter a rejection reason. Press q to exit. Non-interactive runs print help.
 
 `SPACE` means one physical target. `SPACE...` denotes a combined read selection.
 
@@ -46,7 +46,7 @@ Initialize YAML, Markdown folders and SQLite without overwriting existing conten
 
 `dk config [KEY [VALUE]]`
 
-List, read or set configuration. Store only key variable names. Planned sections include search, display and agent.tokens.
+List, read or set configuration. Store only key variable names.
 
 ```sh
 dk config limit 10
@@ -60,7 +60,7 @@ dk config remote.rerank Qwen3-Reranker-4B
 dk config remote.timeout_seconds 30
 ```
 
-Planned settings only. The current YAML parser rejects unknown keys, so do not install this example yet.
+Merge these defaults into config.yaml. `display.language` selects zh or en for search summaries. Other prompts remain in Chinese. Color accepts auto or never. `search.mode` accepts keyword, vector, hybrid or rerank and applies only to `dk search --use-policy`. Explicit flags take priority.
 
 ```yaml
 search:
@@ -99,9 +99,9 @@ List active spaces or inspect private storage with `--personal`. Writes can crea
 
 ## dk stats
 
-`dk stats [SPACE...]`
+`dk stats [SPACE...] [--tags | --types | --vectors]`
 
-Inspect counts or vector progress for one named space. Planned breakdowns are `--tags`, `--types`, `--vectors` and `--usage`.
+`--tags` and `--types` count published notes. `--vectors` summarizes authorized chunks. Run `dk stats --usage` without space flags for library-wide request counts, responses with valid counts and reported tokens per endpoint. Personal requests and remote probes count too. Only totals are stored. Zero and unknown are distinct. Counters start with this version in index.sqlite and reset when deleting the file or restoring a backup. They are approximate, not billing records.
 
 ## Writing flags
 
@@ -165,11 +165,13 @@ Read formatted Markdown, raw text, links, metadata or a draft.
 
 ## dk search
 
-`dk search QUERY [SPACE...] [--mode keyword|vector|hybrid|rerank] [--limit N]`
+`dk search QUERY [SPACE...] [--mode keyword|vector|hybrid|rerank | --use-policy] [--limit N]`
 
 Local keyword search by default. Shortcuts are `--keyword`, `--vector`, `--hybrid` and `--rerank`. Rerank includes hybrid. Remote modes allow sending the query and reranking uses separately authorized snippets only. Check actual mode and warnings.
 
-`--exact` limits matching to strict keywords. `--no-typo` disables local title suggestions. `--snippet N` limits snippets (default 240), `--rerank-candidates N` controls rerank candidates (2–100, default 20) and `--explain` shows mode and fallback. Results display sources and sections. JSON v2 keeps full IDs. List and search support `--tags`, `--type`, `--task`, `--commit`, `--files`, `--lang` and `--offset N`. Match all tags, any file and a commit prefix. The zh/en heuristic detects Han characters in titles or text and can misclassify mixed-language documents.
+`--exact` limits matching to strict keywords. `--no-typo` disables local spelling corrections. `--snippet N` limits snippets (default 240), `--rerank-candidates N` controls rerank candidates (2–100, default 20) and `--explain` shows mode and fallback. Results display sources and sections. JSON v2 keeps full IDs. List and search support `--tags`, `--type`, `--task`, `--commit`, `--files`, `--lang` and `--offset N`. Match all tags, any file and a commit prefix. The zh/en heuristic detects Han characters in titles or text and can misclassify mixed-language documents.
+
+Local keyword searches correct a single unambiguous English word from visible titles or tags. “How to use DayKnow” prioritizes introductory sections. JSON preserves `meta.query` and `meta.effective_query`. `--exact` skips both changes. Highlighting only affects terminal output. `--use-policy` may send the original query and authorized excerpts remotely.
 
 ```sh
 dk search "DayKnow"
@@ -189,15 +191,15 @@ dk search SQLite --default --json
 
 ## dk context
 
-`dk context [QUERY] [--tokens N] [--budget N] [--files a,b] [--use-policy | --hybrid | --rerank]`
+`dk context [QUERY] [--task ID] [--commit SHA] [--limit N] [--tokens N] [--budget N] [--files a,b] [--use-policy | --hybrid | --rerank]`
 
-Build a cited brief within character and estimated token budgets. Apply keyword, hybrid or rerank preferences only via --use-policy. Planned filters include --task, --commit and --limit.
+Build a cited brief within character and estimated token budgets. Apply keyword, hybrid or rerank preferences only via --use-policy. Filter by task ID and commit prefix before ranking, including pinned notes. `--limit` caps citations. `agent.tokens` defaults to 2000. The character budget also applies.
 
 ## dk index
 
-`dk index [--rebuild] [--embed] [--workers N] [--batch-size N] [--rate N] [--retry=N]`
+`dk index [--dry-run] [--rebuild] [--embed [--failed]] [--workers N] [--batch-size N] [--rate N] [--retry=N]`
 
-Refresh or rebuild FTS. Reuse authorized vectors with --embed. Workers, batch, rate and retries default to 2, 8, 4 and 2. `dk index --global` processes default and active named spaces sequentially, without a cross-space transaction. `--dry-run` reports current progress only. Planned option: `--failed`.
+Refresh or rebuild FTS. Reuse authorized vectors with --embed. Workers, batch, rate and retries default to 2, 8, 4 and 2. `dk index --global` processes default and active named spaces sequentially, without a cross-space transaction. `--dry-run` reports current progress only. `dk index --embed --failed` retries only attempted failures still authorized for the current model and revision. It excludes unsent work. Use `--embed` alone to resume everything. Cannot combine `--failed` with `--dry-run` or `--rebuild`.
 
 ## dk authorize
 
@@ -215,9 +217,9 @@ dk authorize -space dayknow --rerank --revoke
 
 ## dk export
 
-`dk export DIR [SPACE...]`
+`dk export DIR [SPACE...] [--format markdown|json] [--tags a,b] [--dry-run]`
 
-Export published Markdown to a new folder. Planned flags include --format markdown|json, --tags and --dry-run.
+Export published notes matching every specified tag. The default writes one Markdown file per note. JSON writes notes.json in a new directory. `--dry-run` counts without creating a directory. `--json` controls the command response only.
 
 ## dk backup
 

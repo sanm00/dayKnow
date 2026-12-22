@@ -45,7 +45,19 @@ dk context 'locks' --tokens 400 --json
 dk
 ```
 
-The CLI prompts and TUI labels are currently in Chinese. In the TUI, press / to search, arrows to navigate, Enter for details and Tab for review. In draft details use a to approve or r to reject. Use s to switch scope, p to enter a space name or Git path (blank returns to global), i for diagnostics, u to refresh the index and q to quit.
+The CLI prompts and TUI labels are currently in Chinese. In the TUI, press / to search, arrows to navigate, Enter for details and Tab for review. In draft details use a to approve or r to reject. Use g for global, d for default, s for personal, t for usage, PgUp/PgDn to scroll, p to enter a space name or Git path (blank returns to global), i for diagnostics, u to refresh the index and q to quit.
+
+On wide terminals the TUI shows spaces, results and preview together. Local searches correct unambiguous spelling errors and prioritize introductory sections for “how to use” queries. Use `--exact` to skip rewriting or `--no-color` to disable highlighting. `search.mode` takes effect only with `--use-policy`, which can send queries remotely.
+
+```sh
+dk search "如何使用 DayKnow" --limit 3
+dk stats --tags
+dk stats --usage
+dk context --task T42 --limit 3
+dk export ./out --format json --tags guide --dry-run
+```
+
+`dk stats --usage` totals reported tokens across the library and distinguishes zero from missing counts. It is an estimate. Use `dk index -space web --embed --failed` to retry previously failed authorized batches. This may incur charges. Omit `--failed` to include unsent work.
 
 ### Inspect status and settings
 

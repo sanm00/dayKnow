@@ -34,7 +34,7 @@ func (s *Store) embedQuery(ctx context.Context, query string) ([]float64, error)
 	client := remote.Client{Config: s.Config.Remote}
 	m, _ := ctx.Value(queryMeterKey{}).(*QueryMeter)
 	if m == nil {
-		return client.Embed(ctx, query)
+		return client.Embed(s.TrackUsage(ctx), query)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err

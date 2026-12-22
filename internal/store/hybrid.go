@@ -66,8 +66,7 @@ func (s *Store) Authorize(ctx context.Context, n Note, purpose string, revoke bo
 				return e
 			}
 			if purpose == "embed" {
-				_, e = s.db.ExecContext(ctx, "DELETE FROM vectors WHERE owner=? AND id=?", current.owner, n.ID)
-				return e
+				return s.purgeVectors(ctx, current.owner, n.ID)
 			}
 			return nil
 		}
@@ -217,7 +216,7 @@ func (s *Store) Hybrid(ctx context.Context, o SearchOptions, rerank bool) (Resul
 			selected = append(selected, h)
 		}
 		if len(docs) > 1 {
-			order, e := (remote.Client{Config: s.Config.Remote}).Rank(ctx, o.Query, docs)
+			order, e := (remote.Client{Config: s.Config.Remote}).Rank(s.TrackUsage(ctx), o.Query, docs)
 			if e != nil {
 				result.Warnings = append(result.Warnings, "rerank_unavailable")
 			} else {

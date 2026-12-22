@@ -253,7 +253,7 @@ func (s *Store) Move(ctx context.Context, id, scope, rev string, restore bool) e
 					return e
 				}
 			}
-			if _, e = s.db.ExecContext(ctx, "DELETE FROM vectors WHERE owner=? AND id=?", k, id); e != nil {
+			if e = s.purgeVectors(ctx, k, id); e != nil {
 				return e
 			}
 		}

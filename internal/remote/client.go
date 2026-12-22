@@ -26,7 +26,14 @@ type Client struct {
 
 var ErrUnavailable = errors.New("remote unavailable or invalid response")
 
-func (c Client) post(ctx context.Context, path string, input, out any) error {
+type usageKey struct{}
+type Observer func(path string, tokens int, reported bool)
+
+func Observe(ctx context.Context, fn Observer) context.Context {
+	return context.WithValue(ctx, usageKey{}, fn)
+}
+
+func (c Client) post(ctx context.Context, path string, input, out any, usage *json.RawMessage) error {
 	cfg := c.Config
 	u, e := url.Parse(cfg.BaseURL)
 	if !cfg.Enabled || e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -47,6 +54,12 @@ func (c Client) post(ctx context.Context, path string, input, out any) error {
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
 	h := http.Client{Transport: c.Transport, Timeout: time.Duration(cfg.Timeout) * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if observe, _ := ctx.Value(usageKey{}).(Observer); observe != nil {
+		defer func() {
+			n, key := Tokens(*usage)
+			observe(path, n, key != "missing" && key != "invalid" && key != "unknown")
+		}()
+	}
 	resp, e := h.Do(req)
 	if e != nil {
 		if ctx.Err() != nil {
@@ -112,7 +125,7 @@ func (c Client) Batch(ctx context.Context, input []string) ([][]float64, int, er
 		}
 		Usage json.RawMessage
 	}
-	if e := c.post(ctx, "/embeddings", map[string]any{"model": c.Config.Embedding, "input": payload}, &out); e != nil {
+	if e := c.post(ctx, "/embeddings", map[string]any{"model": c.Config.Embedding, "input": payload}, &out, &out.Usage); e != nil {
 		return nil, 0, e
 	}
 	if len(out.Data) != len(input) {
@@ -174,12 +187,13 @@ func Cosine(a, b []float64) (float64, bool) {
 }
 func (c Client) Rank(ctx context.Context, q string, docs []string) ([]int, error) {
 	var out struct {
+		Usage   json.RawMessage
 		Results []struct {
 			Index *int
 			Score *float64 `json:"relevance_score"`
 		}
 	}
-	e := c.post(ctx, "/rerank", map[string]any{"model": c.Config.Rerank, "query": q, "documents": docs, "top_n": len(docs)}, &out)
+	e := c.post(ctx, "/rerank", map[string]any{"model": c.Config.Rerank, "query": q, "documents": docs, "top_n": len(docs)}, &out, &out.Usage)
 	if e != nil {
 		return nil, e
 	}
