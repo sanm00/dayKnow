@@ -9,12 +9,21 @@ import (
 	"unicode"
 )
 
+func (a Agent) Valid() bool {
+	return a.Retrieval == "keyword" || a.Retrieval == "hybrid" || a.Retrieval == "rerank"
+}
+func (a Agent) Modes() (hybrid, rerank bool) {
+	return a.Retrieval == "hybrid" || a.Retrieval == "rerank", a.Retrieval == "rerank"
+}
 func (c Config) Values() map[string]any {
 	r := c.Remote
-	return map[string]any{"version": c.Version, "limit": c.Limit, "budget": c.Budget, "remote.enabled": r.Enabled, "remote.base_url": r.BaseURL, "remote.api_key_env": r.KeyEnv, "remote.embedding": r.Embedding, "remote.rerank": r.Rerank, "remote.timeout_seconds": r.Timeout}
+	return map[string]any{"agent.retrieval": c.Agent.Retrieval, "version": c.Version, "limit": c.Limit, "budget": c.Budget, "remote.enabled": r.Enabled, "remote.base_url": r.BaseURL, "remote.api_key_env": r.KeyEnv, "remote.embedding": r.Embedding, "remote.rerank": r.Rerank, "remote.timeout_seconds": r.Timeout}
 }
 
 func (c Config) Validate() error {
+	if !c.Agent.Valid() {
+		return errors.New("agent.retrieval must be keyword, hybrid or rerank")
+	}
 	r := c.Remote
 	if c.Limit < 1 || c.Limit > 10000 || c.Budget < 1 || r.Timeout < 1 || r.Timeout > 86400 {
 		return errors.New("limit 1..10000, budget > 0, timeout_seconds 1..86400")
@@ -37,6 +46,8 @@ func (c *Config) Set(key, value string) error {
 	next := *c
 	var err error
 	switch key {
+	case "agent.retrieval":
+		next.Agent.Retrieval = value
 	case "limit":
 		next.Limit, err = strconv.Atoi(value)
 	case "budget":

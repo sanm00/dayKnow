@@ -17,6 +17,7 @@ type usage struct {
 	Endpoints                                    map[string]*calls
 }
 type calls struct {
+	UsageFields                                                map[string]map[string]int
 	Requests, ResponsesWithUsage, ReportedTokens, Zero, Failed int
 	ElapsedMs                                                  float64
 	Fields                                                     map[string]int
@@ -29,6 +30,7 @@ type meter struct {
 
 func (m *meter) RoundTrip(req *http.Request) (*http.Response, error) {
 	start := time.Now()
+	var shape map[string]string
 	tokens, field := 0, "failed"
 	defer func() {
 		m.mu.Lock()
@@ -49,6 +51,18 @@ func (m *meter) RoundTrip(req *http.Request) (*http.Response, error) {
 		m.totals.Requests++
 		c.ElapsedMs += float64(time.Since(start)) / 1e6
 		c.Fields[field]++
+		if c.UsageFields == nil {
+			c.UsageFields = map[string]map[string]int{}
+		}
+		for name, kind := range shape {
+			if c.UsageFields[name] == nil {
+				if len(c.UsageFields) >= 64 {
+					continue
+				}
+				c.UsageFields[name] = map[string]int{}
+			}
+			c.UsageFields[name][kind]++
+		}
 		switch field {
 		case "failed":
 			c.Failed++
@@ -76,6 +90,7 @@ func (m *meter) RoundTrip(req *http.Request) (*http.Response, error) {
 	var body struct{ Usage json.RawMessage }
 	if json.Unmarshal(raw, &body) == nil {
 		tokens, field = remote.Tokens(body.Usage)
+		shape = usageShape(body.Usage)
 	}
 	return resp, nil
 }

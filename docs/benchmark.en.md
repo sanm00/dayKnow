@@ -6,7 +6,7 @@ Run from the DayKnow source root with Go 1.25+. The first run may fetch Go depen
 
 ## Cross-provider retrieval baseline
 
-Run from the source root with Go 1.25+. The default uses a temporary library and [24 fixed bilingual cases](../internal/store/testdata/retrieval.tsv) without calling a model. At K=10, FTS5 / BM25 retrieves 15 targets, with **0.625** for both Recall@10 and MRR@10. This is the local keyword baseline. Run live to measure model scores.
+Run from the source root with Go 1.25+. The default uses a temporary library and [24 fixed bilingual cases](../internal/store/testdata/retrieval.tsv) without calling a model. At K=10, FTS5 / BM25 retrieves 17/24 targets in the top ten (Recall@10 0.7083, MRR@10 0.6667).
 
 ```sh
 ./scripts/benchmark.sh --k 10
@@ -28,7 +28,7 @@ Profiles run sequentially with stable fixture IDs and separate temporary indexes
 
 For real libraries append `--providers FILE --provider NAME` to the live command below. Each endpoint/model needs its own grants and cached vectors. Switching models may replace note or space grants. Prepare and run each profile separately if necessary, checking fingerprints, keyword ranks and degradation before comparing reports. Profile overrides apply only to this process.
 
-The optional `--extended` run keeps the same 24 notes and adds 96 bilingual paraphrases (120 questions total). Compare it separately. With `--live --rerank` a fresh run normally makes 485 billable requests.
+`--extended` adds 96 bilingual paraphrases. Local top-ten hits reach 78/120. `--reuse-query` requires `--live`. Modes share successful embeddings for identical queries, endpoints and models in memory until exit. For 120 questions with reranking, expect 245 requests instead of 485, or 242 instead of 482 with cached documents. Timings include cache hits. Disable reuse for latency comparisons.
 
 ## Try synthetic data first
 
@@ -76,3 +76,13 @@ Temporary data is removed by default. `--keep` creates an isolated library under
 - `Recall` averages the fraction of relevant IDs retrieved in the top K per query. `MRR` averages reciprocal first-hit ranks. `P95ms` includes network latency. K defaults to 10.
 - `Ranks` follows query order with 0 for misses and -1 for degradation. Metrics use `Valid` samples only. Check `Degraded` and `Warnings` before comparisons. For `vector_unavailable` check cache, grants and network. For `insufficient_rerank_grants` check candidate permissions. Avoid comparing different valid subsets.
 - `Usage` counts requests and recognized provider usage. Counts are partial when `ResponsesWithUsage` is below `Requests`. `Batch` is a subset for synthetic indexing. Avoid double counting and check billing with the provider. Reports omit keys, notes and query text.
+
+## Query cache and usage diagnostics
+
+Use `--keep` on the first run and `--reuse` on subsequent runs. This sends synthetic content and may incur charges.
+
+```sh
+./scripts/benchmark.sh --extended --live --rerank --keep --reuse-query
+```
+
+Per mode, `QueryRequests` counts query embedding calls, `QueryCacheHits` counts hits and `QueryNetworkMs` sums call duration in milliseconds. `--compare` requires matching `ReuseQuery`. In `Usage.Endpoints`, `UsageFields` counts types by field path, including `integer_zero`, `integer` and `decimal`, without field values. Zero or unknown usage does not imply free service.

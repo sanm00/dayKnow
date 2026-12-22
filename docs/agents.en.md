@@ -35,3 +35,16 @@ brief, err := client.BuildContext(ctx, dk.ContextOptions{
     Hybrid: true, Rerank: false,
 })
 ```
+
+## Agent retrieval preference
+
+`agent.retrieval` accepts `keyword` (default), `hybrid` or `rerank`. Configuration alone sends nothing. Use `--use-policy` only with permission to send this task query. Reranking also requires separate snippet grants.
+
+```sh
+dk config agent.retrieval rerank
+dk context "SQLite" -space web --use-policy --json
+```
+
+Policy selection excludes explicit `--hybrid` and `--rerank`. MCP `search_knowledge` and `get_context` accept `use_policy: true`. Restart after configuration changes. Hybrid requires `--allow-hybrid` at startup and reranking also requires `--allow-rerank`.
+
+In Go, inspect the preference with `Client.AgentModes()` and opt in per call with `ContextOptions{Task: "SQLite", UsePolicy: true}`.

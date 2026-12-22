@@ -25,7 +25,7 @@ var errStopReview = errors.New("review stopped")
 
 type object map[string]any
 type cli struct {
-	probe                           bool
+	probe, usePolicy                bool
 	embedding                       store.EmbedOptions
 	partial                         *store.EmbedReport
 	archived, batch, links          bool
@@ -167,6 +167,7 @@ func (c *cli) root() *cobra.Command {
 	mcp.Flags().BoolVar(&c.hybrid, "allow-hybrid", false, "允许工具显式选择远程查询向量化")
 	mcp.Flags().BoolVar(&c.rerank, "allow-rerank", false, "允许工具显式选择远程重排，需 --allow-hybrid")
 	con := add("context [QUERY]", "生成带引用的上下文", 0, 1, false)
+	con.Flags().BoolVar(&c.usePolicy, "use-policy", false, "本次任务使用 agent.retrieval 配置，可能外发查询和已授权片段")
 	con.Flags().BoolVar(&c.hybrid, "hybrid", false, "允许远程向量化本次任务查询")
 	con.Flags().BoolVar(&c.rerank, "rerank", false, "允许重排查询与已授权片段，需 --hybrid")
 	con.Flags().IntVar(&c.tokens, "tokens", 0, "估算 token 上限")
@@ -320,7 +321,7 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 			data, err = s.Search(ctx, o)
 		}
 	case "context":
-		data, err = s.BuildContext(ctx, store.ContextOptions{Hybrid: c.hybrid, Rerank: c.rerank, Task: arg, Budget: c.budget, Tokens: c.tokens, Files: c.files})
+		data, err = s.BuildContext(ctx, store.ContextOptions{UsePolicy: c.usePolicy, Hybrid: c.hybrid, Rerank: c.rerank, Task: arg, Budget: c.budget, Tokens: c.tokens, Files: c.files})
 	}
 	if err != nil {
 		return err

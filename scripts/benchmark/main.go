@@ -23,6 +23,7 @@ import (
 const fixturePath = "internal/store/testdata/retrieval.tsv"
 
 type options struct {
+	reuseQuery           bool
 	extended             bool
 	keep, reuse          bool
 	dir, output, history string
@@ -38,6 +39,8 @@ type question struct {
 	ids   []string
 }
 type score struct {
+	QueryCacheHits, QueryRequests          int
+	QueryNetworkMs                         float64
 	Top1, Top3, Top5, MeanMs, P50ms, P99ms float64
 	Valid, Degraded                        int
 	Recall, MRR                            float64
@@ -47,6 +50,7 @@ type score struct {
 	Warnings map[string]int
 }
 type report struct {
+	ReuseQuery          bool
 	DataDir             string           `json:",omitempty"`
 	Delta               map[string]delta `json:",omitempty"`
 	Baseline, Coverage  string
@@ -79,9 +83,10 @@ func main() {
 	flag.StringVar(&o.output, "output", "", "new JSON or Markdown report (.json or .md)")
 	flag.StringVar(&o.history, "compare", "", "compare against a previous single-run JSON report")
 	flag.BoolVar(&o.extended, "extended", false, "include 96 bilingual paraphrases in synthetic evaluation")
+	flag.BoolVar(&o.reuseQuery, "reuse-query", false, "reuse query embeddings within a live run (changes timing)")
 	flag.Parse()
 	o.keep = o.keep || o.dir != "" || o.reuse
-	if (o.keep || o.extended) && o.cases != "" || o.file != "" && (o.history != "" || strings.HasSuffix(o.output, ".md")) {
+	if o.reuseQuery && !o.live || (o.keep || o.extended) && o.cases != "" || o.file != "" && (o.history != "" || strings.HasSuffix(o.output, ".md")) {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -245,12 +250,17 @@ func run(ctx context.Context, o options) (report, error) {
 			modes = append(modes, "reranked")
 		}
 	}
+	r.ReuseQuery = o.reuseQuery
+	ctx, meter := store.MeasureQueries(ctx, o.reuseQuery)
 	failed := false
 	for _, mode := range modes {
+		hits, calls, ms := meter.Stats()
 		m, err := measure(ctx, s, qs, mode, o.k)
 		if err != nil {
 			return r, err
 		}
+		h, n, d := meter.Stats()
+		m.QueryCacheHits, m.QueryRequests, m.QueryNetworkMs = h-hits, n-calls, d-ms
 		r.Modes[mode] = m
 		if m.Degraded > 0 || m.MRR == 0 {
 			failed = true

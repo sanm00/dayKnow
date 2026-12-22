@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -48,7 +49,7 @@ func TestSynthetic(t *testing.T) {
 	http.DefaultTransport = fake{}
 	defer func() { http.DefaultTransport = old }()
 	r, e := run(t.Context(), options{k: 10, live: true, rerank: true})
-	if e != nil || !r.Passed || len(r.Modes) != 4 || r.Usage.Requests != 101 || r.Usage.ReportedTokens != 303 || r.Batch.Ready != 24 || r.Modes["keyword"].Recall != .625 {
+	if e != nil || !r.Passed || len(r.Modes) != 4 || r.Usage.Requests != 101 || r.Usage.ReportedTokens != 303 || r.Batch.Ready != 24 || r.Modes["keyword"].Recall < 17.0/24 {
 		t.Fatalf("%+v %+v %v", r, r.Usage, e)
 	}
 }
@@ -183,5 +184,52 @@ func TestExtended(t *testing.T) {
 	r, e := run(t.Context(), options{k: 10, extended: true})
 	if e != nil || r.Questions != 120 || r.Notes != 24 || r.Modes["keyword"].Valid != 120 || r.Usage != nil {
 		t.Fatal(r, e)
+	}
+	m := r.Modes["keyword"]
+	if m.Recall < 0.60 || m.MRR < 0.50 || m.Top1 < 0.45 {
+		t.Fatalf("extended keyword regression: recall %.4f MRR %.4f top1 %.4f", m.Recall, m.MRR, m.Top1)
+	}
+}
+
+func TestReuseQuery(t *testing.T) {
+	t.Chdir("../..")
+	t.Setenv("MOARK_API_KEY", "fake")
+	old := http.DefaultTransport
+	http.DefaultTransport = fake{}
+	defer func() { http.DefaultTransport = old }()
+	o := options{k: 10, live: true, rerank: true, keep: true, dir: t.TempDir()}
+	a, e := run(t.Context(), o)
+	if e != nil {
+		t.Fatal(e)
+	}
+	o.reuse = true
+	o.reuseQuery = true
+	b, e := run(t.Context(), o)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if b.Usage.Requests != 50 || b.Modes["vector"].QueryRequests != 24 || b.Modes["hybrid"].QueryCacheHits != 24 || b.Modes["reranked"].QueryCacheHits != 24 {
+		t.Fatal(b.Usage, b.Modes)
+	}
+	for name, m := range a.Modes {
+		if !slices.Equal(m.Ranks, b.Modes[name].Ranks) {
+			t.Fatal(name)
+		}
+	}
+	path := filepath.Join(o.dir, "old.json")
+	if saveReport(path, a) != nil || b.compare(path) == nil {
+		t.Fatal("mixed cache timings")
+	}
+	o.extended = true
+	c, e := run(t.Context(), o)
+	if e != nil || c.Usage.Requests != 242 || c.Usage.Endpoints["rerank"].Requests != 121 || c.Modes["reranked"].QueryCacheHits != 120 {
+		t.Fatal(e, c.Usage)
+	}
+}
+
+func TestUsageShape(t *testing.T) {
+	shape := usageShape(json.RawMessage(`{"total_tokens":0,"billed_units":{"search_units":1.2},"query":"SECRET","trace":[1,2],"bad key":0}`))
+	if shape["total_tokens"] != "integer_zero" || shape["billed_units.search_units"] != "decimal" || shape["query"] != "string" || shape["bad key"] != "" {
+		t.Fatal(shape)
 	}
 }

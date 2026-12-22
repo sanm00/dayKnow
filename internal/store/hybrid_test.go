@@ -79,6 +79,18 @@ func TestHybridPrivacy(t *testing.T) {
 	if brief.Mode != "reranked" || len(brief.Sources) != 3 || brief.Sources[0].Revision == "" {
 		t.Fatal(brief)
 	}
+	s.Config.Agent.Retrieval = "rerank"
+	before := calls
+	_, e = s.BuildContext(ctx, ContextOptions{Task: "写锁"})
+	check(e)
+	if calls != before {
+		t.Fatal("preference alone sent a query")
+	}
+	brief, e = s.BuildContext(ctx, ContextOptions{Task: "写锁", UsePolicy: true})
+	check(e)
+	if brief.Mode != "reranked" || calls != before+2 {
+		t.Fatal(brief, calls)
+	}
 	status = 429
 	brief, e = s.BuildContext(ctx, ContextOptions{Task: "写锁", Hybrid: true})
 	check(e)

@@ -232,9 +232,9 @@ The initial dependency download needs network access. The following commands req
 | `./scripts/evaluate.sh scale` | Measure import, sync, indexing and search with 100, 1,000 and 10,000 notes |
 | `./scripts/benchmark.sh` | Measure local keyword retrieval with K set to 10 by default |
 
-The script uses [24 fixed bilingual cases](internal/store/testdata/retrieval.tsv) in a temporary library that it removes on exit. It leaves your existing library untouched. FTS5 / BM25 retrieves 15 targets in the top ten, with **0.625** for both Recall@10 and MRR@10.
+The script uses [24 fixed bilingual cases](internal/store/testdata/retrieval.tsv) in a temporary library that it removes on exit. It leaves your existing library untouched. FTS5 / BM25 retrieves 17/24 targets in the top ten (Recall@10 0.7083, MRR@10 0.6667).
 
-The optional `--extended` run keeps the same 24 notes and adds 96 bilingual paraphrases (120 questions total). Compare it separately. With `--live --rerank` a fresh run normally makes 485 billable requests.
+`--extended` adds 96 bilingual paraphrases. Local top-ten hits reach 78/120. `--reuse-query` requires `--live`. Modes share successful embeddings for identical queries, endpoints and models in memory until exit. For 120 questions with reranking, expect 245 requests instead of 485, or 242 instead of 482 with cached documents. Timings include cache hits. Disable reuse for latency comparisons.
 
 ### Test synthetic cases with Moark
 
@@ -276,6 +276,15 @@ MCP defaults to local retrieval. Only when the user permits sending task queries
 Use `dk mcp -space web` for one space or `dk mcp -space web -space api --global` for read-only access across sources over stdio. Copy the [skill](skills/dayknow/SKILL.md) into your agent's skills directory. Go 1.25+ applications can import `github.com/sanm00/dayKnow`. See the [DevFlow example](examples/devflow/context.go) and [SDK, CLI and MCP contracts](docs/api.en.md). The SDK has no approval API.
 
 [Changelog](CHANGELOG.en.md) · [Roadmap](ROADMAP.en.md) · [Research](docs/research.en.md) · [Product draft](docs/product.en.md) · [Architecture draft](docs/architecture.en.md).
+
+### Agent retrieval preference
+
+`agent.retrieval` accepts `keyword` (default), `hybrid` or `rerank`. Configuration alone sends nothing. Use `--use-policy` only with permission to send this task query. Reranking also requires separate snippet grants.
+
+```sh
+dk config agent.retrieval rerank
+dk context "SQLite" -space web --use-policy --json
+```
 
 ## Community and license
 

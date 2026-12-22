@@ -20,7 +20,9 @@ type Results struct {
 	Warnings []string `json:"warnings"`
 }
 
-func (s *Store) Search(ctx context.Context, o SearchOptions) ([]Hit, error) { return s.keyword(ctx, o) }
+func (s *Store) Search(ctx context.Context, o SearchOptions) ([]Hit, error) {
+	return s.keyword(ctx, o, true)
+}
 func (s *Store) space(purpose string) string {
 	r := s.Config.Remote
 	model := r.Embedding
@@ -122,7 +124,7 @@ outer:
 				continue
 			}
 			if q == nil {
-				q, e = (remote.Client{Config: s.Config.Remote}).Embed(ctx, query)
+				q, e = s.embedQuery(ctx, query)
 				if e != nil {
 					break outer
 				}
@@ -151,7 +153,7 @@ func (s *Store) Hybrid(ctx context.Context, o SearchOptions, rerank bool) (Resul
 		return Results{}, ErrInvalid
 	}
 	o.Limit = max(20, limit*4)
-	hits, e := s.keyword(ctx, o)
+	hits, e := s.keyword(ctx, o, false)
 	if e != nil {
 		return Results{}, e
 	}
@@ -183,6 +185,14 @@ func (s *Store) Hybrid(ctx context.Context, o SearchOptions, rerank bool) (Resul
 			result.Items = append(result.Items, v.hit)
 		}
 	} else {
+		// A partial lexical match must not receive the same RRF vote as
+		// an exact match. Relax only when both strict and vector pools are empty.
+		if len(hits) == 0 {
+			result.Items, e = s.Search(ctx, o)
+			if e != nil {
+				return Results{}, e
+			}
+		}
 		result.Warnings = append(result.Warnings, "vector_unavailable")
 	}
 	if rerank && result.Mode == "hybrid" {

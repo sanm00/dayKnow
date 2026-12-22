@@ -4,6 +4,8 @@
 
 ## 1.1.0 (Unreleased)
 
+- Improve bilingual keyword fallback and add 120-query regression checks, benchmark query reuse, usage diagnostics and per-task Agent retrieval preferences.
+
 - Added `dk config` and `dk status`, initialization hints, SQLite integrity checks and note consistency diagnostics.
 - Added retained benchmarks, vector reuse, report deltas and per-endpoint usage. See the [measured baseline](docs/baseline.en.md).
 - Added opt-in hybrid context and structured citations to CLI, SDK and MCP. Remote requests remain off by default.

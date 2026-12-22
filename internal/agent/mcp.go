@@ -35,12 +35,25 @@ func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank bool) 
 		flags := r.GetArguments()
 		hybrid, hOK := flags["hybrid"].(bool)
 		rank, rOK := flags["rerank"].(bool)
+		if v, exists := flags["use_policy"]; exists {
+			policy, ok := v.(bool)
+			if !ok {
+				return false, false, dk.ErrInvalid
+			}
+			if policy {
+				if hybrid || rank {
+					return false, false, dk.ErrInvalid
+				}
+				hybrid, rank = c.AgentModes()
+			}
+		}
 		if (!hOK && flags["hybrid"] != nil) || (!rOK && flags["rerank"] != nil) || hybrid && !allowHybrid || rank && (!hybrid || !allowRerank) {
 			return false, false, dk.ErrInvalid
 		}
 		return hybrid, rank, nil
 	}
 	options := func(fields ...mcp.ToolOption) []mcp.ToolOption {
+		fields = append(fields, mcp.WithBoolean("use_policy", mcp.Description("Apply agent.retrieval only for an approved task, within server permissions")))
 		if allowHybrid {
 			fields = append(fields, mcp.WithBoolean("hybrid", mcp.Description("Send only an approved query to the embedding endpoint")))
 		}

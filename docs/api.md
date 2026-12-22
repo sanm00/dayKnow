@@ -116,3 +116,16 @@ brief, err := client.BuildContext(ctx, dk.ContextOptions{
     Hybrid: true, Rerank: false,
 })
 ```
+
+## Agent 检索偏好
+
+`agent.retrieval` 可选 `keyword`（默认）、`hybrid` 或 `rerank`。配置本身不会触发外发。仅在用户允许发送本次任务查询时加 `--use-policy`。重排还需片段单独授权。
+
+```sh
+dk config agent.retrieval rerank
+dk context "SQLite" -space web --use-policy --json
+```
+
+策略与显式 `--hybrid`、`--rerank` 互斥。 MCP 的 `search_knowledge` 和 `get_context` 支持 `use_policy: true`。更改配置后重启服务。混合检索要求启动参数 `--allow-hybrid`，重排还需 `--allow-rerank`。
+
+Go SDK 通过 `Client.AgentModes()` 读取偏好，通过 `ContextOptions{Task: "SQLite", UsePolicy: true}` 在本次调用使用。

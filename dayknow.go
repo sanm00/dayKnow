@@ -29,7 +29,10 @@ func Open(ctx context.Context, o Options) (*Client, error) {
 	}
 	return &Client{s}, nil
 }
-func (c *Client) Close() error { return c.s.Close() }
+
+// AgentModes reports the configured preference. It grants no outbound access.
+func (c *Client) AgentModes() (hybrid, rerank bool) { return c.s.Config.Agent.Modes() }
+func (c *Client) Close() error                      { return c.s.Close() }
 func (c *Client) Propose(ctx context.Context, p Proposal) (Note, error) {
 	if p.Scope == "personal" {
 		return Note{}, ErrInvalid

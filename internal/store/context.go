@@ -13,10 +13,12 @@ type ContextOptions struct {
 	// Hybrid permits sending Task to the embedding endpoint. Rerank also
 	// permits sending Task and independently authorized snippets for ranking.
 	Hybrid, Rerank bool
-	Task           string
-	Files          []string
-	Tokens         int
-	Budget         int // Maximum Unicode code points, including citations.
+	// UsePolicy opts into the configured agent retrieval mode for this task.
+	UsePolicy bool
+	Task      string
+	Files     []string
+	Tokens    int
+	Budget    int // Maximum Unicode code points, including citations.
 }
 type Citation struct {
 	ID       string `json:"id"`
@@ -34,6 +36,15 @@ type ContextResult struct {
 
 func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResult, error) {
 	var result ContextResult
+	if o.UsePolicy {
+		if o.Hybrid || o.Rerank {
+			return result, ErrInvalid
+		}
+		o.Hybrid, o.Rerank = s.Config.Agent.Modes()
+		if !o.Hybrid {
+			result.Mode = "keyword"
+		}
+	}
 	if o.Budget < 0 || o.Tokens < 0 || o.Rerank && !o.Hybrid || o.Hybrid && strings.TrimSpace(o.Task) == "" {
 		return ContextResult{}, ErrInvalid
 	}

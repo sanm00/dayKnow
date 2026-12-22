@@ -70,8 +70,8 @@ func (r *report) compare(path string) error {
 		return e
 	}
 	var old report
-	bad := errors.New("incompatible report: check baseline, coverage, modes and valid cases")
-	if json.Unmarshal(b, &old) != nil || !old.Passed || r.Baseline == "" || old.Baseline != r.Baseline || old.Coverage != r.Coverage || old.K != r.K || old.Questions != r.Questions || len(old.Modes) != len(r.Modes) {
+	bad := errors.New("incompatible report: check baseline, coverage, query reuse, modes and valid cases")
+	if json.Unmarshal(b, &old) != nil || old.ReuseQuery != r.ReuseQuery || !old.Passed || r.Baseline == "" || old.Baseline != r.Baseline || old.Coverage != r.Coverage || old.K != r.K || old.Questions != r.Questions || len(old.Modes) != len(r.Modes) {
 		return bad
 	}
 	d := map[string]delta{}
@@ -106,7 +106,7 @@ func saveReport(path string, v any) error {
 	if strings.HasSuffix(path, ".md") {
 		r := v.(report)
 		var b strings.Builder
-		fmt.Fprintf(&b, "# DayKnow · K=%d · Passed=%t\n\n|Mode|Valid|Degraded|Recall|MRR|Top1|Top3|Top5|Mean ms|P50|P95|P99|\n|---|---|---|---|---|---|---|---|---|---|---|---|\n", r.K, r.Passed)
+		fmt.Fprintf(&b, "# DayKnow · K=%d · Passed=%t · ReuseQuery=%t\n\n|Mode|Valid|Degraded|Recall|MRR|Top1|Top3|Top5|Mean ms|P50|P95|P99|\n|---|---|---|---|---|---|---|---|---|---|---|---|\n", r.K, r.Passed, r.ReuseQuery)
 		var names []string
 		for n := range r.Modes {
 			names = append(names, n)

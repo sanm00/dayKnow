@@ -74,6 +74,8 @@ Text output includes paths, the remote switch and a preview command. JSON retain
 
 ## dk config
 
+`agent.retrieval` accepts `keyword` (default), `hybrid` or `rerank`. Configuration alone sends nothing. Use `--use-policy` only with permission to send this task query. Reranking also requires separate snippet grants.
+
 `dk config` lists settings. Supply a key to read it and append a value to update it. Settings apply library-wide. Select another library with `--home`. Validated writes atomically replace the YAML and rewrite formatting and comments. Never supply a key value as a credential. Set `remote.api_key_env` to the variable name only.
 
 ```sh
@@ -83,7 +85,7 @@ dk config remote.timeout_seconds 30
 dk config remote.enabled
 ```
 
-Writable keys are `limit` (1–10000), `budget` (positive integer), `remote.enabled` (true/false), `remote.base_url` (HTTPS), `remote.api_key_env`, `remote.embedding`, `remote.rerank` and `remote.timeout_seconds` (1–86400). `version` is read-only.
+Writable keys are `agent.retrieval`, `limit` (1–10000), `budget` (positive integer), `remote.enabled` (true/false), `remote.base_url` (HTTPS), `remote.api_key_env`, `remote.embedding`, `remote.rerank` and `remote.timeout_seconds` (1–86400). `version` is read-only.
 
 ## dk status
 
@@ -288,6 +290,13 @@ dk search "OAuth login" -space web --hybrid --rerank --limit 5 --json
 
 ## dk context
 
+Policy selection excludes explicit `--hybrid` and `--rerank`.
+
+```sh
+dk config agent.retrieval rerank
+dk context "SQLite" -space web --use-policy --json
+```
+
 `dk context QUERY --hybrid` permits sending the task query. Add `--rerank` to rank authorized candidate snippets. File hints stay local. Pinned and file matches come first. `sources` records the ID, revision and location of complete citation headings. Budgets cover Markdown only. Check `mode`, `warnings` and `truncated` before citing.
 
 `dk context [QUERY] [--files a,b] [--tokens N] [--budget N]` builds cited Markdown for agents. Pinned and file-related notes precede keyword hits. Without a query it considers all visible current notes. Notes needing review are skipped.
@@ -345,6 +354,8 @@ dk authorize ID rerank -space web --revoke
 ```
 
 ## dk mcp
+
+MCP `search_knowledge` and `get_context` accept `use_policy: true`. Restart after configuration changes. Hybrid requires `--allow-hybrid` at startup and reranking also requires `--allow-rerank`.
 
 MCP defaults to local retrieval. Only when the user permits sending task queries, start `dk mcp -space web --allow-hybrid` and pass `hybrid: true` to `get_context` or `search_knowledge`. Reranking additionally requires `--allow-rerank` at launch and `rerank: true` per request. Only authorized snippets qualify. The server rejects requests beyond its startup permissions.
 

@@ -134,7 +134,7 @@ type Hit struct {
 	Snippet string `json:"snippet"`
 }
 
-func (s *Store) keyword(ctx context.Context, o SearchOptions) ([]Hit, error) {
+func (s *Store) keyword(ctx context.Context, o SearchOptions, relax bool) ([]Hit, error) {
 	keys, err := s.scopes(o.Scope)
 	if err != nil {
 		return nil, err
@@ -146,6 +146,20 @@ func (s *Store) keyword(ctx context.Context, o SearchOptions) ([]Hit, error) {
 	if o.Limit == 0 {
 		o.Limit = s.Config.Limit
 	}
+	hits, err := s.match(ctx, o, keys, q)
+	if !relax || err != nil || len(hits) > 0 {
+		return hits, err
+	}
+	for _, query := range search.Relaxed(o.Query) {
+		hits, err = s.match(ctx, o, keys, query)
+		if err != nil || len(hits) > 0 {
+			break
+		}
+	}
+	return hits, err
+}
+
+func (s *Store) match(ctx context.Context, o SearchOptions, keys []string, q string) ([]Hit, error) {
 	args := []any{q}
 	for _, key := range keys {
 		args = append(args, key)
@@ -173,17 +187,7 @@ func (s *Store) keyword(ctx context.Context, o SearchOptions) ([]Hit, error) {
 		if n.Revision != rev {
 			continue
 		}
-		snippet := strings.TrimSpace(n.Content)
-		for line := range strings.SplitSeq(n.Content, "\n") {
-			if strings.Contains(strings.ToLower(line), strings.ToLower(o.Query)) {
-				snippet = line
-				break
-			}
-		}
-		r := []rune(snippet)
-		if len(r) > 200 {
-			snippet = string(r[:200]) + "…"
-		}
+		snippet := search.Snippet(n.Content, o.Query, q)
 		s.fresh(ctx, &n)
 		n.Content = ""
 		out = append(out, Hit{n, snippet})

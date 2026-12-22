@@ -43,6 +43,12 @@ with tempfile.TemporaryDirectory() as home:
     draft = run("new", "Test", "-space", "first", "--file", "-", body="test")
     run("-space", "first", "edit", draft["id"], "--draft", "--file", "-", body="updated")
     assert run("review", "--space", "first", draft["id"])["content"] == "updated"
+    assert run("config","agent.retrieval")=="keyword"
+    assert run("config","agent.retrieval","rerank")=="rerank"
+    assert "warnings" not in run("context","hidden")
+    assert run("context","hidden","--use-policy")["warnings"]==["vector_unavailable"]
+    for args in (["config","agent.retrieval","invalid"],["context","hidden","--hybrid","--use-policy"]):
+        assert subprocess.run([binary,*args,"--json"],capture_output=True).returncode==2
     space = "smoke-target"
     for extra in ([], ["-space", "first", "--global","--allow-hybrid","--allow-rerank"]):
         with subprocess.Popen([binary, "mcp", "-space", space, *extra], text=True, stdin=subprocess.PIPE,
@@ -74,6 +80,8 @@ with tempfile.TemporaryDirectory() as home:
                     assert data["mode"]=="keyword" and "vector_unavailable" in data["warnings"]
                 else:
                     assert hybrid.get("isError"), hybrid
+            policy=send("tools/call", dict(name="get_context",arguments=dict(query="hidden", use_policy=True)), 9)
+            assert bool(policy.get("isError")) == (not extra), policy
             if extra:
                 assert names == reads
                 p.stdin.close()

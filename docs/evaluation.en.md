@@ -26,9 +26,11 @@ The [fixture](../internal/store/testdata/retrieval.tsv) has 12 Chinese and 12 En
 
 | Mode | Recall@10 | MRR@10 | P95 |
 |---|---:|---:|---:|
-| FTS5 / BM25 | 0.6250 | 0.6250 | 0.59 ms |
-| Vector | 1.0000 | 0.8472 | 7.61 ms |
-| RRF | 1.0000 | 0.9583 | 8.68 ms |
-| RRF + Rerank | 1.0000 | 0.8681 | 10.13 ms |
+| FTS5 / BM25 | 0.7083 | 0.6667 | 1.44 ms |
+| Vector | 1.0000 | 0.8472 | 8.71 ms |
+| RRF | 1.0000 | 0.9583 | 10.09 ms |
+| RRF + Rerank | 1.0000 | 0.8681 | 10.24 ms |
 
 Full-text search, cosine similarity and RRF use project code. A bilingual dictionary simulates vectors and the ranker uses similarity and word overlap. RRF ranked best here. This offline regression test cannot predict Moark quality, cost or network latency. CI checks Recall/MRR floors of 0.60/0.60 for keywords, 0.95/0.80 for vectors and reranking, and 0.95/0.90 for hybrid.
+
+The offline 120-query regression test requires Recall@10 ≥ 0.60, MRR@10 ≥ 0.50 and Top 1 ≥ 0.45. See the [measured results](baseline.en.md).

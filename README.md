@@ -232,9 +232,9 @@ go mod download
 | `./scripts/evaluate.sh scale` | 测试 100、1,000 和 10,000 篇笔记的导入、同步、索引与查询性能 |
 | `./scripts/benchmark.sh` | 测量本地关键词检索基线，默认 K 为 10 |
 
-脚本在临时库中使用[24 条固定中英文样本](internal/store/testdata/retrieval.tsv)，结束后自动清理，不访问现有知识库。FTS5 / BM25 在前十名中命中 15 条，Recall@10 和 MRR@10 均为 **0.625**。
+脚本在临时库中使用[24 条固定中英文样本](internal/store/testdata/retrieval.tsv)，结束后自动清理，不访问现有知识库。FTS5 / BM25 前十命中 17/24，Recall@10 为 0.7083，MRR@10 为 0.6667。
 
-可选的 `--extended` 沿用 24 篇笔记，新增 96 条中英文改写，共 120 条问题。请单独对比该组成绩。加上 `--live --rerank` 时，首次运行通常会产生 485 次可能计费的请求。
+`--extended` 新增 96 条中英文改写，本地前十命中 78/120。 `--reuse-query` 仅适用于 `--live`。同一次运行的各模式可复用相同端点、模型和查询的成功向量，退出即清空。120 题启用重排时，预计请求从 485 降到 245 次，已有文档缓存时从 482 降到 242 次。计时包含缓存命中，比较延迟时请关闭此选项。
 
 ### 用 Moark 验证合成样本
 
@@ -276,6 +276,15 @@ MCP 默认仅本地检索。只有用户允许外发任务查询时，才用 `dk
 启动 `dk mcp -space web` 访问单个空间，或用 `dk mcp -space web -space api --global` 只读访问多个来源，通过 stdio 接入。可参考[中文说明](skills/dayknow/SKILL.zh.md)，将 [Skill](skills/dayknow/SKILL.md) 复制到 Agent 的技能目录。Go 1.25+ 项目可导入 `github.com/sanm00/dayKnow`，参考 [DevFlow 示例](examples/devflow/context.go) 和 [SDK、CLI、MCP 契约](docs/api.md)。SDK 不包含人工审批接口。
 
 [更新记录](CHANGELOG.md) · [开发计划](ROADMAP.md) · [源码研究](docs/research.md) · [产品草案](docs/product.md) · [架构草案](docs/architecture.md)
+
+### Agent 检索偏好
+
+`agent.retrieval` 可选 `keyword`（默认）、`hybrid` 或 `rerank`。配置本身不会触发外发。仅在用户允许发送本次任务查询时加 `--use-policy`。重排还需片段单独授权。
+
+```sh
+dk config agent.retrieval rerank
+dk context "SQLite" -space web --use-policy --json
+```
 
 ## 社区与许可
 

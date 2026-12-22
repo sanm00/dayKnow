@@ -6,7 +6,7 @@
 
 ## 多服务商检索基线
 
-在源码根目录运行（Go 1.25+）。默认只用临时库和[固定的 24 条中英文样本](../internal/store/testdata/retrieval.tsv)，不调用模型。K=10 时，FTS5 / BM25 命中 15 条，Recall@10 和 MRR@10 均为 **0.625**。这是本地关键词基线，模型分数由你实际运行获得。
+在源码根目录运行（Go 1.25+）。默认只用临时库和[固定的 24 条中英文样本](../internal/store/testdata/retrieval.tsv)，不调用模型。K=10 时，FTS5 / BM25 前十命中 17/24，Recall@10 为 0.7083，MRR@10 为 0.6667。
 
 ```sh
 ./scripts/benchmark.sh --k 10
@@ -28,7 +28,7 @@ cp scripts/providers.example.yaml "$HOME/dayknow-providers.yaml"
 
 真实库可在下方命令追加 `--providers 文件 --provider 名称`。每个地址和模型需要自己的授权及向量缓存。单篇授权或空间授权切换模型时可能替换原授权，建议逐家准备、逐家运行，核对两份报告的指纹、关键词排名和降级计数后再比较。配置只在本次运行生效。
 
-可选的 `--extended` 沿用 24 篇笔记，新增 96 条中英文改写，共 120 条问题。请单独对比该组成绩。加上 `--live --rerank` 时，首次运行通常会产生 485 次可能计费的请求。
+`--extended` 新增 96 条中英文改写，本地前十命中 78/120。 `--reuse-query` 仅适用于 `--live`。同一次运行的各模式可复用相同端点、模型和查询的成功向量，退出即清空。120 题启用重排时，预计请求从 485 降到 245 次，已有文档缓存时从 482 降到 242 次。计时包含缓存命中，比较延迟时请关闭此选项。
 
 ## 先用合成样本
 
@@ -76,3 +76,13 @@ printf 'query\tids\n如何恢复数据库？\tID_A,ID_B\nSQLite 写锁\tID_C\n' 
 - `Recall` 为前 K 条命中相关 ID 比例的逐题均值，`MRR` 为首个命中排名倒数均值，`P95ms` 为检索延迟第 95 百分位，包含网络耗时。默认 K 为 10。
 - `Ranks` 按问题顺序记录首次命中位置，0 为未命中，-1 为降级。仅 `Valid` 样本参与统计。先检查 `Degraded` 和 `Warnings`。`vector_unavailable` 请查向量缓存、授权和网络，`insufficient_rerank_grants` 请核对候选授权。不同模式的有效样本不同时不宜直接比较。
 - `Usage` 统计请求数和服务返回的可识别用量。若 `ResponsesWithUsage` 小于 `Requests`，用量不完整。`Batch` 只列合成库建索引的子集，不能重复累加。费用以服务商账单为准。报告不含密钥、正文或查询文本。
+
+## 查询缓存与用量诊断
+
+首次用 `--keep` 留存合成库，后续可换成 `--reuse`。以下命令发送合成内容并可能计费。
+
+```sh
+./scripts/benchmark.sh --extended --live --rerank --keep --reuse-query
+```
+
+各模式的 `QueryRequests`、`QueryCacheHits`、`QueryNetworkMs` 分别记录查询向量调用数、缓存命中数和调用累计毫秒。`--compare` 要求 `ReuseQuery` 一致。`Usage.Endpoints` 下的 `UsageFields` 按字段路径统计类型次数，如 `integer_zero`、`integer` 和 `decimal`，不保存字段值。零值或未知用量都不能说明免费。
