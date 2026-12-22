@@ -322,3 +322,18 @@ DayKnow is distributed under the [MIT license](LICENSE). Keep the copyright and 
 ### Local retrieval regression
 
 Ordinary keyword search uses titles and Markdown headings to reorder the first 40 candidates and collapses identical bodies. Use `--exact` for strict matches or select a source with `-space`. Run `go test ./internal/store -run TestManualRetrieval -count=1 -v` to compare top-five hits and mean reciprocal rank for 12 questions against bilingual manuals in a temporary library offline.
+
+### Sync and duplicate reports
+
+Save one plan per destination, then replay it on demand. Changes create review drafts. Missing files stay in the library.
+
+
+```sh
+dk import ./docs -space web --sync
+dk sync -space web --dry-run
+dk sync -space web
+dk sync --global --dry-run
+dk duplicates --global --json
+```
+
+Group published notes with byte-identical bodies across selected spaces. The default is global. This command returns IDs, titles and sources without merging or deleting anything.

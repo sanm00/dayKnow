@@ -4,7 +4,7 @@
 
 This version includes breaking changes. Audit scripts before upgrading. Replace the old `--global` with `--default` and remove `--scope`. Existing global storage remains the default library.
 
-[dk](#dk) · [dk init](#dk-init) · [dk config](#dk-config) · [dk status](#dk-status) · [dk doctor](#dk-doctor) · [dk space](#dk-space) · [dk stats](#dk-stats) · [dk new](#dk-new) · [dk add](#dk-add) · [dk import](#dk-import) · [dk review](#dk-review) · [dk edit](#dk-edit) · [dk rm](#dk-rm) · [dk ls](#dk-ls) · [dk show](#dk-show) · [dk search](#dk-search) · [dk context](#dk-context) · [dk index](#dk-index) · [dk authorize](#dk-authorize) · [dk export](#dk-export) · [dk backup](#dk-backup) · [dk restore](#dk-restore) · [dk mcp](#dk-mcp) · [dk help](#dk-help) · [dk completion](#dk-completion)
+[dk](#dk) · [dk init](#dk-init) · [dk config](#dk-config) · [dk status](#dk-status) · [dk doctor](#dk-doctor) · [dk space](#dk-space) · [dk stats](#dk-stats) · [dk new](#dk-new) · [dk add](#dk-add) · [dk import](#dk-import) · [dk sync](#dk-sync) · [dk duplicates](#dk-duplicates) · [dk review](#dk-review) · [dk edit](#dk-edit) · [dk rm](#dk-rm) · [dk ls](#dk-ls) · [dk show](#dk-show) · [dk search](#dk-search) · [dk context](#dk-context) · [dk index](#dk-index) · [dk authorize](#dk-authorize) · [dk export](#dk-export) · [dk backup](#dk-backup) · [dk restore](#dk-restore) · [dk mcp](#dk-mcp) · [dk help](#dk-help) · [dk completion](#dk-completion)
 
 ## Selecting spaces
 
@@ -132,6 +132,29 @@ dk review -space dayknow --batch
 dk ls -space dayknow
 dk search "DayKnow"
 ```
+
+## dk sync
+
+`dk sync [SPACE...] [--dry-run]`
+
+Save one plan per destination, then replay it on demand. Changes create review drafts. Missing files stay in the library.
+
+
+```sh
+dk import ./docs -space web --sync
+dk sync -space web --dry-run
+dk sync -space web
+dk sync --global --dry-run
+dk duplicates --global --json
+```
+
+Omitting selectors syncs default only. `--global` skips spaces without plans and excludes personal unless explicitly added. `missing` identifies tracked files absent since the last successful scan. Older plans start tracking on their next successful non-preview run. An inaccessible root is an error. Paths are stored locally and appear in reports. Sync never requests embeddings. Once approved, unchanged chunks of the same authorized note and model reuse vectors. Run `dk index -space web --embed` for pending chunks.
+
+## dk duplicates
+
+`dk duplicates [SPACE...]`
+
+Group published notes with byte-identical bodies across selected spaces. The default is global. This command returns IDs, titles and sources without merging or deleting anything.
 
 ## dk review
 

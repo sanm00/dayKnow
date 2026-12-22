@@ -21,6 +21,8 @@ with tempfile.TemporaryDirectory() as home:
     assert run("config", "limit", "10") == 10
     assert run("status")["totals"]["published"] == 0
     assert "FTS5" in run("doctor")
+    assert run("sync", "--global", "--dry-run") == []
+    assert run("duplicates") == []
     assert run("config", "search.snippet_length", "80") == 80
     assert run("config", "display.color", "never") == "never"
     assert run("config", "agent.tokens") == 2000

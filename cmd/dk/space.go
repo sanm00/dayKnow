@@ -72,14 +72,14 @@ func (c *cli) selectTarget(cmd *cobra.Command, args []string) error {
 		if c.global || c.def || len(c.spaces) > 0 || c.personal && (len(args) > 0 || c.archived) {
 			return store.ErrInvalid
 		}
-	case "ls", "search", "show", "dk", "stats", "status", "review", "edit", "rm":
+	case "duplicates", "ls", "search", "show", "dk", "stats", "status", "review", "edit", "rm":
 		if (name == "edit" || name == "rm") && (count > 1 || c.global) {
 			return store.ErrInvalid
 		}
 		if !explicit {
 			c.global = true
 		}
-	case "context", "export", "index":
+	case "sync", "context", "export", "index":
 	case "mcp":
 		if c.personal != c.allowPersonal {
 			return fmt.Errorf("%w: 私人 MCP 需要同时指定 --personal --allow-personal", store.ErrInvalid)

@@ -4,7 +4,7 @@
 
 本版包含破坏性更改。升级前检查脚本，将旧 `--global` 改为 `--default`，移除 `--scope`。原有 global 数据继续作为默认空间读取。
 
-[dk](#dk) · [dk init](#dk-init) · [dk config](#dk-config) · [dk status](#dk-status) · [dk doctor](#dk-doctor) · [dk space](#dk-space) · [dk stats](#dk-stats) · [dk new](#dk-new) · [dk add](#dk-add) · [dk import](#dk-import) · [dk review](#dk-review) · [dk edit](#dk-edit) · [dk rm](#dk-rm) · [dk ls](#dk-ls) · [dk show](#dk-show) · [dk search](#dk-search) · [dk context](#dk-context) · [dk index](#dk-index) · [dk authorize](#dk-authorize) · [dk export](#dk-export) · [dk backup](#dk-backup) · [dk restore](#dk-restore) · [dk mcp](#dk-mcp) · [dk help](#dk-help) · [dk completion](#dk-completion)
+[dk](#dk) · [dk init](#dk-init) · [dk config](#dk-config) · [dk status](#dk-status) · [dk doctor](#dk-doctor) · [dk space](#dk-space) · [dk stats](#dk-stats) · [dk new](#dk-new) · [dk add](#dk-add) · [dk import](#dk-import) · [dk sync](#dk-sync) · [dk duplicates](#dk-duplicates) · [dk review](#dk-review) · [dk edit](#dk-edit) · [dk rm](#dk-rm) · [dk ls](#dk-ls) · [dk show](#dk-show) · [dk search](#dk-search) · [dk context](#dk-context) · [dk index](#dk-index) · [dk authorize](#dk-authorize) · [dk export](#dk-export) · [dk backup](#dk-backup) · [dk restore](#dk-restore) · [dk mcp](#dk-mcp) · [dk help](#dk-help) · [dk completion](#dk-completion)
 
 ## 选择空间
 
@@ -132,6 +132,29 @@ dk review -space dayknow --batch
 dk ls -space dayknow
 dk search "DayKnow"
 ```
+
+## dk sync
+
+`dk sync [SPACE...] [--dry-run]`
+
+每个目标空间保存一份同步计划，按需执行。变更生成待审草稿，源文件删除后保留原笔记。
+
+
+```sh
+dk import ./docs -space web --sync
+dk sync -space web --dry-run
+dk sync -space web
+dk sync --global --dry-run
+dk duplicates --global --json
+```
+
+省略范围只同步默认空间。`--global` 跳过无计划的空间，私人空间需显式加入。`missing` 表示上次成功扫描后消失的已跟踪文件，旧计划从下一次成功的非预览同步开始跟踪。根路径不可访问时报错。路径存于本地计划且出现在报告中。同步不会请求向量化。审核后，同一模型和获授权笔记中未变的分块可复用向量，用 `dk index -space web --embed` 处理剩余分块。
+
+## dk duplicates
+
+`dk duplicates [SPACE...]`
+
+在所选范围内按正文原始字节分组，默认检查全局已发布笔记。仅列出 ID、标题和来源，不合并或删除。
 
 ## dk review
 

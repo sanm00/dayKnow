@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -36,6 +37,7 @@ type ImportItem struct {
 	Error  string `json:"error,omitempty"`
 }
 type ImportReport struct {
+	Missing   int              `json:"missing"`
 	Embedding *ImportEmbedding `json:"embedding,omitempty"`
 	DryRun    bool             `json:"dry_run"`
 	Created   int              `json:"created"`
@@ -64,6 +66,7 @@ func ImportFiles(ctx context.Context, lib Options, paths []string, o ImportOptio
 }
 
 type syncPlan struct {
+	Files   map[string]string `json:",omitempty"`
 	Paths   []string
 	Options ImportOptions
 }
@@ -120,7 +123,8 @@ func (s *Store) Import(ctx context.Context, paths []string, o ImportOptions) (Im
 			b.report.Embedding = &ImportEmbedding{}
 		}
 		syncFile := filepath.Join(s.home, "sync", b.key+".json")
-		remember := o.Sync && len(paths) > 0 && !o.DryRun
+		remember := o.Sync && !o.DryRun
+		var previous map[string]string
 		if o.Sync && len(paths) == 0 {
 			raw, err := os.ReadFile(syncFile)
 			if err != nil {
@@ -130,6 +134,7 @@ func (s *Store) Import(ctx context.Context, paths []string, o ImportOptions) (Im
 			if err = json.Unmarshal(raw, &saved); err != nil || len(saved.Paths) == 0 {
 				return ErrInvalid
 			}
+			previous = saved.Files
 			paths = saved.Paths
 			o.Shallow, o.AllowDuplicates, o.Type, o.Tags = saved.Options.Shallow, saved.Options.AllowDuplicates, saved.Options.Type, saved.Options.Tags
 			o.Include, o.Exclude = saved.Options.Include, saved.Options.Exclude
@@ -181,6 +186,24 @@ func (s *Store) Import(ctx context.Context, paths []string, o ImportOptions) (Im
 				b.failure(path, e)
 			}
 		}
+		files := map[string]string{}
+		if o.Sync {
+			for _, item := range b.report.Items {
+				if item.Action != "duplicate" && item.ID != "" {
+					files[item.Path] = item.ID
+				}
+			}
+			for _, path := range slices.Sorted(maps.Keys(previous)) {
+				if _, ok := files[path]; ok {
+					continue
+				}
+				if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+					b.report.Missing++
+					b.report.Items = append(b.report.Items, ImportItem{Path: path, ID: previous[path], Action: "missing"})
+					files[path] = previous[path]
+				}
+			}
+		}
 		if b.report.Embedding != nil {
 			if err := b.planEmbeddings(); err != nil {
 				return err
@@ -195,7 +218,7 @@ func (s *Store) Import(ctx context.Context, paths []string, o ImportOptions) (Im
 				}
 				roots[i] = p
 			}
-			raw, e := json.Marshal(syncPlan{roots, o})
+			raw, e := json.Marshal(syncPlan{Paths: roots, Options: o, Files: files})
 			if e != nil {
 				return e
 			}

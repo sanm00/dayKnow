@@ -91,6 +91,10 @@ func main() {
 		if c.partial != nil {
 			response["data"] = c.partial
 		}
+		var syncFailure *syncError
+		if errors.As(err, &syncFailure) {
+			response["data"] = syncFailure.reports
+		}
 		var partial *importFailure
 		if errors.As(err, &partial) {
 			response["data"] = partial.report
@@ -139,6 +143,9 @@ func (c *cli) root() *cobra.Command {
 	r.PersistentFlags().BoolVar(&c.personal, "personal", false, "显式加入私人知识")
 	r.PersistentPreRunE = c.selectTarget
 	r.AddCommand(c.importCommand())
+	syncCmd := add("sync", "从已保存的来源增量导入草稿", 0, 0)
+	syncCmd.Flags().BoolVar(&c.dryRun, "dry-run", false, "只预览来源和变更")
+	add("duplicates", "查找已发布正文完全相同的笔记", 0, 0)
 	add("backup DIR", "完整备份到新目录（包含个人知识）", 1, 1)
 	add("restore BACKUP DIR", "从可信备份恢复到新目录", 2, 2)
 	ex := add("export DIR", "导出已发布内容到新目录", 1, 1)
@@ -252,6 +259,9 @@ func (c *cli) root() *cobra.Command {
 
 func (c *cli) run(cmd *cobra.Command, args []string) error {
 	ctx := cmd.Context()
+	if cmd.Name() == "sync" {
+		return c.syncFiles(ctx)
+	}
 	if cmd.Name() == "backup" || cmd.Name() == "restore" {
 		if c.global || len(c.spaces) > 0 {
 			return fmt.Errorf("%w: 备份和恢复作用于完整知识库", store.ErrInvalid)
@@ -340,6 +350,8 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 	}
 	var data any
 	switch cmd.Name() {
+	case "duplicates":
+		return c.duplicates(ctx, s)
 	case "space", "stats":
 		if c.statsTypes || c.statsTags || c.statsVectors || c.usage {
 			return c.statistics(ctx, s)

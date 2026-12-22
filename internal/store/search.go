@@ -41,6 +41,16 @@ func (s *Store) indexChange(ctx context.Context, n Note, replace, remove bool) e
 	if _, e = tx.ExecContext(ctx, "DELETE FROM docs WHERE owner=? AND id=?", n.owner, n.ID); e != nil {
 		return e
 	}
+	if !remove && n.Base != "" && s.permitted(n, "embed") {
+		// Carry forward only identical chunks of the same authorized note and model.
+		for _, chunk := range search.Chunks(n.Content) {
+			if _, e = tx.ExecContext(ctx, `INSERT OR IGNORE INTO vectors
+ SELECT space,owner,id,?,chunk,vec FROM vectors
+ WHERE space=? AND owner=? AND id=? AND revision=? AND chunk=?`, n.Revision, s.space("embed"), n.owner, n.ID, n.Base, hash([]byte(chunk))); e != nil {
+				return e
+			}
+		}
+	}
 	if !remove {
 		if _, e = tx.ExecContext(ctx, insertSQL, indexValues(n)...); e != nil {
 			return e
