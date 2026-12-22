@@ -178,6 +178,17 @@ func scopeName(key string) string {
 func (s *Store) path(dir, key, id string) string { return filepath.Join(s.home, dir, key, id+".md") }
 
 func (s *Store) Propose(ctx context.Context, p Proposal) (Note, error) {
+	return s.propose(ctx, p, false)
+}
+
+// ProposeTask serializes duplicate checks and draft creation across processes.
+func (s *Store) ProposeTask(ctx context.Context, p Proposal) (Note, error) {
+	if strings.TrimSpace(p.Task) == "" || p.Scope != "" && p.Scope != "project" {
+		return Note{}, ErrInvalid
+	}
+	return s.propose(ctx, p, true)
+}
+func (s *Store) propose(ctx context.Context, p Proposal, once bool) (Note, error) {
 	if err := ctx.Err(); err != nil {
 		return Note{}, err
 	}
@@ -209,7 +220,30 @@ func (s *Store) Propose(ctx context.Context, p Proposal) (Note, error) {
 		return Note{}, err
 	}
 	n := Note{Proposal: p, ID: fmt.Sprintf("%x", id), Status: "draft"}
-	err = s.mutate(ctx, func() error { var e error; n, e = s.saveDraft(keys[0], n, false); return e })
+	err = s.mutate(ctx, func() error {
+		if once {
+			for _, draft := range []bool{false, true} {
+				notes, e := s.List(ctx, p.Scope, draft)
+				if e != nil {
+					return e
+				}
+				for _, existing := range notes {
+					if existing.Task != p.Task || existing.Content != p.Content {
+						continue
+					}
+					if existing.Status == "rejected" || existing.Freshness != "current" && !draft {
+						return ErrConflict
+					}
+					// Return only the submitted fields and the original receipt.
+					n.ID, n.Revision, n.Status, n.Space = existing.ID, existing.Revision, existing.Status, existing.Space
+					return nil
+				}
+			}
+		}
+		var e error
+		n, e = s.saveDraft(keys[0], n, false)
+		return e
+	})
 	return n, err
 }
 func (s *Store) load(key, id string, draft bool) (Note, error) {

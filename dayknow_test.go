@@ -407,6 +407,10 @@ func TestTaskMemoryAcrossSessions(t *testing.T) {
 	if e != nil || len(r.Sources) != 1 {
 		t.Fatal(r, e)
 	}
+	guide, e := next.BuildContext(ctx, dk.ContextOptions{Task: "how to use daykown"})
+	if e != nil || !strings.Contains(guide.Markdown, "dk init") {
+		t.Fatal(guide, e)
+	}
 	ref := r.Sources[0]
 	current, e := next.VerifyCitation(ctx, ref)
 	if e != nil || current.ID != n.ID {

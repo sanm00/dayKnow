@@ -25,27 +25,60 @@ func suggest(ctx context.Context, s *Store, o SearchOptions) string {
 	if hits, err := s.Strict(ctx, SearchOptions{Scope: o.Scope, Filter: o.Filter, Query: token, Limit: 1}); err != nil || len(hits) > 0 {
 		return ""
 	}
-	notes, e := s.List(ctx, o.Scope, false)
+	// Read only indexed titles on a miss. Revalidate every plausible match
+	// against the approved Markdown before exposing a correction.
+	keys, e := s.scopes(o.Scope)
+	if e != nil || len(keys) == 0 {
+		return ""
+	}
+	args := make([]any, len(keys))
+	for i, k := range keys {
+		args[i] = k
+	}
+	rows, e := s.db.QueryContext(ctx, "SELECT owner,id,revision,title FROM docs WHERE owner IN (?"+strings.Repeat(",?", len(keys)-1)+") ORDER BY owner,id", args...)
 	if e != nil {
 		return ""
 	}
-	vocab := map[string]string{}
-	for _, n := range o.Filter.Select(notes) {
-		for _, w := range word.FindAllString(n.Title+" "+strings.Join(n.Tags, " "), 64) {
-			vocab[strings.ToLower(w)] = w
-		}
-	}
+	defer rows.Close()
 	match := ""
-	for candidate, original := range vocab {
-		if !nearWord(token, candidate) {
-			continue
-		}
-		if match != "" && match != original {
+	for rows.Next() {
+		var owner, id, rev, title string
+		if rows.Scan(&owner, &id, &rev, &title) != nil {
 			return ""
 		}
-		match = original
+		if !plausible(title, token) {
+			continue
+		}
+		n, e := s.load(owner, id, false)
+		if e != nil || n.Revision != rev {
+			continue
+		}
+		s.fresh(ctx, &n)
+		if !o.Filter.Match(n) {
+			continue
+		}
+		for _, w := range word.FindAllString(n.Title+" "+strings.Join(n.Tags, " "), 64) {
+			if !nearWord(token, strings.ToLower(w)) {
+				continue
+			}
+			if match != "" && !strings.EqualFold(match, w) {
+				return ""
+			}
+			match = w
+		}
+	}
+	if rows.Err() != nil {
+		return ""
 	}
 	return match
+}
+func plausible(title, token string) bool {
+	for w := range strings.FieldsSeq(title) {
+		if len(w) >= len(token)-1 && len(w) <= len(token)+1 && nearWord(token, strings.ToLower(w)) {
+			return true
+		}
+	}
+	return false
 }
 func movedLetter(a, b string) bool {
 	if len(a) != len(b) || a == b {

@@ -75,3 +75,30 @@ func TestReuseReviewedChunks(t *testing.T) {
 		t.Fatal(r, calls)
 	}
 }
+
+func TestConcurrentTaskRetries(t *testing.T) {
+	home := t.TempDir()
+	a, b := library(t, home, "api"), library(t, home, "api")
+	type result struct {
+		n Note
+		e error
+	}
+	results := make(chan result, 2)
+	for _, s := range []*Store{a, b} {
+		go func() {
+			n, e := s.ProposeTask(t.Context(), Proposal{Task: "T", Content: "same evidence"})
+			results <- result{n, e}
+		}()
+	}
+	one, two := <-results, <-results
+	must(t, one.e)
+	must(t, two.e)
+	if one.n.ID == "" || one.n.ID != two.n.ID {
+		t.Fatal(one, two)
+	}
+	drafts, e := a.List(t.Context(), "", true)
+	must(t, e)
+	if len(drafts) != 1 {
+		t.Fatal(len(drafts))
+	}
+}

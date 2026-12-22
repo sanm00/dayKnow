@@ -150,3 +150,9 @@ func (c *Client) VerifyCitation(ctx context.Context, ref Citation) (Note, error)
 	}
 	return n, nil
 }
+
+// ProposeTask returns a receipt keyed by project, task ID and exact body.
+// Retries leave existing metadata unchanged. Read published fields via Get.
+func (c *Client) ProposeTask(ctx context.Context, p Proposal) (Note, error) {
+	return c.s.ProposeTask(ctx, p)
+}

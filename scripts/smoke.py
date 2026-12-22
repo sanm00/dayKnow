@@ -117,6 +117,8 @@ with tempfile.TemporaryDirectory() as home:
             assert not result.get("isError"), result
             draft=json.loads(result["content"][0]["text"])
             assert draft["task"]=="T42" and draft["files"]==["main.go"] and draft["tags"]==["review"]
+            retry=send("tools/call",dict(name="propose_knowledge",arguments=dict(content="MCP draft",task="T42")),60)
+            assert json.loads(retry["content"][0]["text"])["id"]==draft["id"]
             assert run("search", "MCP") == []
             assert len(run("review")) == 2
             assert len(run("-space", space, "review")) == 1

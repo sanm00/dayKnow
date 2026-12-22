@@ -341,3 +341,7 @@ dk duplicates --global --json
 ### Agent 任务记忆
 
 用 `bash skills/install.sh codex /path/to/project` 安装共享技能，Claude Code 将 `codex` 替换为 `claude`。项目指令模板、MCP 与引用核验见[任务记忆指南](docs/agents.md)。
+
+### DevFlow 任务记忆
+
+[SDK 适配示例](examples/devflow/memory.go)跨指定空间读取已审核的任务引用，向选定的单个空间提交草稿。执行 `go test ./examples/devflow -run TestTaskMemory -v` 离线验证。

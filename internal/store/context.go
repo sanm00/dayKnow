@@ -97,9 +97,16 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 		if e != nil {
 			return ContextResult{}, e
 		}
+		documents := make(map[string]*Note, len(all))
+		for i := range all {
+			documents[all[i].identity()] = &all[i]
+		}
 		for _, h := range hits {
 			n := h.Note
 			n.Content = h.Snippet
+			if doc := documents[n.identity()]; !o.Hybrid && doc != nil && doc.Revision == n.Revision && strings.HasPrefix(h.Snippet, "#") {
+				n.Content = sectionSummary(doc.Content, h.Snippet)
+			}
 			add(n)
 		}
 	}
@@ -145,4 +152,24 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 	}
 	result.EstimatedTokens, result.Markdown = (units+3)/4, b.String()
 	return result, nil
+}
+
+// Include a bounded first line when a heading alone won the local ranking.
+func sectionSummary(body, heading string) string {
+	matched := false
+	for line := range strings.SplitSeq(body, "\n") {
+		line = strings.TrimSpace(line)
+		if !matched {
+			matched = line == heading
+			continue
+		}
+		if strings.HasPrefix(line, "#") {
+			break
+		}
+		if line != "" && !strings.HasPrefix(line, "```") && !strings.HasPrefix(line, "~~~") {
+			text := []rune(line)
+			return heading + "\n" + string(text[:min(len(text), 400)])
+		}
+	}
+	return heading
 }

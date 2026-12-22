@@ -52,18 +52,33 @@ func TestScale(t *testing.T) {
 			if rows != size {
 				t.Fatal(rows)
 			}
-			var times []time.Duration
+			var times, guided []time.Duration
 			for i := range 100 {
 				q := fmt.Sprintf("写锁 topic%d", i)
 				start = time.Now()
 				hits, e := db.Search(ctx, SearchOptions{Query: q})
 				must(t, e)
 				times = append(times, time.Since(start))
+				start = time.Now()
+				ranked, _, _, e := db.Guided(ctx, SearchOptions{Query: q}, true)
+				must(t, e)
+				guided = append(guided, time.Since(start))
+				if len(ranked) != len(hits) {
+					t.Fatal(q, len(ranked))
+				}
 				if len(hits) != min(10, size/100) {
 					t.Fatal(q, len(hits))
 				}
 			}
 			slices.Sort(times)
+			slices.Sort(guided)
+			start = time.Now()
+			missing, _, _, e := db.Guided(ctx, SearchOptions{Query: "nonexistent"}, true)
+			must(t, e)
+			if len(missing) != 0 {
+				t.Fatal("unexpected match")
+			}
+			t.Logf("N=%d guided_p95=%v typo_miss=%v", size, guided[94], time.Since(start))
 			t.Logf("N=%d import=%v publish=%v sync=%v rebuild=%v keyword_p95=%v", size, imported, approved, syncTime, rebuild, times[94])
 		})
 	}

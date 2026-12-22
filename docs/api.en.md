@@ -181,3 +181,9 @@ MCP `get_context` and `search_knowledge` accept a task ID (`task`), a commit pre
 ```json
 {"name":"propose_knowledge","arguments":{"task":"T42","type":"solution","tags":["sqlite"],"files":["store.go"],"content":"# SQLite\nKeep network calls outside write transactions."}}
 ```
+
+## DevFlow task memory
+
+The [SDK adapter](../examples/devflow/memory.go) reads approved task references across explicit spaces and writes a draft to one selected destination. Run `go test ./examples/devflow -run TestTaskMemory -v` for the offline workflow.
+
+`TaskMemory.Start` verifies citations. `Finish` uses `Client.ProposeTask` with a nonempty task ID. The same project, task ID and exact Markdown body share a receipt even across concurrent retries. MCP `propose_knowledge` uses this behavior when given a task. Existing metadata stays unchanged. Read the published version with `Get`. Rejected or stale matches return a conflict. Human review is still required.

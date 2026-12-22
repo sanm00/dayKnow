@@ -118,7 +118,11 @@ func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank, readO
 	})
 	if !readOnly && !opts.AllSpaces && !opts.IncludePersonal && len(opts.Spaces) == 1 && !opts.IncludeDefault {
 		add("propose_knowledge", "Submit a project draft for review", func(ctx context.Context, r request) (any, error) {
-			return c.Propose(ctx, dk.Proposal{Content: r.GetString("content", ""), Scope: "project", Task: r.GetString("task", ""), Commit: r.GetString("commit", ""), Type: r.GetString("type", "note"), Files: r.GetStringSlice("files", nil), Tags: r.GetStringSlice("tags", nil), ReviewAfter: r.GetString("review_after", "")})
+			submit := c.Propose
+			if _, hasTask := r.GetArguments()["task"]; hasTask {
+				submit = c.ProposeTask
+			}
+			return submit(ctx, dk.Proposal{Content: r.GetString("content", ""), Scope: "project", Task: r.GetString("task", ""), Commit: r.GetString("commit", ""), Type: r.GetString("type", "note"), Files: r.GetStringSlice("files", nil), Tags: r.GetStringSlice("tags", nil), ReviewAfter: r.GetString("review_after", "")})
 		}, body, mcp.WithString("task"), mcp.WithString("commit"), mcp.WithString("type"), mcp.WithString("review_after"), mcp.WithArray("files", mcp.WithStringItems()), mcp.WithArray("tags", mcp.WithStringItems()))
 		add("propose_update", "Submit a project revision for review", func(ctx context.Context, r request) (any, error) {
 			n, e := c.Get(ctx, r.GetString("id", ""))

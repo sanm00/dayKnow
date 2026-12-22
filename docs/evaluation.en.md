@@ -34,3 +34,13 @@ The [fixture](../internal/store/testdata/retrieval.tsv) has 12 Chinese and 12 En
 Full-text search, cosine similarity and RRF use project code. A bilingual dictionary simulates vectors and the ranker uses similarity and word overlap. RRF ranked best here. This offline regression test cannot predict Moark quality, cost or network latency. CI checks Recall/MRR floors of 0.60/0.60 for keywords, 0.95/0.80 for vectors and reranking, and 0.95/0.90 for hybrid.
 
 The offline 120-query regression test requires Recall@10 ≥ 0.60, MRR@10 ≥ 0.50 and Top 1 ≥ 0.45. See the [measured results](baseline.en.md).
+
+## Local heading ranking at scale
+
+Run `./scripts/evaluate.sh scale` for 100 queries at each size. The table reports one Linux run on short generated notes using Go store calls. It excludes process startup and network time. The last column measures a single absent English word. A typo miss scans indexed titles and verifies plausible candidates against published Markdown.
+
+| N | BM25 P95 (ms) | Guided P95 (ms) | Miss (ms) |
+|---:|---:|---:|---:|
+| 100 | 0.37 | 0.53 | 0.38 |
+| 1,000 | 0.88 | 1.12 | 2.06 |
+| 10,000 | 3.45 | 5.09 | 26.45 |

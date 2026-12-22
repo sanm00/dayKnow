@@ -153,3 +153,9 @@ MCP 的 `get_context` 和 `search_knowledge` 支持按 `task` 任务 ID、`commi
 ```json
 {"name":"propose_knowledge","arguments":{"task":"T42","type":"solution","tags":["sqlite"],"files":["store.go"],"content":"# SQLite\nKeep network calls outside write transactions."}}
 ```
+
+## DevFlow 任务记忆
+
+[SDK 适配示例](../examples/devflow/memory.go)跨指定空间读取已审核的任务引用，向选定的单个空间提交草稿。执行 `go test ./examples/devflow -run TestTaskMemory -v` 离线验证。
+
+`TaskMemory.Start` 核验引用，`Finish` 使用 `Client.ProposeTask` 并要求非空任务 ID。同一项目、任务 ID 与完全一致的 Markdown 正文共用回执，并发重试也生效。MCP 的 `propose_knowledge` 带任务时同样处理。重试不修改原有元数据，已发布内容用 `Get` 读取。已驳回或过期的匹配项返回冲突。草稿仍需人工审核。

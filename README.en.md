@@ -341,3 +341,7 @@ Group published notes with byte-identical bodies across selected spaces. The def
 ### Agent memory
 
 Install the shared Codex or Claude Code skill with `bash skills/install.sh codex /path/to/project` or substitute `claude`. See the [task memory guide](docs/agents.en.md) for project instructions, MCP and citation checks.
+
+### DevFlow task memory
+
+The [SDK adapter](examples/devflow/memory.go) reads approved task references across explicit spaces and writes a draft to one selected destination. Run `go test ./examples/devflow -run TestTaskMemory -v` for the offline workflow.

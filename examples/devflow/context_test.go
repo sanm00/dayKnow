@@ -87,3 +87,41 @@ func TestPolicyReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestTaskMemory(t *testing.T) {
+	ctx := t.Context()
+	task := TaskMemory{Home: t.TempDir(), Spaces: []string{"web", "api"}, TaskID: "T42", Files: []string{"db.go"}}
+	db, e := store.Open(ctx, store.Options{Home: task.Home, Spaces: []string{"web"}}, true)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+	if _, e = task.Finish(ctx, "other", "unauthorized"); e == nil {
+		t.Fatal("unexpected destination")
+	}
+	n, e := task.Finish(ctx, "web", "Use a transaction")
+	if e != nil || n.Status != "draft" {
+		t.Fatal(n, e)
+	}
+	retry, e := task.Finish(ctx, "web", n.Content)
+	if e != nil || retry.ID != n.ID || retry.Status != "draft" {
+		t.Fatal(retry, e)
+	}
+	if r, e := task.Start(ctx); e != nil || len(r.Sources) != 0 {
+		t.Fatal(r, e)
+	}
+	if e = db.Approve(ctx, n); e != nil {
+		t.Fatal(e)
+	}
+	if r, e := task.Start(ctx); e != nil || len(r.Sources) != 1 || r.Sources[0].ID != n.ID {
+		t.Fatal(r, e)
+	}
+	same, e := task.Finish(ctx, "web", n.Content)
+	if e != nil || same.ID != n.ID {
+		t.Fatal(same, e)
+	}
+	task.TaskID = "T43"
+	if r, e := task.Start(ctx); e != nil || len(r.Sources) != 0 {
+		t.Fatal(r, e)
+	}
+}
