@@ -123,7 +123,7 @@ dk review --global
 
 ### 1. 配置模型
 
-在 `~/.dayknow/config.yaml` 中更新已有的 `remote` 段，保留自己的其他设置。下面以 Moark 为例。用密钥管理器将 `MOARK_API_KEY` 注入运行 `dk` 的环境，`api_key_env` 只填变量名。**Moark 示例已用模拟响应测试，尚未用真实服务验证端点和模型 ID。** `base_url` 可改为自定义 HTTPS 地址。Embedding 和 Rerank 共用此地址和密钥，分别调用 `/embeddings` 和 `/rerank`。更换地址后，请重新核对授权并建立向量索引。
+在 `~/.dayknow/config.yaml` 中更新已有的 `remote` 段，保留自己的其他设置。下面以 Moark 为例。用密钥管理器将 `MOARK_API_KEY` 注入运行 `dk` 的环境，`api_key_env` 只填变量名。自动化测试使用模拟响应，另有用户提供的[真实模型基线](docs/baseline.md)。 `base_url` 可改为自定义 HTTPS 地址。Embedding 和 Rerank 共用此地址和密钥，分别调用 `/embeddings` 和 `/rerank`。更换地址后，请重新核对授权并建立向量索引。
 
 ```yaml
 version: 1
@@ -203,6 +203,8 @@ dk search "SQLite" --hybrid --rerank --limit 5 --json
 
 ## 数据与权限
 
+SQLite 损坏时仍可执行 `dk backup DIR`。从可信备份恢复到新目录时，若已发布笔记与审核记录不符，恢复会停止。保留原库，核对备份来源后重试。
+
 - 默认目录为 `~/.dayknow`，CLI 支持 `--home` 和 `DAYKNOW_HOME`。用 `dk backup` 一并保存配置、空间映射、同步来源、笔记和权限文件。手改已发布文件会导致审核摘要失效，请使用 edit。丢失 index.sqlite 后在每个项目重建，个人范围单独执行 `dk index --personal --rebuild`。
 - 访问旧版 Git 项目知识或核对提交文件时，用 `-space .` 或 `-space /path/to/repo`。同一仓库的 worktree 按 Git 公共目录共享知识，移动公共目录会改变标识。`web` 与 `./web` 是两个独立空间。纯名称空间没有关联仓库，无法核对 Git 文件版本。
 - 个人知识需要显式选择，SDK、MCP 和上下文不开放个人范围。能直接读写同一用户文件的程序仍需要系统沙箱。笔记应作为参考数据，发送给外部 Agent 前需另行核实授权。
@@ -217,6 +219,7 @@ dk search "SQLite" --hybrid --rerank --limit 5 --json
 ```sh
 go mod download
 ./scripts/benchmark.sh --k 10
+./scripts/benchmark.sh --extended
 ```
 
 首次下载依赖需要网络。以下命令均不调用远程模型，无需 API Key。
@@ -230,6 +233,8 @@ go mod download
 | `./scripts/benchmark.sh` | 测量本地关键词检索基线，默认 K 为 10 |
 
 脚本在临时库中使用[24 条固定中英文样本](internal/store/testdata/retrieval.tsv)，结束后自动清理，不访问现有知识库。FTS5 / BM25 在前十名中命中 15 条，Recall@10 和 MRR@10 均为 **0.625**。
+
+可选的 `--extended` 沿用 24 篇笔记，新增 96 条中英文改写，共 120 条问题。请单独对比该组成绩。加上 `--live --rerank` 时，首次运行通常会产生 485 次可能计费的请求。
 
 ### 用 Moark 验证合成样本
 

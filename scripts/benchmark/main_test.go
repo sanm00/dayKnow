@@ -164,3 +164,24 @@ func TestRetained(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestMissingKeyDoesNotReserveCache(t *testing.T) {
+	t.Setenv("MOARK_API_KEY", "")
+	o := options{live: true, k: 10, keep: true, dir: t.TempDir()}
+	t.Chdir("../..")
+	if _, e := run(t.Context(), o); e == nil {
+		t.Fatal("missing credential accepted")
+	}
+	entries, e := os.ReadDir(o.dir)
+	if e != nil || len(entries) > 0 {
+		t.Fatal(entries, e)
+	}
+}
+
+func TestExtended(t *testing.T) {
+	t.Chdir("../..")
+	r, e := run(t.Context(), options{k: 10, extended: true})
+	if e != nil || r.Questions != 120 || r.Notes != 24 || r.Modes["keyword"].Valid != 120 || r.Usage != nil {
+		t.Fatal(r, e)
+	}
+}

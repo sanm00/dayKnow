@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -208,5 +209,40 @@ func TestRepairAndIsolation(t *testing.T) {
 	must(t, e)
 	if len(h) != 1 || h[0].ID != other.ID {
 		t.Fatal(h)
+	}
+}
+
+func TestRecoveryWithoutIndex(t *testing.T) {
+	ctx := t.Context()
+	home := t.TempDir()
+	s, e := Open(ctx, Options{Home: home}, true)
+	must(t, e)
+	n := publish(t, s, Proposal{Scope: "global", Content: "SQLite recovery"})
+	must(t, s.Close())
+	must(t, os.WriteFile(filepath.Join(home, "index.sqlite"), []byte("broken index file"), 0600))
+	root := t.TempDir()
+	backup := filepath.Join(root, "backup")
+	must(t, BackupLibrary(ctx, Options{Home: home}, backup))
+	restored := filepath.Join(root, "restored")
+	must(t, Restore(ctx, backup, restored))
+	db := library(t, restored)
+	must(t, db.CheckIndex(ctx))
+	hits, e := db.Search(ctx, SearchOptions{Query: "recovery"})
+	must(t, e)
+	if len(hits) != 1 || hits[0].ID != n.ID {
+		t.Fatal(hits)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	failed := filepath.Join(root, "failed")
+	if !errors.Is(Restore(cancelled, backup, failed), context.Canceled) {
+		t.Fatal("ignored cancellation")
+	}
+	must(t, os.WriteFile(filepath.Join(backup, "notes", "global", n.ID+".md"), []byte("changed"), 0600))
+	if !errors.Is(Restore(ctx, backup, failed), ErrConflict) {
+		t.Fatal("accepted modified note")
+	}
+	if _, e = os.Stat(failed); !os.IsNotExist(e) {
+		t.Fatal("incomplete restore left behind")
 	}
 }

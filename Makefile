@@ -5,7 +5,7 @@ test:
 	go test ./...
 check: test
 	go vet ./...
-	test -z "$$(gofmt -l cmd internal *.go)"
+	test -z "$$(gofmt -l cmd internal examples scripts/benchmark *.go)"
 
 .PHONY: dist
 dist:

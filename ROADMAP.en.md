@@ -12,3 +12,5 @@
 | 1.1.0 | Space management, sync, review, retrieval validation, links and backups |
 
 See the [changelog](CHANGELOG.en.md) for delivered features and limitations.
+
+Before releasing 1.1.0, verify retrieval, model billing and cross-session agent use on approved real project data. Automated checks do not publish releases.

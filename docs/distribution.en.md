@@ -43,7 +43,7 @@ For example, on Linux x86-64 run the following from dist.
 
 ```sh
 stage=$(mktemp -d)
-tar -xzf dayknow_1.0.0_linux_amd64.tar.gz -C "$stage"
+tar -xzf dayknow_1.1.0_linux_amd64.tar.gz -C "$stage"
 mkdir -p "$HOME/.local/bin"
 install -m 755 "$stage/dk" "$HOME/.local/bin/dk"
 "$HOME/.local/bin/dk" --version
@@ -52,3 +52,16 @@ install -m 755 "$stage/dk" "$HOME/.local/bin/dk"
 Before release, run `go test -race ./...`, `python3 scripts/smoke.py bin/dk` and `go test -bench BenchmarkKeyword -benchmem .`. Verify CI and make sure the binaries and checksums come from the same commit.
 
 Packaging is local. The archives are unsigned and macOS builds are not notarized. Building archives does not create a release or publish a Git tag.
+
+## Distribution checks
+
+Use a full checkout containing the Homebrew-pinned revision. The upgrade script checks a legacy global draft, configuration, backup and restore in a temporary library. Packaging selects tracked documentation, skills and examples. The archive check verifies four SHA-256 digests and archive contents and runs the native binary.
+
+```sh
+make check build
+./scripts/upgrade-check.sh
+make dist
+./scripts/check-dist.sh
+```
+
+The Distribution checks workflow has read-only repository permissions. Trigger it manually or by pushing packaging changes to main. macOS additionally checks formula syntax. The formula remains pinned to 1.0.0. Confirm installation, signing, version and checksums separately before publication.

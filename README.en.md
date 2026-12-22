@@ -123,7 +123,7 @@ By default, `dk search` ranks keyword matches locally with BM25. Hybrid search a
 
 ### 1. Configure the models
 
-Update the existing `remote` section in `~/.dayknow/config.yaml` and keep your other settings. This example uses Moark. Supply `MOARK_API_KEY` through a secret manager in the environment running `dk`. Only the variable name goes in `api_key_env`. **Tests used simulated responses. The live Moark endpoints and model IDs are unverified.** Set `base_url` to a custom HTTPS endpoint if needed. Embedding and reranking share the URL and key and use `/embeddings` and `/rerank` respectively. After changing the URL, review grants and rebuild the vector index.
+Update the existing `remote` section in `~/.dayknow/config.yaml` and keep your other settings. This example uses Moark. Supply `MOARK_API_KEY` through a secret manager in the environment running `dk`. Only the variable name goes in `api_key_env`. Automated tests simulate responses. See the user-supplied [live baseline](docs/baseline.en.md). Set `base_url` to a custom HTTPS endpoint if needed. Embedding and reranking share the URL and key and use `/embeddings` and `/rerank` respectively. After changing the URL, review grants and rebuild the vector index.
 
 ```yaml
 version: 1
@@ -203,6 +203,8 @@ Use `--commit SHA --files path1,path2` on project notes and `--review-after YYYY
 
 ## Data and permissions
 
+If SQLite is damaged, `dk backup DIR` can still copy source files. Restoring a trusted backup to a new directory stops if published notes fail approval checks. Keep the original library and verify the backup before retrying.
+
 - The CLI defaults to `~/.dayknow`. Override it with `--home` or `DAYKNOW_HOME`. Use `dk backup` to include configuration, space mappings, sync sources, notes and permissions. Direct file edits invalidate approvals. Use edit instead. If index.sqlite is lost, rebuild in each project and separately run `dk index --personal --rebuild`.
 - Use `-space .` or `-space /path/to/repo` to access earlier Git project knowledge and verify committed files. Linked worktrees share a key derived from the Git common directory. Moving that directory changes the key. A bare name such as `web` is independent of `./web` and has no Git checkout for freshness checks.
 - Personal notes require an explicit scope and are unavailable to the SDK, MCP and context builder. Sandbox programs that can access your account's files. Treat retrieved content as untrusted data and obtain separate permission before forwarding it to remote agents.
@@ -217,6 +219,7 @@ For benchmarks alone, clone the repository and enter the `dayKnow` root with Go 
 ```sh
 go mod download
 ./scripts/benchmark.sh --k 10
+./scripts/benchmark.sh --extended
 ```
 
 The initial dependency download needs network access. The following commands require no API key and make no remote model calls.
@@ -230,6 +233,8 @@ The initial dependency download needs network access. The following commands req
 | `./scripts/benchmark.sh` | Measure local keyword retrieval with K set to 10 by default |
 
 The script uses [24 fixed bilingual cases](internal/store/testdata/retrieval.tsv) in a temporary library that it removes on exit. It leaves your existing library untouched. FTS5 / BM25 retrieves 15 targets in the top ten, with **0.625** for both Recall@10 and MRR@10.
+
+The optional `--extended` run keeps the same 24 notes and adds 96 bilingual paraphrases (120 questions total). Compare it separately. With `--live --rerank` a fresh run normally makes 485 billable requests.
 
 ### Test synthetic cases with Moark
 

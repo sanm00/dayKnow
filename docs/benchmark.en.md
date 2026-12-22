@@ -28,6 +28,8 @@ Profiles run sequentially with stable fixture IDs and separate temporary indexes
 
 For real libraries append `--providers FILE --provider NAME` to the live command below. Each endpoint/model needs its own grants and cached vectors. Switching models may replace note or space grants. Prepare and run each profile separately if necessary, checking fingerprints, keyword ranks and degradation before comparing reports. Profile overrides apply only to this process.
 
+The optional `--extended` run keeps the same 24 notes and adds 96 bilingual paraphrases (120 questions total). Compare it separately. With `--live --rerank` a fresh run normally makes 485 billable requests.
+
 ## Try synthetic data first
 
 ```sh

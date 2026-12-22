@@ -113,6 +113,24 @@ func copyLibrary(ctx context.Context, src, dst string, rebuild bool) error {
 			if !owner.IsDir() || !(projectID.MatchString(k) || k == "global" || k == "personal") {
 				return ErrInvalid
 			}
+			// List deliberately hides unapproved files. A restore must not
+			// silently lose published notes with broken approval receipts.
+			files, err := os.ReadDir(filepath.Join(dir, "notes", k))
+			if err != nil {
+				return err
+			}
+			for _, file := range files {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				id, ok := strings.CutSuffix(file.Name(), ".md")
+				if !ok || !validID.MatchString(id) {
+					continue
+				}
+				if _, err = db.load(k, id, false); err != nil {
+					return fmt.Errorf("%w: cannot verify published note %s", ErrConflict, id)
+				}
+			}
 			db.keys = []string{k}
 			if err = db.Index(ctx, scopeName(k), true); err != nil {
 				return err
@@ -122,6 +140,14 @@ func copyLibrary(ctx context.Context, src, dst string, rebuild bool) error {
 	})
 }
 
+// BackupLibrary copies source files even if the derived SQLite index cannot open.
+func BackupLibrary(ctx context.Context, opts Options, dst string) error {
+	s, e := openLibrary(ctx, opts, false)
+	if e != nil {
+		return e
+	}
+	return s.Backup(ctx, dst)
+}
 func (s *Store) Backup(ctx context.Context, dst string) error {
 	return s.mutate(ctx, func() error { return copyLibrary(ctx, s.home, dst, false) })
 }

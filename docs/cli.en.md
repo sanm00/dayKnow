@@ -388,6 +388,8 @@ dk space restore frontend
 
 ## dk restore
 
+If SQLite is damaged, `dk backup DIR` can still copy source files. Restoring a trusted backup to a new directory stops if published notes fail approval checks. Keep the original library and verify the backup before retrying.
+
 `dk restore BACKUP DIR` restores a trusted backup into a new directory and rebuilds full-text search offline. JSON returns the new path. It leaves the original library and default selection unchanged. Check sync paths and grants before use. Run `index --embed` separately per space if needed.
 
 ```sh

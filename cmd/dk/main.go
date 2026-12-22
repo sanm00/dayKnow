@@ -190,6 +190,12 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 		if c.global || len(c.spaces) > 0 {
 			return fmt.Errorf("%w: 备份和恢复作用于完整知识库", store.ErrInvalid)
 		}
+		if cmd.Name() == "backup" {
+			if e := store.BackupLibrary(ctx, c.options(), args[0]); e != nil {
+				return e
+			}
+			return c.print(args[0])
+		}
 		if cmd.Name() == "restore" {
 			if cmd.Flags().Changed("home") {
 				return store.ErrInvalid
@@ -222,9 +228,6 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 	switch cmd.Name() {
 	case "space", "stats":
 		return c.spacesCommand(ctx, s, args, cmd.Name() == "stats")
-	case "backup":
-		err = s.Backup(ctx, arg)
-		data = arg
 	case "export":
 		data, err = s.Export(ctx, c.scope, arg)
 	case "init":

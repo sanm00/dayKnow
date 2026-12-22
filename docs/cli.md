@@ -388,6 +388,8 @@ dk space restore frontend
 
 ## dk restore
 
+SQLite 损坏时仍可执行 `dk backup DIR`。从可信备份恢复到新目录时，若已发布笔记与审核记录不符，恢复会停止。保留原库，核对备份来源后重试。
+
 `dk restore BACKUP DIR` 从可信备份恢复到新目录，并离线重建全文索引。JSON 返回新路径。不会切换默认库，也不会覆盖原库。使用前检查同步路径和授权。需要向量时再按空间运行 `index --embed`。
 
 ```sh

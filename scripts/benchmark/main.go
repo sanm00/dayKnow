@@ -23,6 +23,7 @@ import (
 const fixturePath = "internal/store/testdata/retrieval.tsv"
 
 type options struct {
+	extended             bool
 	keep, reuse          bool
 	dir, output, history string
 	file, names          string
@@ -77,9 +78,10 @@ func main() {
 	flag.StringVar(&o.dir, "data-dir", "", "parent for retained synthetic runs")
 	flag.StringVar(&o.output, "output", "", "new JSON or Markdown report (.json or .md)")
 	flag.StringVar(&o.history, "compare", "", "compare against a previous single-run JSON report")
+	flag.BoolVar(&o.extended, "extended", false, "include 96 bilingual paraphrases in synthetic evaluation")
 	flag.Parse()
 	o.keep = o.keep || o.dir != "" || o.reuse
-	if o.keep && o.cases != "" || o.file != "" && (o.history != "" || strings.HasSuffix(o.output, ".md")) {
+	if (o.keep || o.extended) && o.cases != "" || o.file != "" && (o.history != "" || strings.HasSuffix(o.output, ".md")) {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -125,6 +127,16 @@ func run(ctx context.Context, o options) (report, error) {
 	opt := store.Options{Home: o.home}
 	synthetic := o.cases == ""
 	if synthetic {
+		// Fail before creating a retained library if no credentials are available.
+		if o.live {
+			key := config.Default().Remote.KeyEnv
+			if o.remote.Enabled {
+				key = o.remote.KeyEnv
+			}
+			if os.Getenv(key) == "" {
+				return r, errors.New("missing API key")
+			}
+		}
 		dir, cleanup, e := libraryDir(o)
 		if e != nil {
 			return r, e
@@ -179,6 +191,12 @@ func run(ctx context.Context, o options) (report, error) {
 	if synthetic && len(notes) != len(qs) {
 		return r, errors.New("unexpected synthetic notes")
 	}
+	if o.extended {
+		qs, e = extend(qs)
+		if e != nil {
+			return r, e
+		}
+	}
 	r.Notes = len(notes)
 	r.Questions = len(qs)
 	known := map[string]bool{}
@@ -217,7 +235,7 @@ func run(ctx context.Context, o options) (report, error) {
 			if err != nil {
 				return r, err
 			}
-			if batch.Ready != len(qs) {
+			if batch.Ready != len(notes) {
 				return r, errors.New("incomplete fixture index")
 			}
 		}

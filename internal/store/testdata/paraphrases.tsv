@@ -1,0 +1,25 @@
+id	zh1	zh2	en1	en2
+01	SQLite 写入阻塞怎么办	持有写锁时事务应该多长	Reduce SQLite writer contention	How long should write transactions last?
+02	还原 SQLite 需要哪种备份	如何保证恢复数据的一致性	Restore SQLite safely	Which snapshot should a database restore use?
+03	数据库备份要保留什么日志	制作备份时能删掉事务日志吗	What should accompany a database backup?	Keep transaction logs during backup
+04	API 凭证泄露后怎么处理	发现令牌外泄应立即做什么	Compromised API credentials	What needs rotation after a leak?
+05	登录凭证失效了怎么办	令牌到期如何更新凭证	Renew login credentials on token expiry	How do I refresh my sign-in credentials?
+06	授权回调需要校验什么参数	如何验证 OAuth state	OAuth callback validation	Which parameter must the callback verify?
+07	Git 多个工作树共用哪个目录	不同检出目录如何共享 Git 元数据	Common Git directory across checkouts	What do linked worktrees share?
+08	分支合并前冲突怎么处理	合并代码时要先解决什么	Git merge conflict resolution	Before merging branches what must be resolved?
+09	收到 429 应如何重试	限流响应的退避策略	Too many requests retry strategy	Exponential delay after HTTP 429
+10	网络超时如何单独配置连接期限	建连阶段需要独立的截止时间吗	Independent network connection deadline	Separate dialing deadline from other timeouts
+11	切换嵌入模型还能复用旧向量吗	修改笔记后向量缓存如何隔离	Embedding cache invalidation across models	Which version identifies a cached vector?
+12	中文检索使用哪种全文索引	SQLite FTS5 能搜索汉字吗	Chinese full text search support	Which SQLite index handles Chinese?
+13	如何避免数据库死锁	多个锁的获取顺序应该一致吗	Prevent database deadlocks	Consistent lock acquisition order
+14	误删文件如何找回	恢复删除的文档要用哪种快照	Recover files from read-only snapshot	Accidentally removed a file
+15	备份归档如何保护数据	备份存储是否需要加密	Secure backup archives	Where should backup archives be stored?
+16	如何限制接口密钥的权限	API 密钥最小权限原则	Scope an API credential	Least privilege for API keys
+17	登录之前访问令牌过期了怎么办	如何在登录前更新 access token	Access token renewal before login	What expires before signing in?
+18	移动端 OAuth 登录要用哪个扩展	手机授权流程适合 PKCE 吗	PKCE for mobile clients	OAuth sign-in on a phone
+19	Git 更改分支名会丢历史吗	分支改名后提交记录是否保留	Does renaming a Git branch erase history?	Preserve commits when changing branch name
+20	如何重放本地提交	用什么 Git 操作把提交变基	Rebase local changes	Which operation replays commits?
+21	如何预防请求过多导致过载	服务请求速率应该设置上限吗	Prevent server overload with request caps	Throttle incoming traffic
+22	HTTP 客户端如何设置连接超时	HTTP 建连是否要限制等待时间	HTTP client connect timeout	Bound the time to establish HTTP connections
+23	缓存失效后旧条目怎么办	如何清理过期缓存	Remove stale entries from cache	What to clear after cache invalidation?
+24	恢复笔记后如何重新搜索	还原笔记后索引需要重建吗	Search after restoring notes	Which index needs rebuilding after a restore?

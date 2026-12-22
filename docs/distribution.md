@@ -35,10 +35,23 @@ shasum -a 256 -c SHA256SUMS
 
 ```sh
 stage=$(mktemp -d)
-tar -xzf dayknow_1.0.0_linux_amd64.tar.gz -C "$stage"
+tar -xzf dayknow_1.1.0_linux_amd64.tar.gz -C "$stage"
 mkdir -p "$HOME/.local/bin"
 install -m 755 "$stage/dk" "$HOME/.local/bin/dk"
 "$HOME/.local/bin/dk" --version
 ```
 
 打包仅在本地执行，不上传文件、不创建 Release 或 Git 标签。归档未签名，macOS 构建未经过 Apple 公证。发布前用 `go test -race ./...`、`python3 scripts/smoke.py bin/dk` 和 `go test -bench BenchmarkKeyword -benchmem .` 复核。检查 CI，并确认二进制和校验和来自同一提交。
+
+## 发布前检查
+
+在包含 Homebrew 配方锁定提交的完整 Git 检出中运行。升级脚本使用临时库检查旧版全局草稿、配置、备份和恢复。打包脚本只收集 Git 跟踪的文档、技能和示例。检查脚本核对四份 SHA-256、压缩包内容并运行与当前机器匹配的二进制。
+
+```sh
+make check build
+./scripts/upgrade-check.sh
+make dist
+./scripts/check-dist.sh
+```
+
+GitHub Actions 的 Distribution checks 工作流仅使用仓库读取权限。可手动启动，打包相关文件推送到 main 时也会触发。在 macOS 上额外检查配方语法。配方仍锁定 1.0.0。发布前需另行确认安装、签名、版本和校验值。
