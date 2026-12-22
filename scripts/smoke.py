@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory() as home:
     run("-space", "first", "edit", draft["id"], "--draft", "--file", "-", body="updated")
     assert run("review", "--space", "first", draft["id"])["content"] == "updated"
     space = "smoke-target"
-    for extra in ([], ["-space", "first", "--global"]):
+    for extra in ([], ["-space", "first", "--global","--allow-hybrid","--allow-rerank"]):
         with subprocess.Popen([binary, "mcp", "-space", space, *extra], text=True, stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE) as p:
             def send(method, params, ident=None):
@@ -66,6 +66,14 @@ with tempfile.TemporaryDirectory() as home:
             search = send("tools/call", dict(name="search_knowledge",
                           arguments=dict(query="hidden", limit=3)), 5)
             assert not search.get("isError"), search
+            for i,name in enumerate(["get_context","search_knowledge"]):
+                hybrid = send("tools/call", dict(name=name, arguments=dict(query="hidden", hybrid=True, rerank=True)), 6+i)
+                if extra:
+                    assert not hybrid.get("isError"), hybrid
+                    data = json.loads(hybrid["content"][0]["text"])
+                    assert data["mode"]=="keyword" and "vector_unavailable" in data["warnings"]
+                else:
+                    assert hybrid.get("isError"), hybrid
             if extra:
                 assert names == reads
                 p.stdin.close()

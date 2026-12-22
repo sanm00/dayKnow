@@ -108,7 +108,7 @@ Initialize first. Use one explicit space to enable draft proposals. With multipl
 {"mcpServers":{"dayknow":{"command":"dk","args":["mcp","-space","web"]}}}
 ```
 
-Tools are get_context(query?, tokens?, budget?, files?), list_knowledge(), search_knowledge(query, limit?),
+Tools are get_context(query?, tokens?, budget?, files?, hybrid?, rerank?), list_knowledge(), search_knowledge(query, limit?, hybrid?, rerank?),
 get_knowledge(id), get_links(id), propose_knowledge(content), and propose_update(id, revision,
 content). Writes are project drafts only. The service does not run a listener
 or allow arbitrary file reads. Review proposed content in a local terminal.
@@ -129,3 +129,18 @@ if err != nil {
 ```
 
 Live terminal progress goes to stderr. JSON `data` includes eligible `total_chunks`, existing `cached_chunks`, ready `embedded_chunks` including cache hits, unfinished `failed_chunks` including unsent chunks, `requests`, `retries` and `reported_tokens` (zero if omitted). Batch failures retain partial progress. Fix the issue and repeat the command to reuse committed batches.
+
+## Opt-in hybrid retrieval
+
+`dk context QUERY --hybrid` permits sending the task query. Add `--rerank` to rank authorized candidate snippets. File hints stay local. Pinned and file matches come first. `sources` records the ID, revision and location of complete citation headings. Budgets cover Markdown only. Check `mode`, `warnings` and `truncated` before citing.
+
+MCP defaults to local retrieval. Only when the user permits sending task queries, start `dk mcp -space web --allow-hybrid` and pass `hybrid: true` to `get_context` or `search_knowledge`. Reranking additionally requires `--allow-rerank` at launch and `rerank: true` per request. Only authorized snippets qualify. The server rejects requests beyond its startup permissions.
+
+Hybrid `search_knowledge` returns `mode/items/warnings`. Local search retains its array response. SDK callers can use `Client.Hybrid` or these context options.
+
+```go
+brief, err := client.BuildContext(ctx, dk.ContextOptions{
+    Task: "SQLite", Files: []string{"store.go"}, Tokens: 400,
+    Hybrid: true, Rerank: false,
+})
+```

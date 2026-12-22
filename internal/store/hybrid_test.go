@@ -74,7 +74,17 @@ func TestHybridPrivacy(t *testing.T) {
 	if result.Mode != "reranked" || len(result.Items) != 3 {
 		t.Fatal(result)
 	}
+	brief, e := s.BuildContext(ctx, ContextOptions{Task: "写锁", Hybrid: true, Rerank: true, Files: []string{"private"}})
+	check(e)
+	if brief.Mode != "reranked" || len(brief.Sources) != 3 || brief.Sources[0].Revision == "" {
+		t.Fatal(brief)
+	}
 	status = 429
+	brief, e = s.BuildContext(ctx, ContextOptions{Task: "写锁", Hybrid: true})
+	check(e)
+	if brief.Mode != "keyword" || len(brief.Warnings) != 1 || len(brief.Sources) != 2 {
+		t.Fatal(brief)
+	}
 	result, e = s.Hybrid(ctx, o, false)
 	check(e)
 	if result.Mode != "keyword" || len(result.Items) != 2 || len(result.Warnings) == 0 {

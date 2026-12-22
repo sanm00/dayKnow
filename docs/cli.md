@@ -288,6 +288,8 @@ dk search "OAuth login" -space web --hybrid --rerank --limit 5 --json
 
 ## dk context
 
+`dk context QUERY --hybrid` 允许发送任务查询，追加 `--rerank` 可重排已授权的候选片段。文件提示留在本地。置顶和文件匹配优先。`sources` 列出完整引用标题的 ID、版本及来源，预算只计算 Markdown。检查 `mode`、`warnings` 和 `truncated` 后再引用。
+
 `dk context [QUERY] [--files a,b] [--tokens N] [--budget N]` 为 Agent 生成带引用的 Markdown。优先置顶和关联文件，再加入关键词结果。省略查询时考虑所有可见的有效笔记。跳过待复核笔记。
 
 ```sh
@@ -343,6 +345,8 @@ dk authorize ID rerank -space web --revoke
 ```
 
 ## dk mcp
+
+MCP 默认仅本地检索。只有用户允许外发任务查询时，才用 `dk mcp -space web --allow-hybrid` 启动，并在 `get_context` 或 `search_knowledge` 中传 `hybrid: true`。重排还需启动时加 `--allow-rerank` 且调用时传 `rerank: true`。仅已授权片段可参与重排。服务端拒绝超出启动权限的请求。
 
 `dk mcp` 必须指定来源。单个空间开放读取与提交草稿。多个空间或带 `--global` 时只读。服务通过 stdio 等待客户端的 JSON-RPC 消息，不能当作普通 `--json` 命令调用。
 

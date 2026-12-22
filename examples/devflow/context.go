@@ -27,3 +27,17 @@ func SpaceReferences(ctx context.Context, home string, spaces []string, includeG
 	defer client.Close()
 	return client.BuildContext(ctx, dk.ContextOptions{Task: task, Files: files, Tokens: 1000, Budget: 4000})
 }
+
+// ApprovedReferences permits external processing of task, never the file hints.
+// Only independently authorized snippets may be sent for optional reranking.
+func ApprovedReferences(ctx context.Context, home string, spaces []string, task string, files []string, rerank bool) (dk.ContextResult, error) {
+	if len(spaces) == 0 {
+		return dk.ContextResult{}, dk.ErrInvalid
+	}
+	c, e := dk.Open(ctx, dk.Options{Home: home, Spaces: spaces})
+	if e != nil {
+		return dk.ContextResult{}, e
+	}
+	defer c.Close()
+	return c.BuildContext(ctx, dk.ContextOptions{Task: task, Files: files, Hybrid: true, Rerank: rerank, Tokens: 1000, Budget: 4000})
+}

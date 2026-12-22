@@ -288,6 +288,8 @@ dk search "OAuth login" -space web --hybrid --rerank --limit 5 --json
 
 ## dk context
 
+`dk context QUERY --hybrid` permits sending the task query. Add `--rerank` to rank authorized candidate snippets. File hints stay local. Pinned and file matches come first. `sources` records the ID, revision and location of complete citation headings. Budgets cover Markdown only. Check `mode`, `warnings` and `truncated` before citing.
+
 `dk context [QUERY] [--files a,b] [--tokens N] [--budget N]` builds cited Markdown for agents. Pinned and file-related notes precede keyword hits. Without a query it considers all visible current notes. Notes needing review are skipped.
 
 ```sh
@@ -343,6 +345,8 @@ dk authorize ID rerank -space web --revoke
 ```
 
 ## dk mcp
+
+MCP defaults to local retrieval. Only when the user permits sending task queries, start `dk mcp -space web --allow-hybrid` and pass `hybrid: true` to `get_context` or `search_knowledge`. Reranking additionally requires `--allow-rerank` at launch and `rerank: true` per request. Only authorized snippets qualify. The server rejects requests beyond its startup permissions.
 
 `dk mcp` requires explicit sources. One space allows reads and draft proposals. Multiple spaces or `--global` provide read-only access. The server waits for JSON-RPC messages on stdio and does not emit the CLI `--json` envelope.
 

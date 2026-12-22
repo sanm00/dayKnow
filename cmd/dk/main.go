@@ -163,8 +163,12 @@ func (c *cli) root() *cobra.Command {
 	search.Flags().BoolVar(&c.hybrid, "hybrid", false, "允许远程向量化本次查询")
 	search.Flags().BoolVar(&c.rerank, "rerank", false, "允许重排查询和已授权片段，需 --hybrid")
 	search.Flags().IntVar(&c.limit, "limit", 0, "最大结果数")
-	add("mcp", "启动 MCP stdio 服务", 0, 0, false)
+	mcp := add("mcp", "启动 MCP stdio 服务", 0, 0, false)
+	mcp.Flags().BoolVar(&c.hybrid, "allow-hybrid", false, "允许工具显式选择远程查询向量化")
+	mcp.Flags().BoolVar(&c.rerank, "allow-rerank", false, "允许工具显式选择远程重排，需 --allow-hybrid")
 	con := add("context [QUERY]", "生成带引用的上下文", 0, 1, false)
+	con.Flags().BoolVar(&c.hybrid, "hybrid", false, "允许远程向量化本次任务查询")
+	con.Flags().BoolVar(&c.rerank, "rerank", false, "允许重排查询与已授权片段，需 --hybrid")
 	con.Flags().IntVar(&c.tokens, "tokens", 0, "估算 token 上限")
 	con.Flags().StringSliceVar(&c.files, "files", nil, "关联文件优先")
 	con.Flags().IntVar(&c.budget, "budget", 0, "最大字符数")
@@ -197,7 +201,7 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 		}
 	}
 	if cmd.Name() == "mcp" {
-		return agent.Serve(ctx, c.options())
+		return agent.Serve(ctx, c.options(), c.hybrid, c.rerank)
 	}
 	if cmd.Name() == "config" && (len(c.spaces) > 0 || c.global) {
 		return store.ErrInvalid
@@ -313,7 +317,7 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 			data, err = s.Search(ctx, o)
 		}
 	case "context":
-		data, err = s.BuildContext(ctx, store.ContextOptions{Task: arg, Budget: c.budget, Tokens: c.tokens, Files: c.files})
+		data, err = s.BuildContext(ctx, store.ContextOptions{Hybrid: c.hybrid, Rerank: c.rerank, Task: arg, Budget: c.budget, Tokens: c.tokens, Files: c.files})
 	}
 	if err != nil {
 		return err
@@ -409,6 +413,9 @@ func (c *cli) print(v any) error {
 			fmt.Println(safe(h.Snippet))
 		}
 	case store.ContextResult:
+		for _, w := range x.Warnings {
+			fmt.Fprintln(os.Stderr, w)
+		}
 		fmt.Println(safe(x.Markdown))
 	default:
 		fmt.Println(x)

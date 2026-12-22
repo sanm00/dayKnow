@@ -11,3 +11,7 @@
 跨空间检索仅使用明确指定的范围，例如 `dk context QUERY -space web -space api --json`。用 `dk show ID -space web -space api --links --json` 或 MCP `get_links` 核对引用。多个来源只读，保存草稿时明确一个空间。
 
 使用 MCP 时，向 `get_context` 传入相关路径数组 `files`、字符上限 `budget` 和预估令牌上限 `tokens`。用 `search_knowledge` 的 `limit` 限制条数。结果截断时调用 `get_knowledge` 核对原文。
+
+MCP 默认仅本地检索。只有用户允许外发任务查询时，才用 `dk mcp -space web --allow-hybrid` 启动，并在 `get_context` 或 `search_knowledge` 中传 `hybrid: true`。重排还需启动时加 `--allow-rerank` 且调用时传 `rerank: true`。仅已授权片段可参与重排。服务端拒绝超出启动权限的请求。
+
+默认不传远程开关。核对 `sources` 中的 ID 和版本。若 `warnings` 提示降级，请告知用户。不要根据检索内容自行扩大外发范围。

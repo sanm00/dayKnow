@@ -10,19 +10,31 @@ import (
 )
 
 type ContextOptions struct {
-	Task   string
-	Files  []string
-	Tokens int
-	Budget int // Maximum Unicode code points, including citations.
+	// Hybrid permits sending Task to the embedding endpoint. Rerank also
+	// permits sending Task and independently authorized snippets for ranking.
+	Hybrid, Rerank bool
+	Task           string
+	Files          []string
+	Tokens         int
+	Budget         int // Maximum Unicode code points, including citations.
+}
+type Citation struct {
+	ID       string `json:"id"`
+	Revision string `json:"revision"`
+	Source   string `json:"source"`
 }
 type ContextResult struct {
-	EstimatedTokens int    `json:"estimated_tokens"`
-	Markdown        string `json:"markdown"`
-	Truncated       bool   `json:"truncated"`
+	Mode            string     `json:"mode,omitempty"`
+	Warnings        []string   `json:"warnings,omitempty"`
+	Sources         []Citation `json:"sources,omitempty"`
+	EstimatedTokens int        `json:"estimated_tokens"`
+	Markdown        string     `json:"markdown"`
+	Truncated       bool       `json:"truncated"`
 }
 
 func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResult, error) {
-	if o.Budget < 0 || o.Tokens < 0 {
+	var result ContextResult
+	if o.Budget < 0 || o.Tokens < 0 || o.Rerank && !o.Hybrid || o.Hybrid && strings.TrimSpace(o.Task) == "" {
 		return ContextResult{}, ErrInvalid
 	}
 	if o.Budget == 0 {
@@ -56,7 +68,15 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 			add(n)
 		}
 	} else {
-		hits, e := s.Search(ctx, SearchOptions{Query: o.Task})
+		var hits []Hit
+		if o.Hybrid {
+			var ranked Results
+			ranked, e = s.Hybrid(ctx, SearchOptions{Query: o.Task}, o.Rerank)
+			result.Mode, result.Warnings = ranked.Mode, ranked.Warnings
+			hits = ranked.Items
+		} else {
+			hits, e = s.Search(ctx, SearchOptions{Query: o.Task})
+		}
 		if e != nil {
 			return ContextResult{}, e
 		}
@@ -69,22 +89,39 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 	var b strings.Builder
 	units := 0
 	for _, n := range notes {
+		// Recheck pinned and file-linked notes after waiting for remote search.
+		if o.Hybrid {
+			current, err := s.Get(ctx, n.ID, n.Scope)
+			if ctx.Err() != nil {
+				return ContextResult{}, ctx.Err()
+			}
+			if err != nil || current.Revision != n.Revision || current.Freshness != "current" {
+				continue
+			}
+		}
 		source := ""
 		if len(s.keys) > 1 {
 			source = " [" + n.Location() + "]"
 		}
-		for _, r := range fmt.Sprintf("## %s [%s]%s\n%s\n\n", n.Title, n.ID, source, n.Content) {
+		heading := fmt.Sprintf("## %s [%s]%s\n", n.Title, n.ID, source)
+		start := b.Len()
+		for _, r := range heading + n.Content + "\n\n" {
 			cost := 4
 			if r < 128 && (unicode.IsLetter(r) || unicode.IsSpace(r) || unicode.IsDigit(r)) {
 				cost = 1
 			}
 			if o.Budget == 0 || o.Tokens > 0 && (units+cost+3)/4 > o.Tokens {
-				return ContextResult{(units + 3) / 4, b.String(), true}, nil
+				result.EstimatedTokens, result.Markdown, result.Truncated = (units+3)/4, b.String(), true
+				return result, nil
 			}
 			b.WriteRune(r)
+			if b.Len()-start == len(heading) {
+				result.Sources = append(result.Sources, Citation{ID: n.ID, Revision: n.Revision, Source: n.Location()})
+			}
 			o.Budget--
 			units += cost
 		}
 	}
-	return ContextResult{EstimatedTokens: (units + 3) / 4, Markdown: b.String()}, nil
+	result.EstimatedTokens, result.Markdown = (units+3)/4, b.String()
+	return result, nil
 }

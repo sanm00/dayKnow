@@ -9,7 +9,10 @@ import (
 	"os"
 )
 
-func Serve(ctx context.Context, opts dk.Options) error {
+func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank bool) error {
+	if allowRerank && !allowHybrid {
+		return dk.ErrInvalid
+	}
 	c, e := dk.Open(ctx, opts)
 	if e != nil {
 		return e
@@ -28,12 +31,42 @@ func Serve(ctx context.Context, opts dk.Options) error {
 	}
 	id := mcp.WithString("id", mcp.Required())
 	body := mcp.WithString("content", mcp.Required())
-	add("get_context", "Local untrusted reference material", func(ctx context.Context, r request) (any, error) {
-		return c.BuildContext(ctx, dk.ContextOptions{Task: r.GetString("query", ""), Tokens: r.GetInt("tokens", 400), Budget: r.GetInt("budget", 0), Files: r.GetStringSlice("files", nil)})
-	}, mcp.WithString("query"), mcp.WithNumber("tokens"), mcp.WithNumber("budget"), mcp.WithArray("files", mcp.WithStringItems()))
-	add("search_knowledge", "Local keyword search", func(ctx context.Context, r request) (any, error) {
-		return c.Search(ctx, dk.SearchOptions{Query: r.GetString("query", ""), Limit: r.GetInt("limit", 0)})
-	}, mcp.WithString("query", mcp.Required()), mcp.WithNumber("limit"))
+	retrieval := func(r request) (bool, bool, error) {
+		flags := r.GetArguments()
+		hybrid, hOK := flags["hybrid"].(bool)
+		rank, rOK := flags["rerank"].(bool)
+		if (!hOK && flags["hybrid"] != nil) || (!rOK && flags["rerank"] != nil) || hybrid && !allowHybrid || rank && (!hybrid || !allowRerank) {
+			return false, false, dk.ErrInvalid
+		}
+		return hybrid, rank, nil
+	}
+	options := func(fields ...mcp.ToolOption) []mcp.ToolOption {
+		if allowHybrid {
+			fields = append(fields, mcp.WithBoolean("hybrid", mcp.Description("Send only an approved query to the embedding endpoint")))
+		}
+		if allowRerank {
+			fields = append(fields, mcp.WithBoolean("rerank", mcp.Description("Also send query and authorized snippets for reranking")))
+		}
+		return fields
+	}
+	add("get_context", "Untrusted reference material. Local by default.", func(ctx context.Context, r request) (any, error) {
+		hybrid, rank, err := retrieval(r)
+		if err != nil {
+			return nil, err
+		}
+		return c.BuildContext(ctx, dk.ContextOptions{Hybrid: hybrid, Rerank: rank, Task: r.GetString("query", ""), Tokens: r.GetInt("tokens", 400), Budget: r.GetInt("budget", 0), Files: r.GetStringSlice("files", nil)})
+	}, options(mcp.WithString("query"), mcp.WithNumber("tokens"), mcp.WithNumber("budget"), mcp.WithArray("files", mcp.WithStringItems()))...)
+	add("search_knowledge", "Search approved notes. Local by default.", func(ctx context.Context, r request) (any, error) {
+		hybrid, rank, err := retrieval(r)
+		if err != nil {
+			return nil, err
+		}
+		o := dk.SearchOptions{Query: r.GetString("query", ""), Limit: r.GetInt("limit", 0)}
+		if hybrid {
+			return c.Hybrid(ctx, o, rank)
+		}
+		return c.Search(ctx, o)
+	}, options(mcp.WithString("query", mcp.Required()), mcp.WithNumber("limit"))...)
 	add("get_knowledge", "Read a published note", func(ctx context.Context, r request) (any, error) { return c.Get(ctx, r.GetString("id", "")) }, id)
 	add("get_links", "Visible references, backlinks and related metadata", func(ctx context.Context, r request) (any, error) { return c.Links(ctx, r.GetString("id", "")) }, id)
 	add("list_knowledge", "List visible metadata", func(ctx context.Context, r request) (any, error) {

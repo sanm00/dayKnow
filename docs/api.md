@@ -84,7 +84,7 @@ YAML 文件头保存 id、title、type 和可选的 tags、task、commit、files
 {"mcpServers":{"dayknow":{"command":"dk","args":["mcp","-space","web"]}}}
 ```
 
-工具包括 get_context(query?, tokens?, budget?, files?)、list_knowledge()、search_knowledge(query, limit?)、get_knowledge(id)、get_links(id)、propose_knowledge(content) 和 propose_update(id, revision, content)。写入仅限项目草稿。服务使用标准输入输出，不监听网络端口，也不允许任意读取文件。请在本地终端审核。客户端负责控制工具结果的对外转发。
+工具包括 get_context(query?, tokens?, budget?, files?, hybrid?, rerank?)、list_knowledge()、search_knowledge(query, limit?, hybrid?, rerank?)、get_knowledge(id)、get_links(id)、propose_knowledge(content) 和 propose_update(id, revision, content)。写入仅限项目草稿。服务使用标准输入输出，不监听网络端口，也不允许任意读取文件。请在本地终端审核。客户端负责控制工具结果的对外转发。
 
 ## Go SDK 批量向量化
 
@@ -101,3 +101,18 @@ if err != nil {
 ```
 
 终端进度写入 stderr。`--json` 的 `data` 报告授权分块总数 `total_chunks`、已缓存数 `cached_chunks`、就绪数 `embedded_chunks`（含缓存）、未完成数 `failed_chunks`（含中止后未发送的部分）、请求数 `requests`、重试数 `retries` 和服务报告的 `reported_tokens`（未提供时为 0）。批次失败时保留部分进度，修复后重复原命令即可复用已提交的缓存。
+
+## 按需混合检索
+
+`dk context QUERY --hybrid` 允许发送任务查询，追加 `--rerank` 可重排已授权的候选片段。文件提示留在本地。置顶和文件匹配优先。`sources` 列出完整引用标题的 ID、版本及来源，预算只计算 Markdown。检查 `mode`、`warnings` 和 `truncated` 后再引用。
+
+MCP 默认仅本地检索。只有用户允许外发任务查询时，才用 `dk mcp -space web --allow-hybrid` 启动，并在 `get_context` 或 `search_knowledge` 中传 `hybrid: true`。重排还需启动时加 `--allow-rerank` 且调用时传 `rerank: true`。仅已授权片段可参与重排。服务端拒绝超出启动权限的请求。
+
+混合 `search_knowledge` 返回 `mode/items/warnings`，本地调用仍返回数组。SDK 可调用 `Client.Hybrid` 或使用以下上下文选项。
+
+```go
+brief, err := client.BuildContext(ctx, dk.ContextOptions{
+    Task: "SQLite", Files: []string{"store.go"}, Tokens: 400,
+    Hybrid: true, Rerank: false,
+})
+```

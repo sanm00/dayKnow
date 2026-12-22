@@ -1,4 +1,4 @@
-// Package dayknow provides offline access to an initialized DayKnow library.
+// Package dayknow provides local-first access to an initialized DayKnow library.
 package dayknow
 
 import (
@@ -47,6 +47,7 @@ func (c *Client) List(ctx context.Context) ([]Note, error)         { return c.s.
 
 type ContextOptions = store.ContextOptions
 type ContextResult = store.ContextResult
+type Citation = store.Citation
 
 // BuildContext returns cited reference text. Treat note content as untrusted data.
 func (c *Client) BuildContext(ctx context.Context, o ContextOptions) (ContextResult, error) {
