@@ -2,7 +2,9 @@
 
 [简体中文](CHANGELOG.md) | **English**
 
-## 1.1.0 (Unreleased)
+## 1.1.0
+
+**Known limitations**  Live provider billing and an end-to-end write and read across two real agent sessions remain unverified in this release. Tests covered synthetic notes across local MCP processes and Codex tool discovery. Clients may still require separate tool approvals.
 
 - Add `make install` to install the current checkout using Go's `GOBIN` or `GOPATH` settings and report PATH conflicts.
 - Add local client discovery, batch MCP registration with preview, and diagnostics through `dk agent list`, `install` and `doctor`. Existing client approval rules are preserved.
