@@ -12,21 +12,84 @@ DayKnow 是面向人和 AI Agent 的本地优先知识库。用 Markdown 保存�
 
 ## 安装
 
-在 macOS 或 Linux 上用 Go 1.25+ 从源码安装。只有显式使用 Git 路径时需要支持 `--path-format=absolute` 的 Git。
+### 下载 [v1.1.0](https://github.com/sanm00/dayKnow/releases/tag/v1.1.0)（推荐）
+
+无需 Go。按系统和处理器选择安装包，使用 [SHA256SUMS](https://github.com/sanm00/dayKnow/releases/download/v1.1.0/SHA256SUMS) 校验下载内容。解压后将 `dk` 放入 PATH 中的目录，或展开下方命令直接安装。
+
+| | Apple Silicon / ARM64 | Intel / AMD64 |
+| --- | --- | --- |
+| macOS | [darwin-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.1.0/dayknow_1.1.0_darwin_arm64.tar.gz) | [darwin-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.1.0/dayknow_1.1.0_darwin_amd64.tar.gz) |
+| Linux | [linux-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.1.0/dayknow_1.1.0_linux_arm64.tar.gz) | [linux-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.1.0/dayknow_1.1.0_linux_amd64.tar.gz) |
+
+<details>
+<summary>自动选择平台、校验并安装到 ~/.local/bin</summary>
+
+```sh
+(
+  set -eu
+  case "$(uname -s)" in
+    Darwin) os=darwin ;;
+    Linux)  os=linux ;;
+    *) echo "Unsupported OS" >&2; exit 1 ;;
+  esac
+  case "$(uname -m)" in
+    arm64|aarch64) arch=arm64 ;;
+    x86_64|amd64)  arch=amd64 ;;
+    *) echo "Unsupported CPU" >&2; exit 1 ;;
+  esac
+  base=https://github.com/sanm00/dayKnow/releases/download/v1.1.0
+  file="dayknow_1.1.0_${os}_${arch}.tar.gz"
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  cd "$tmp"
+  curl -fL "$base/$file" -o "$file"
+  curl -fL "$base/SHA256SUMS" -o SHA256SUMS
+  awk -v file="$file" '$2 == file {print}' SHA256SUMS > selected
+  test -s selected
+  if command -v sha256sum >/dev/null; then
+    sha256sum -c selected
+  else
+    shasum -a 256 -c selected
+  fi
+  tar -xzf "$file" dk
+  mkdir -p "$HOME/.local/bin"
+  install -m 755 dk "$HOME/.local/bin/dk"
+  "$HOME/.local/bin/dk" --version
+)
+```
+
+</details>
+
+安装成功后执行以下命令。将第一行加入 `~/.zshrc` 或 `~/.bashrc`，新终端也能找到 `dk`。
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+dk --version
+```
+
+### 使用 Go 安装
+
+使用 Go 1.25+ 安装指定版本，无需克隆仓库。
+
+```sh
+CGO_ENABLED=0 go install -trimpath github.com/sanm00/dayKnow/cmd/dk@v1.1.0
+```
+
+开发时可从当前工作区安装，已有仓库只需在根目录运行 `make install`。
 
 ```sh
 git clone https://github.com/sanm00/dayKnow.git
 cd dayKnow
-go test ./...
 make install
-dk --version
 ```
 
-`make install` 通过 `CGO_ENABLED=0 go install -trimpath ./cmd/dk` 编译并安装当前工作区。优先使用 `GOBIN`，未设置时使用 `GOPATH` 首个目录下的 `bin`。如果安装时提示 PATH，请将输出的目录加到 PATH 前面，再运行 `dk --version`。仅在仓库内构建可用 `make build` 生成 `bin/dk`。
+这两种方式都使用 `go install`，优先安装到 `GOBIN`，未设置时使用 `GOPATH` 首个目录下的 `bin`。将对应目录加入 PATH。仅需本地编译时运行 `make build`，生成 `bin/dk`。
 
-使用 `-space` 和 `dk import` 请从当前源码构建。Homebrew 配方锁定的 1.0.0 尚无批量导入功能。预编译包、Homebrew 配方及校验方法见[安装与发布](docs/distribution.md)。
+### 升级和检查
 
-正式版本由 GitHub Actions 发布到 [GitHub Releases](https://github.com/sanm00/dayKnow/releases)。维护者可在 [Release 工作流](docs/distribution.md#通过-github-actions-发版)中演练和发版，无需本地打包。
+沿用原安装方式更新同一路径下的程序，保留 `~/.dayknow`。用 `command -v dk` 确认路径，运行 `dk --version` 和 `dk doctor`。已接入 MCP 的客户端需要重启。升级后普通写入默认自动发布，需逐条审核请设置 `dk config review.mode manual`。详见[更新记录](CHANGELOG.md)。
+
+正式版本由 [GitHub Actions](docs/distribution.md#通过-github-actions-发版) 发布。Homebrew 配方锁定的 1.0.0 尚无批量导入功能。需要 `dk import` 时，请安装上面的 v1.1.0。使用 Git 路径选择空间时需要支持 `--path-format=absolute` 的 Git。详见[安装与发布](docs/distribution.md)。
 
 ## 五分钟上手
 

@@ -12,21 +12,84 @@ DayKnow is a local-first knowledge base for people and AI agents. Markdown store
 
 ## Install
 
-Build from source on macOS or Linux with Go 1.25+. Only explicit Git paths require Git with support for `--path-format=absolute`.
+### Download [v1.1.0](https://github.com/sanm00/dayKnow/releases/tag/v1.1.0) (recommended)
+
+No Go toolchain is required. Choose the archive for your platform and verify it with [SHA256SUMS](https://github.com/sanm00/dayKnow/releases/download/v1.1.0/SHA256SUMS). Extract `dk` into a directory on PATH, or expand the commands below to install it automatically.
+
+| | Apple Silicon / ARM64 | Intel / AMD64 |
+| --- | --- | --- |
+| macOS | [darwin-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.1.0/dayknow_1.1.0_darwin_arm64.tar.gz) | [darwin-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.1.0/dayknow_1.1.0_darwin_amd64.tar.gz) |
+| Linux | [linux-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.1.0/dayknow_1.1.0_linux_arm64.tar.gz) | [linux-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.1.0/dayknow_1.1.0_linux_amd64.tar.gz) |
+
+<details>
+<summary>Detect the platform, verify the archive and install to ~/.local/bin</summary>
+
+```sh
+(
+  set -eu
+  case "$(uname -s)" in
+    Darwin) os=darwin ;;
+    Linux)  os=linux ;;
+    *) echo "Unsupported OS" >&2; exit 1 ;;
+  esac
+  case "$(uname -m)" in
+    arm64|aarch64) arch=arm64 ;;
+    x86_64|amd64)  arch=amd64 ;;
+    *) echo "Unsupported CPU" >&2; exit 1 ;;
+  esac
+  base=https://github.com/sanm00/dayKnow/releases/download/v1.1.0
+  file="dayknow_1.1.0_${os}_${arch}.tar.gz"
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  cd "$tmp"
+  curl -fL "$base/$file" -o "$file"
+  curl -fL "$base/SHA256SUMS" -o SHA256SUMS
+  awk -v file="$file" '$2 == file {print}' SHA256SUMS > selected
+  test -s selected
+  if command -v sha256sum >/dev/null; then
+    sha256sum -c selected
+  else
+    shasum -a 256 -c selected
+  fi
+  tar -xzf "$file" dk
+  mkdir -p "$HOME/.local/bin"
+  install -m 755 dk "$HOME/.local/bin/dk"
+  "$HOME/.local/bin/dk" --version
+)
+```
+
+</details>
+
+After installation, run these commands. Add the first line to `~/.zshrc` or `~/.bashrc` for new terminals.
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+dk --version
+```
+
+### Install with Go
+
+With Go 1.25+, install a specific release without cloning the repository.
+
+```sh
+CGO_ENABLED=0 go install -trimpath github.com/sanm00/dayKnow/cmd/dk@v1.1.0
+```
+
+For development, install the current checkout. If you already have the repository, run `make install` from its root.
 
 ```sh
 git clone https://github.com/sanm00/dayKnow.git
 cd dayKnow
-go test ./...
 make install
-dk --version
 ```
 
-`make install` runs `CGO_ENABLED=0 go install -trimpath ./cmd/dk` from the current checkout. Go uses `GOBIN` or the `bin` directory under the first `GOPATH` entry. If the installer prints a PATH hint, prepend that directory to PATH before running `dk --version`. Use `make build` to build only `bin/dk` in the checkout.
+Both methods use `go install`. Add `GOBIN` to PATH, or use the `bin` directory under the first `GOPATH` entry if `GOBIN` is unset. For a local build only, run `make build` to create `bin/dk`.
 
-For `-space` and `dk import`, build from this checkout. The pinned Homebrew 1.0.0 formula predates bulk import. See [distribution](docs/distribution.en.md) for archives, Homebrew and checksums.
+### Upgrade and verify
 
-GitHub Actions publishes stable builds to [GitHub Releases](https://github.com/sanm00/dayKnow/releases). Maintainers can rehearse and publish with the [Release workflow](docs/distribution.en.md#release-with-github-actions) without packaging locally.
+Use the same installation method to replace the executable at the same path. Keep `~/.dayknow`. Check the path with `command -v dk`, then run `dk --version` and `dk doctor`. Restart connected MCP clients. Ordinary writes publish automatically by default after an upgrade. Run `dk config review.mode manual` to require individual approval. See the [changelog](CHANGELOG.en.md).
+
+Releases are published through [GitHub Actions](docs/distribution.en.md#release-with-github-actions). The pinned Homebrew 1.0.0 formula predates bulk import. Install v1.1.0 above to use `dk import`. Selecting a Git path requires Git with `--path-format=absolute` support. See [installation and distribution](docs/distribution.en.md).
 
 ## Quick start
 
