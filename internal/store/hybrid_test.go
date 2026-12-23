@@ -23,6 +23,7 @@ func TestHybridPrivacy(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
+	check(s.UpdateConfig(ctx, "review.mode", "manual"))
 	s.Config.Remote.Enabled = true
 	s.Config.Remote.BaseURL = "https://test.invalid/v1"
 	s.Config.Remote.KeyEnv = "DK_TEST_KEY"

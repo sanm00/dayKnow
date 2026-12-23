@@ -23,6 +23,17 @@ func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank, readO
 	srv := server.NewMCPServer("dayknow", dk.Version, server.WithToolCapabilities(false))
 	type request = mcp.CallToolRequest
 	add := func(name, desc string, fn func(context.Context, request) (any, error), opts ...mcp.ToolOption) {
+		// Advertise only known local reads. An outbound-capable search can
+		// transmit data and incur cost even when draft tools are disabled.
+		switch name {
+		case "get_context", "search_knowledge":
+			if allowHybrid {
+				break
+			}
+			fallthrough
+		case "get_knowledge", "list_knowledge", "get_links":
+			opts = append(opts, mcp.WithReadOnlyHintAnnotation(true), mcp.WithOpenWorldHintAnnotation(false))
+		}
 		srv.AddTool(mcp.NewTool(name, append(opts, mcp.WithDescription(desc))...), func(ctx context.Context, r request) (*mcp.CallToolResult, error) {
 			v, e := fn(ctx, r)
 			if e != nil {
@@ -33,26 +44,40 @@ func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank, readO
 	}
 	id := mcp.WithString("id", mcp.Required())
 	body := mcp.WithString("content", mcp.Required())
-	retrieval := func(r request) (bool, bool, error) {
-		flags := r.GetArguments()
-		hybrid, hOK := flags["hybrid"].(bool)
-		rank, rOK := flags["rerank"].(bool)
-		if v, exists := flags["use_policy"]; exists {
-			policy, ok := v.(bool)
-			if !ok {
-				return false, false, dk.ErrInvalid
-			}
-			if policy {
-				if hybrid || rank {
-					return false, false, dk.ErrInvalid
+	retrieval := func(r request) (dk.ContextOptions, error) {
+		var opts dk.ContextOptions
+		args := r.GetArguments()
+		for _, key := range []string{"hybrid", "rerank", "use_policy"} {
+			if v, ok := args[key]; ok {
+				if _, ok := v.(bool); !ok {
+					return opts, dk.ErrInvalid
 				}
-				hybrid, rank = c.AgentModes()
 			}
 		}
-		if (!hOK && flags["hybrid"] != nil) || (!rOK && flags["rerank"] != nil) || hybrid && !allowHybrid || rank && (!hybrid || !allowRerank) {
-			return false, false, dk.ErrInvalid
+		hybrid, _ := args["hybrid"].(bool)
+		rank, _ := args["rerank"].(bool)
+		policy, _ := args["use_policy"].(bool)
+		if policy {
+			if hybrid || rank {
+				return opts, dk.ErrInvalid
+			}
+			if c.AgentRetrieval() == "smart" {
+				// Clamp both tools to startup permissions. Never pass an
+				// unrestricted UsePolicy through to the SDK for Smart.
+				opts.Smart = &dk.SmartPolicy{AllowHybrid: allowHybrid, AllowRerank: allowRerank}
+				return opts, nil
+			}
+			hybrid, rank = c.AgentModes()
 		}
-		return hybrid, rank, nil
+		if hybrid && !allowHybrid || rank && (!hybrid || !allowRerank) {
+			return opts, dk.ErrInvalid
+		}
+		if policy && !hybrid {
+			opts.UsePolicy = true
+		} else {
+			opts.Hybrid, opts.Rerank = hybrid, rank
+		}
+		return opts, nil
 	}
 	options := func(fields ...mcp.ToolOption) []mcp.ToolOption {
 		fields = append(fields, mcp.WithBoolean("use_policy", mcp.Description("Apply agent.retrieval only for an approved task, within server permissions")))
@@ -68,13 +93,23 @@ func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank, readO
 		return options(append(fields, mcp.WithString("task"), mcp.WithString("commit"), mcp.WithString("type"), mcp.WithArray("tags", mcp.WithStringItems()), mcp.WithNumber("limit"))...)
 	}
 	add("get_context", "Untrusted reference material. Local by default.", func(ctx context.Context, r request) (any, error) {
-		hybrid, rank, err := retrieval(r)
+		opts, err := retrieval(r)
 		if err != nil {
 			return nil, err
 		}
-		opts := dk.ContextOptions{Hybrid: hybrid, Rerank: rank}
-		if policy, _ := r.GetArguments()["use_policy"].(bool); policy {
-			opts = dk.ContextOptions{UsePolicy: true}
+		args := r.GetArguments()
+		if q, ok := args["query"]; ok {
+			if text, valid := q.(string); !valid || strings.TrimSpace(text) == "" {
+				return nil, dk.ErrInvalid
+			}
+		}
+		for _, key := range []string{"tokens", "budget"} {
+			if raw, exists := args[key]; exists {
+				v, ok := raw.(float64)
+				if !ok || v != math.Trunc(v) || v < 1 || v >= float64(math.MaxInt) {
+					return nil, dk.ErrInvalid
+				}
+			}
 		}
 		opts.Filter, opts.Limit, err = taskFilter(r)
 		if err != nil {
@@ -87,7 +122,7 @@ func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank, readO
 		return c.BuildContext(ctx, opts)
 	}, filterFields(mcp.WithString("query"), mcp.WithNumber("tokens"), mcp.WithNumber("budget"), mcp.WithArray("files", mcp.WithStringItems()))...)
 	add("search_knowledge", "Search approved notes. Local by default.", func(ctx context.Context, r request) (any, error) {
-		hybrid, rank, err := retrieval(r)
+		opts, err := retrieval(r)
 		if err != nil {
 			return nil, err
 		}
@@ -96,14 +131,24 @@ func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank, readO
 			return nil, err
 		}
 		o := dk.SearchOptions{Query: r.GetString("query", ""), Limit: limit, Filter: filter}
-		if hybrid {
-			return c.Hybrid(ctx, o, rank)
+		if opts.Smart != nil {
+			return c.Smart(ctx, o, *opts.Smart)
+		}
+		if opts.Hybrid {
+			return c.Hybrid(ctx, o, opts.Rerank)
 		}
 		return c.LocalSearch(ctx, o)
 	}, filterFields(mcp.WithString("query", mcp.Required()))...)
 	add("get_knowledge", "Read a published note", func(ctx context.Context, r request) (any, error) {
 		id := r.GetString("id", "")
-		if _, ok := r.GetArguments()["revision"]; ok {
+		args := r.GetArguments()
+		if v, exists := args["source"]; exists {
+			source, ok := v.(string)
+			if !ok || strings.TrimSpace(source) == "" || args["revision"] == nil {
+				return nil, dk.ErrInvalid
+			}
+		}
+		if _, ok := args["revision"]; ok {
 			return c.VerifyCitation(ctx, dk.Citation{ID: id, Revision: r.GetString("revision", ""), Source: r.GetString("source", "")})
 		}
 		return c.Get(ctx, id)
@@ -117,7 +162,7 @@ func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank, readO
 		return notes, e
 	})
 	if !readOnly && !opts.AllSpaces && !opts.IncludePersonal && len(opts.Spaces) == 1 && !opts.IncludeDefault {
-		add("propose_knowledge", "Submit a project draft for review", func(ctx context.Context, r request) (any, error) {
+		add("propose_knowledge", "Submit project knowledge under the library review policy. Report id, space, status, review_reason and next_action. Only published confirms publication. If review_required, ask the user to review. Never approve.", func(ctx context.Context, r request) (any, error) {
 			if _, _, e := taskFilter(r); e != nil {
 				return nil, e
 			}
@@ -127,7 +172,7 @@ func Serve(ctx context.Context, opts dk.Options, allowHybrid, allowRerank, readO
 			}
 			return submit(ctx, dk.Proposal{Content: r.GetString("content", ""), Scope: "project", Task: r.GetString("task", ""), Commit: r.GetString("commit", ""), Type: r.GetString("type", "note"), Files: r.GetStringSlice("files", nil), Tags: r.GetStringSlice("tags", nil), ReviewAfter: r.GetString("review_after", "")})
 		}, body, mcp.WithString("task"), mcp.WithString("commit"), mcp.WithString("type"), mcp.WithString("review_after"), mcp.WithArray("files", mcp.WithStringItems()), mcp.WithArray("tags", mcp.WithStringItems()))
-		add("propose_update", "Submit a project revision for review", func(ctx context.Context, r request) (any, error) {
+		add("propose_update", "Submit a revision under the library review policy. Report status and review_reason. If review_required, tell the user the id and space for human review. The previous version remains visible until approval.", func(ctx context.Context, r request) (any, error) {
 			n, e := c.Get(ctx, r.GetString("id", ""))
 			if e != nil {
 				return nil, e
@@ -155,7 +200,11 @@ func taskFilter(r mcp.CallToolRequest) (dk.NoteFilter, int, error) {
 			*dst = text
 		}
 	}
-	if v, ok := args["tags"]; ok {
+	for _, key := range []string{"tags", "files"} {
+		v, ok := args[key]
+		if !ok {
+			continue
+		}
 		values, valid := v.([]any)
 		if !valid {
 			return f, 0, dk.ErrInvalid
@@ -165,7 +214,9 @@ func taskFilter(r mcp.CallToolRequest) (dk.NoteFilter, int, error) {
 			if !valid || strings.TrimSpace(tag) == "" {
 				return f, 0, dk.ErrInvalid
 			}
-			f.Tags = append(f.Tags, tag)
+			if key == "tags" {
+				f.Tags = append(f.Tags, tag)
+			}
 		}
 	}
 	if v, ok := args["limit"]; ok {

@@ -4,6 +4,15 @@
 
 ## 1.1.0 (未发布)
 
+- 新增 `make install`，按 Go 的 `GOBIN` 或 `GOPATH` 设置安装当前工作区的 `dk`，并提示 PATH 冲突。
+- 新增 `dk agent list`、`install`、`doctor`，支持发现本机客户端、预览、批量接入和检查 MCP 服务，保留客户端授权设置。
+- 优化操作步骤和 API 问题的 Markdown 章节定位。Smart 本地检索可补充关联调用示例。CI 新增两组 Cobra 文档回归检查。
+- 按功能整合评测，新增命令行文档复核，移除源码评测入口。CI 将离线报告保存为流水线产物。
+- 新增三种审核策略。缺省的 `review.mode`、`search.mode`、`agent.retrieval` 统一使用 `smart`。升级后普通写入自动发布，需要逐项审核请设置 `review.mode=manual`。支持审批回执、`dk history` 和 `dk rollback`。
+- `dk search` 默认读取 `search.mode`。升级后既有的远程模式配置可能外发查询，离线脚本请加 `--keyword`。
+- 新增 Smart 智能检索、`--explain` 决策说明、[离线路由验收](docs/benchmark.md#文档与路由验收)和[保护标签](docs/remote.md#仅在本地检索的笔记)。检测到敏感内容时仅在本地处理，不做脱敏。
+- `dk stats --usage` 区分无请求、无有效用量和接口报零，JSON 增加 `token_status`。
+
 - 兼容驼峰 Token 字段，增加真实库标注草稿、逐题对比和可选回归检查，完善 DevFlow 任务授权示例。
 
 - 改进中英文关键词兜底，新增 120 题回归检查、查询向量复用、用量字段诊断和按任务启用的 Agent 检索偏好。

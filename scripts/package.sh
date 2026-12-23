@@ -6,12 +6,18 @@ version=$(sed -n 's/^const Version = "\(.*\)"$/\1/p' dayknow.go)
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 mkdir -p dist
+source_url="https://github.com/sanm00/dayKnow/blob/$(git rev-parse HEAD)"
 # Keep local reports, configuration, editor files and links out of archives.
 git ls-files -z -- LICENSE README.md README.en.md 'CHANGELOG*.md' 'ROADMAP*.md' 'CONTRIBUTING*.md' 'SECURITY*.md' 'CODE_OF_CONDUCT*.md' docs skills examples > "$stage/manifest"
 while IFS= read -r -d '' path; do
   [[ -f "$path" && ! -L "$path" ]]
   mkdir -p "$stage/$(dirname "$path")"
-  cp "$path" "$stage/$path"
+  if [[ "$path" == *.md ]]; then
+    # Keep links to files outside the archive pinned to the build commit.
+    sed -E "s@\\]\\((\\.\\./)*(internal|scripts|reports)/@]($source_url/\\2/@g" "$path" > "$stage/$path"
+  else
+    cp "$path" "$stage/$path"
+  fi
 done < "$stage/manifest"
 files=()
 for os in linux darwin; do

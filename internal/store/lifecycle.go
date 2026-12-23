@@ -52,10 +52,7 @@ func (s *Store) saveDraft(key string, n Note, replace bool) (Note, error) {
 	}
 	n.owner, n.Space = key, s.targets[key].name
 	n.Updated = time.Now().UTC().Format(time.RFC3339Nano)
-	n.Status = "draft"
-	if n.Reason != "" {
-		n.Status = "rejected"
-	}
+	n.setStatus("draft")
 	meta, e := yaml.Marshal(n)
 	if e != nil {
 		return Note{}, e
@@ -92,8 +89,16 @@ func (s *Store) find(ctx context.Context, id, scope, dir string) (Note, error) {
 	return Note{}, ErrNotFound
 }
 
-// Revise creates a pending update, or resubmits a draft using its exact revision.
-func (s *Store) Revise(ctx context.Context, id, rev string, p Proposal, draft bool) (out Note, err error) {
+// Revise applies the publication policy to an edit based on an exact revision.
+func (s *Store) Revise(ctx context.Context, id, rev string, p Proposal, draft bool) (Note, error) {
+	return s.revise(ctx, id, rev, p, draft, "cli")
+}
+
+func (s *Store) ReviseAgent(ctx context.Context, id, rev string, p Proposal) (Note, error) {
+	return s.revise(ctx, id, rev, p, false, "agent")
+}
+
+func (s *Store) revise(ctx context.Context, id, rev string, p Proposal, draft bool, origin string) (out Note, err error) {
 	err = s.mutate(ctx, func() error {
 		dir := "notes"
 		if draft {
@@ -106,6 +111,7 @@ func (s *Store) Revise(ctx context.Context, id, rev string, p Proposal, draft bo
 		if rev != n.Revision {
 			return ErrConflict
 		}
+		previous := n
 		if !draft {
 			n.Base = n.Revision
 		}
@@ -118,8 +124,19 @@ func (s *Store) Revise(ctx context.Context, id, rev string, p Proposal, draft bo
 			p.Type = n.Type
 		}
 		n.Proposal = p
-		keys, _ := s.scopes(n.Scope)
-		out, e = s.saveDraft(keys[0], n, draft)
+		n.Origin = origin
+		policy, e := s.reviewPolicy()
+		if e != nil {
+			return e
+		}
+		conflict := false
+		if policy.Mode == "smart" && policy.DetectConflict {
+			_, conflict, e = s.reviewMatches(ctx, n.owner, n, false)
+			if e != nil {
+				return e
+			}
+		}
+		out, e = s.submitLocked(ctx, n.owner, n, draft, policy, &previous, conflict)
 		return e
 	})
 	return
@@ -147,59 +164,17 @@ func (s *Store) Reject(ctx context.Context, n Note, reason string) error {
 func (s *Store) Approve(ctx context.Context, n Note) error {
 	var queued Note
 	err := s.mutate(ctx, func() error {
-		d, e := s.Draft(ctx, n.ID, n.Scope)
+		policy, e := s.reviewPolicy()
 		if e != nil {
 			return e
 		}
-		if d.Revision != n.Revision || d.Reason != "" {
-			return ErrConflict
-		}
-		keys, _ := s.scopes(d.Scope)
-		k := keys[0]
-		src := s.path("drafts", k, d.ID)
-		b, e := os.ReadFile(src)
-		if e != nil {
+		if e = s.publishLocked(ctx, n, policy.KeepHistory); e != nil {
 			return e
 		}
-		if hash(b) != d.Revision {
-			return ErrConflict
+		if s.Queued(n) {
+			queued = n
 		}
-		dst := s.path("notes", k, d.ID)
-		receipt := s.path("approvals", k, d.ID)
-		if _, e = os.Lstat(s.path("trash", k, d.ID)); !errors.Is(e, os.ErrNotExist) {
-			return ErrConflict
-		}
-		// An interrupted publication can resume only with identical reviewed bytes.
-		old, e := os.ReadFile(dst)
-		existing := e == nil
-		if errors.Is(e, os.ErrNotExist) {
-			if d.Base != "" {
-				return ErrConflict
-			}
-			if e = writeNew(dst, b); e != nil {
-				return e
-			}
-		} else if e != nil {
-			return e
-		} else if hash(old) != d.Revision {
-			published, e := s.load(k, d.ID, false)
-			if e != nil || published.Revision != d.Base {
-				return ErrConflict
-			}
-			if e = write(dst, b, true); e != nil {
-				return e
-			}
-		}
-		if e = write(receipt, []byte(d.Revision), true); e != nil {
-			return e
-		}
-		if e = os.Remove(src); e != nil {
-			return e
-		}
-		if s.Queued(d) {
-			queued = d
-		}
-		return s.indexChange(ctx, d, existing, false)
+		return nil
 	})
 	// Network calls run only after publication and outside the writer lock.
 	if err != nil || queued.ID == "" {
@@ -262,4 +237,68 @@ func (s *Store) Move(ctx context.Context, id, scope, rev string, restore bool) e
 		}
 		return s.indexChange(ctx, n, true, !restore)
 	})
+}
+
+// publishLocked verifies the exact revision before replacing a published file.
+// Both human review and policy decisions hold the writer lock through indexing.
+func (s *Store) publishLocked(ctx context.Context, n Note, keepHistory bool) error {
+	d, e := s.Draft(ctx, n.ID, n.Scope)
+	if e != nil {
+		return e
+	}
+	if d.Revision != n.Revision || d.Reason != "" {
+		return ErrConflict
+	}
+	k := d.owner
+	src := s.path("drafts", k, d.ID)
+	b, e := os.ReadFile(src)
+	if e != nil {
+		return e
+	}
+	if hash(b) != d.Revision {
+		return ErrConflict
+	}
+	dst := s.path("notes", k, d.ID)
+	receipt := s.path("approvals", k, d.ID)
+	if _, e = os.Lstat(s.path("trash", k, d.ID)); !errors.Is(e, os.ErrNotExist) {
+		return ErrConflict
+	}
+	// An interrupted publication can resume only with identical reviewed bytes.
+	old, e := os.ReadFile(dst)
+	existing := e == nil
+	if errors.Is(e, os.ErrNotExist) {
+		if d.Base != "" {
+			return ErrConflict
+		}
+		if e = writeNew(dst, b); e != nil {
+			return e
+		}
+	} else if e != nil {
+		return e
+	} else if hash(old) != d.Revision {
+		published, e := s.load(k, d.ID, false)
+		if e != nil || published.Revision != d.Base {
+			return ErrConflict
+		}
+		if keepHistory {
+			if e = s.archiveRevision(k, d.ID, published.Revision, old); e != nil {
+				return e
+			}
+		}
+		if e = write(dst, b, true); e != nil {
+			return e
+		}
+	}
+	if e = write(receipt, []byte(d.Revision), true); e != nil {
+		return e
+	}
+	// Keep the reviewed draft available for an idempotent retry on index failure.
+	if e = s.indexChange(ctx, d, existing, false); e != nil {
+		return fmt.Errorf("published but index update failed, retry review: %w", e)
+	}
+	if e = os.Remove(src); e != nil {
+		return e
+	}
+
+	return nil
 }

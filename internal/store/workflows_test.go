@@ -19,6 +19,10 @@ func library(t *testing.T, home string, spaces ...string) *Store {
 	db, e := Open(t.Context(), Options{Home: home, Spaces: spaces}, true)
 	must(t, e)
 	t.Cleanup(func() { db.Close() })
+	// Lifecycle fixtures exercise the explicit draft -> human approval path.
+	if db.Config.Review.Mode != "manual" {
+		must(t, db.UpdateConfig(t.Context(), "review.mode", "manual"))
+	}
 	return db
 }
 func publish(t *testing.T, s *Store, p Proposal) Note {
@@ -217,6 +221,7 @@ func TestRecoveryWithoutIndex(t *testing.T) {
 	home := t.TempDir()
 	s, e := Open(ctx, Options{Home: home}, true)
 	must(t, e)
+	must(t, s.UpdateConfig(ctx, "review.mode", "manual"))
 	n := publish(t, s, Proposal{Scope: "global", Content: "SQLite recovery"})
 	must(t, s.Close())
 	must(t, os.WriteFile(filepath.Join(home, "index.sqlite"), []byte("broken index file"), 0600))

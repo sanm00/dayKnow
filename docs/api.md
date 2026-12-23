@@ -17,7 +17,7 @@ draft, err := client.Propose(ctx, dk.Proposal{
     Content: "Keep transactions short.", Tags: []string{"db"},
 })
 if err != nil { return err }
-fmt.Println(draft.ID)
+fmt.Println(draft.ID, draft.Status, draft.ReviewRequired, draft.NextAction)
 ```
 
 调用方传入 context 并处理错误。Home 留空时使用 ~/.dayknow。CLI 使用自定义目录时需在 SDK 中显式设置同一 Home。`Spaces` 显式选择空间。`dk.Options{Spaces: []string{"web", "api"}, IncludeDefault: true}` 可只读检索两个空间和默认库。留空仅读默认库。旧版 `WorkDir` 可显式绑定 Git 路径，与 Spaces 互斥。
@@ -27,25 +27,35 @@ fmt.Println(draft.ID)
 | List(ctx) | 返回所选范围内已发布的笔记，包含正文 |
 | Get(ctx, id) | 读取单篇可见且已批准的笔记版本 |
 | Search(ctx, SearchOptions) | 使用 Query、Scope、Limit 本地检索，返回元数据和片段 |
+| Smart(ctx, SearchOptions, SmartPolicy) | 零值策略仅本地检索。用 Results.Mode 和 Results.Decision 核对实际模式和请求次数。 |
 | Hybrid(ctx, SearchOptions, rerank) | 允许远程处理本次查询，检查 Mode、Items 和 Warnings |
 | BuildContext(ctx, ContextOptions) | 使用任务关键词 Task、关联路径 Files、码点预算 Budget 和估算上限 Tokens |
-| Propose(ctx, Proposal) | 提交新草稿 |
+| Propose(ctx, Proposal) | 按库策略提交笔记 |
 | ProposeUpdate(ctx, id, revision, proposal) | 提交完整替换内容。以原笔记的 Proposal 为基础编辑可保留元数据 |
-| Import(ctx, paths, opts) | 批量复制本地 Markdown 为草稿。即使 err 为 nil 也要检查 ImportReport.Failed |
+| Import(ctx, paths, opts) | 按库策略批量导入本地 Markdown。即使 err 为 nil 也要检查 ImportReport.Failed |
 | Close() | 释放数据库连接 |
 
 使用 errors.Is 判断 ErrInvalid、ErrNotFound 和 ErrConflict。发生冲突时重新读取，不要自动替换版本号后静默重试。SDK 不开放审批、外发授权或删除接口。
 
-### 批量导入
+### 使用 Go SDK 批量导入
 
 输入相对路径按调用进程的工作目录解析，Spaces 选择目标空间。ImportOptions 默认递归并去重，可通过 Shallow 或 AllowDuplicates 改变默认行为。检查计划后去掉 DryRun。SDK 禁止导入个人范围。MCP 不开放文件系统导入。
+
+#### 检查导入结果
+
+即使 `err` 为 nil，SDK 也会在 `ImportReport.Failed` 中统计导入失败的文件数。逐项查看 `report.Items` 的路径与错误。正式导入后，可从每个成功写入的回执区分已发布笔记和待审草稿。
 
 ```go
 report, err := client.Import(ctx, []string{"./docs", "./README.md"}, dk.ImportOptions{
     Scope: "project", Tags: []string{"guide"}, DryRun: true,
 })
 if err != nil { return err }
-if report.Failed > 0 { return fmt.Errorf("%d import errors", report.Failed) }
+if report.Failed > 0 {
+    for _, item := range report.Items {
+        if item.Error != "" { log.Printf("%s: %s", item.Path, item.Error) }
+    }
+    return fmt.Errorf("%d import errors", report.Failed)
+}
 ```
 
 `Client.Links(ctx, id)` 返回选定范围的引用、反向链接和相关推荐。`ImportOptions{Sync:true}` 可保存来源，传 nil 路径重扫。`SpaceReferences` 示例演示 DevFlow 在指定空间中构建任务上下文。
@@ -54,9 +64,13 @@ if report.Failed > 0 { return fmt.Errorf("%d import errors", report.Failed) }
 
 ## CLI 与 JSON
 
+`dk search` 默认读取 `search.mode`。Smart 模式下 `meta.requested_mode` 为 `smart`，`mode` 记录实际模式，`meta.decision` 说明选择原因。离线脚本请加 `--keyword`。
+
+`dk stats --usage --json` 的 `data` 以接口路径为键。`token_status` 字段含义和用量统计限制见[命令手册](cli.md#dk-stats)。
+
 `dk search OAuth -space web -space api --default` 合并检索两个项目与默认库。JSON v2 中 `scope: global` 仍是物理默认库标识。SDK 可用 `AllSpaces: true` 选择全部活动命名空间与默认库，`IncludePersonal: true` 显式加入私人知识。
 
-通过 `dk COMMAND --help` 查看参数。自动化调用使用 `--json`，将 ID 视为不透明字符串。搜索成功但无匹配时返回如下结构。
+通过 `dk COMMAND --help` 查看参数。自动化调用使用 `--json`，将 ID 视为不透明字符串。显式使用 `--keyword` 搜索成功但无匹配时返回如下结构。
 
 ```json
 {"schema_version":2,"ok":true,"mode":"keyword","data":[],"warnings":[],"meta":{"query":"SQLite","requested_mode":"keyword","degraded":false,"returned":0,"suggestion":""}}
@@ -72,19 +86,19 @@ search 返回数组，show 和 review ID 返回单篇笔记，review 和 ls 返�
 
 ### Markdown 与恢复
 
-YAML 文件头保存 id、title、type 和可选的 tags、task、commit、files、review_after、pinned、updated_at、base_revision、rejection。归属取自父目录。revision 为原始文件字节的 SHA-256。导入的文件整体作为正文，原有文件头不能授予权限。approvals 中的审核记录绑定获批版本。
+YAML 文件头保存 id、title、type 和可选的 tags、task、commit、files、review_after、pinned、updated_at、base_revision、rejection、origin、review_mode、review_reason。归属取自父目录。revision 为原始文件字节的 SHA-256。导入的文件整体作为正文，原有文件头不能授予权限。approvals 中的审核记录绑定获批版本。
 
-驳回时保留理由，可修改后重新提交。批准修订会替换上一版正文，如需历史版本请备份。回收站保留笔记和审核记录，清除远程授权，可恢复。磁盘出错后重建索引。摘要不符的笔记不参与搜索。请恢复可信备份或导入新草稿，避免手改审核记录。
+驳回时保留理由，可修改后重新提交。发布修订默认归档上一版本，可用 `dk history ID` 核对。回收站保留笔记和审核记录，清除远程授权，可恢复。磁盘出错后重建索引。摘要不符的笔记不参与搜索。请恢复可信备份或导入新草稿，避免手改审核记录。
 
 ## MCP
 
-先初始化知识库。指定一个空间时允许提交草稿。多个空间或带 `--global` 时只提供五个读取工具。
+先初始化知识库。指定一个空间时允许提交笔记。多个空间或带 `--global` 时只提供五个读取工具。
 
 ```json
 {"mcpServers":{"dayknow":{"command":"dk","args":["mcp","-space","web"]}}}
 ```
 
-工具包括 get_context(query?, tokens?, budget?, files?, hybrid?, rerank?)、list_knowledge()、search_knowledge(query, limit?, hybrid?, rerank?)、get_knowledge(id)、get_links(id)、propose_knowledge(content) 和 propose_update(id, revision, content)。写入仅限项目草稿。服务使用标准输入输出，不监听网络端口，也不允许任意读取文件。请在本地终端审核。客户端负责控制工具结果的对外转发。
+工具包括 get_context(query?, tokens?, budget?, files?, use_policy?, hybrid?, rerank?)、list_knowledge()、search_knowledge(query, limit?, use_policy?, hybrid?, rerank?)、get_knowledge(id)、get_links(id)、propose_knowledge(content) 和 propose_update(id, revision, content)。写入仅限选定的单个项目，由本地策略决定发布或送审。服务使用标准输入输出，不监听网络端口，也不允许任意读取文件。待审项请在本地终端审核。客户端负责控制工具结果的对外转发。
 
 ## Go SDK 批量向量化
 
@@ -108,7 +122,7 @@ if err != nil {
 
 MCP 默认仅本地检索。只有用户允许外发任务查询时，才用 `dk mcp -space web --allow-hybrid` 启动，并在 `get_context` 或 `search_knowledge` 中传 `hybrid: true`。重排还需启动时加 `--allow-rerank` 且调用时传 `rerank: true`。仅已授权片段可参与重排。服务端拒绝超出启动权限的请求。
 
-混合 `search_knowledge` 返回 `mode/items/warnings`，本地调用仍返回数组。SDK 可调用 `Client.Hybrid` 或使用以下上下文选项。
+`search_knowledge` 使用关键词模式时返回数组，混合模式返回 `mode/items/warnings`。Smart 还会返回 `decision`，即使本次实际使用 `keyword` 也一样。SDK 可调用 `Client.Hybrid` 或使用以下上下文选项。
 
 ```go
 brief, err := client.BuildContext(ctx, dk.ContextOptions{
@@ -119,20 +133,24 @@ brief, err := client.BuildContext(ctx, dk.ContextOptions{
 
 ## Agent 检索偏好
 
-`agent.retrieval` 可选 `keyword`（默认）、`hybrid` 或 `rerank`。配置本身不会触发外发。仅在用户允许发送本次任务查询时加 `--use-policy`。重排还需片段单独授权。
+Smart 在本地回答问题时，若首条摘录提到了 API，可能在结果末尾补充同一笔记、同一版本中其他章节的调用示例。仅在结果条数有余量时补充一条，JSON 用 `example_for` 标明对应的 API。静默输出和上下文引用只列一次该笔记。
+
+`Client.Smart(ctx, options, dk.SmartPolicy{})` 仅在本地检索。获准发送查询时才设置 `AllowHybrid`，允许重排已授权片段时再设置 `AllowRerank`。向 `ContextOptions.Smart` 传入策略指针可限制上下文检索。`Results.Decision` 记录本次请求次数。
+
+`agent.retrieval` 默认使用 `smart`，也可固定为 `keyword`、`hybrid` 或 `rerank`。配置本身不会触发外发。仅在用户允许发送本次任务查询时加 `--use-policy`。重排还需片段单独授权。
 
 ```sh
-dk config agent.retrieval rerank
+dk config agent.retrieval smart
 dk context "SQLite" -space web --use-policy --json
 ```
 
 策略与显式 `--hybrid`、`--rerank` 互斥。 MCP 的 `search_knowledge` 和 `get_context` 支持 `use_policy: true`。更改配置后重启服务。混合检索要求启动参数 `--allow-hybrid`，重排还需 `--allow-rerank`。
 
-Go SDK 通过 `Client.AgentModes()` 读取偏好，通过 `ContextOptions{Task: "SQLite", UsePolicy: true}` 在本次调用使用。
+Go SDK 通过 `Client.AgentRetrieval()` 读取偏好，用 `Client.AgentModes()` 查看可能用到的远程能力，通过 `ContextOptions{Task: "SQLite", UsePolicy: true}` 在本次调用使用。
 
 ## DevFlow 任务授权
 
-示例适配器读取当前配置，按调用方传入的任务授权上限检查，超出时返回 `dk.ErrInvalid`。下例只允许混合检索。
+示例适配器读取当前配置，按调用方传入的任务授权上限检查，固定模式超出授权时返回 `dk.ErrInvalid`，Smart 只在授权范围内选择。下例只允许混合检索。
 
 ```go
 brief, err := devflow.PolicyReferences(ctx, home, []string{"web", "api"}, "SQLite", nil, true, false)
@@ -144,7 +162,7 @@ go test ./examples/devflow -run TestPolicyReferences
 
 ## 引用核验
 
-MCP 的 `get_context` 和 `search_knowledge` 支持按 `task` 任务 ID、`commit` 提交前缀筛选，`limit` 取 1–10000。筛选先于检索。将引用中的 `id`、`revision` 和 `source` 传给 `get_knowledge`，遇到冲突重新获取上下文。SDK 对应 `Client.LocalSearch`、`ContextOptions.Filter` 和 `Client.VerifyCitation`。草稿经人工审核后才能被后续会话检索。
+MCP 的 `get_context` 和 `search_knowledge` 支持按 `task` 任务 ID、`commit` 提交前缀筛选，`limit` 取 1–10000。筛选先于检索。将引用中的 `id`、`revision` 和 `source` 传给 `get_knowledge`，遇到冲突重新获取上下文。SDK 对应 `Client.LocalSearch`、`ContextOptions.Filter` 和 `Client.VerifyCitation`。后续会话只能检索已发布版本。
 
 ```json
 {"name":"get_context","arguments":{"task":"T42","limit":3,"tokens":600}}
@@ -156,10 +174,14 @@ MCP 的 `get_context` 和 `search_knowledge` 支持按 `task` 任务 ID、`commi
 
 ## DevFlow 任务记忆
 
-[SDK 适配示例](../examples/devflow/memory.go)跨指定空间读取已审核的任务引用，向选定的单个空间提交草稿。执行 `go test ./examples/devflow -run TestTaskMemory -v` 离线验证。
+[SDK 适配示例](../examples/devflow/memory.go)跨指定空间读取已发布的任务引用，向选定的单个空间提交笔记。执行 `go test ./examples/devflow -run TestTaskMemory -v` 离线验证。
 
 `TaskMemory.Start` 核验引用，`Finish` 使用 `Client.ProposeTask` 并要求非空任务 ID。同一项目、任务 ID 与完全一致的 Markdown 正文共用回执，并发重试也生效。MCP 的 `propose_knowledge` 带任务时同样处理。重试不修改原有元数据，已发布内容用 `Get` 读取。已驳回或过期的匹配项返回冲突。草稿仍需人工审核。
 
 ## Agent 接入验收
 
-`get_context`、`search_knowledge` 可同时按 `task`、`commit`、`type` 和 `tags` 筛选。标签需全部匹配。上下文优先置顶笔记，同组中优先覆盖更多关联文件的笔记，指定任务时同分优先最近更新。置顶笔记也受筛选约束。重试时保持任务 ID 和 Markdown 正文一致，提交时写明证据、相关文件及适用的复核日期，仍由人审核发布。
+`get_context`、`search_knowledge` 可同时按 `task`、`commit`、`type` 和 `tags` 筛选。标签需全部匹配。上下文优先置顶笔记，同组中优先覆盖更多关联文件的笔记，指定任务时同分优先最近更新。置顶笔记也受筛选约束。重试时保持任务 ID 和 Markdown 正文一致，提交时写明证据、相关文件及适用的复核日期，按回执判断是否需要人工审核。
+
+## 审核回执
+
+写入时读取库级 `review.mode`。未设置时使用 `smart`。`auto` 允许直接发布。只有 `status=published` 表示当前版本已生效。`review_required=true` 时报告 `review_reason`、空间和 ID，请用户处理。Agent 不得自行更改策略或审批。来源、审核状态由存储层确定，MCP 不开放策略修改、审批、回滚、删除或授权。

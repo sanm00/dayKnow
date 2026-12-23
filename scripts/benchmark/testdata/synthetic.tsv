@@ -1,0 +1,49 @@
+title	body	natural	cross	identifier	variant
+连接池容量	高峰期间限制活动连接，保留空闲槽位。PoolSize	连接池容量	limit pool connections	pool_size	最大连接数
+证书续期	在证书到期之前更新证书链并重新加载代理。renew_certificate	证书到期	certificate renewal	renewCertificate	证书更新
+任务队列堵塞	消费者处理速度不足时，队列长度会增加。queueDepth	队列堵塞	queue backlog	queue_depth	任务积压
+索引迁移	切换索引别名前先验证迁移结果。migrate_index	验证迁移	index migration	migrateIndex	索引搬迁
+构建产物清理	定时清理过期产物，保留最后一次成功的构建。artifactRetention	构建产物	build artifact retention	artifact_retention	清理旧产物
+进程内存泄漏	检查未释放的对象和持续增长的堆内存。heap_profile	内存泄漏	memory leak	heapProfile	内存泄露
+批量导入失败	错误报告包含导入文件名和行号。importBatch	导入失败	batch import errors	import_batch	批量导入报错
+容器健康检查	应用就绪之前，健康检查应返回失败。readiness_probe	容器健康检查	container health check	readinessProbe	就绪探针
+服务发现	注册中心记录实例地址与服务名称的映射。serviceRegistry	服务发现	service discovery	service_registry	服务注册
+端口占用	查看监听端口的进程，确认旧服务是否退出。listen_port	端口占用	port already in use	listenPort	端口冲突
+支付幂等性	重复提交支付请求时校验业务流水号。paymentIdempotency	支付请求	payment idempotency	payment_idempotency	支付去重
+数据分片	根据租户编号选择分片，避免热点。shard_key	数据分片	shard selection	shardKey	分库分表
+消息重试	投递失败的消息进入延迟队列。retryMessage	消息重试	message retries	retry_message	重新投递
+发布回滚	部署失败时回滚到上一个可用版本。rollback_release	发布回滚	deployment rollback	rollbackRelease	版本回退
+日志轮转	根据文件大小轮转日志并压缩历史记录。logRotation	日志轮转	log rotation	log_rotation	日志切割
+数据压缩	对大文件开启流式压缩，减少传输带宽。compression_level	数据压缩	compress large files	compressionLevel	压缩文件
+定时任务	调度器按时区执行任务，避免夏令时重复运行。scheduleTask	定时任务	task scheduler	schedule_task	任务调度
+事件订阅	订阅事件之前确认主题已存在。subscribe_topic	事件订阅	event subscription	subscribeTopic	订阅主题
+审计记录	记录操作者和变更时间，供后续审计。auditTrail	审计记录	audit trail	audit_trail	操作记录
+故障转移	主节点失联后将流量切换到备用节点。failover_target	故障转移	node failover	failoverTarget	主备切换
+域名解析	解析异常时检查本地记录和上游服务器。resolveHost	域名解析	domain resolution	resolve_host	域名无法解析
+文件上传	分段上传大文件，失败后从断点继续。upload_part	文件上传	file upload	uploadPart	断点续传
+磁盘容量告警	当磁盘剩余空间不足时发送告警。diskUsage	磁盘容量	disk space alert	disk_usage	磁盘满了
+数据库连接池超时	等待连接超时后记录连接池的使用率。pool_timeout	连接池超时	database pool timeout	poolTimeout	获取连接超时
+Session expiration	Discard inactive sessions after the configured idle interval. sessionExpiry	inactive sessions	会话过期	session_expiry	session expirations
+Dependency resolution	Pin dependency versions in the build manifest. resolve_dependency	dependency versions	依赖解析	resolveDependency	dependncy
+Request tracing	Propagate the trace identifier across service boundaries. traceRequest	request tracing	请求追踪	trace_request	tracing requests
+Database replication	Monitor replication lag between the primary and secondary database. replica_lag	replication lag	数据库复制延迟	replicaLag	replicaton
+Traffic routing	Choose a destination based on the route weight. routeWeight	traffic routing	流量路由	route_weight	traffic routes
+Worker shutdown	Wait for running jobs to complete before worker termination. drain_worker	worker shutdown	工作进程关闭	drainWorker	shutdwon
+File permissions	Grant read permission only to the owner of the report. fileMode	file permissions	文件权限	file_mode	file permission
+Archive extraction	Extract archives into a new directory. extract_archive	archive extraction	解压归档	extractArchive	extracting archives
+Schema changes	Apply additive schema changes before removing old columns. schemaVersion	schema changes	表结构变更	schema_version	schema change
+Query optimization	Inspect query plans for slow table scans. query_plan	slow table scans	查询优化	queryPlan	optimizaton
+Stream buffering	Bound the buffer to avoid unbounded stream growth. bufferCapacity	stream buffering	流缓冲	buffer_capacity	stream buffers
+Error handling	Return structured error codes to callers. error_code	structured error	错误处理	errorCode	handling errors
+Cache warming	Preload frequent records before accepting traffic. warmCache	cache warming	缓存预热	warm_cache	warming caches
+Container restart	Restart a failed container according to its policy. restart_policy	container restart	容器重启	restartPolicy	restarting containers
+Resource quotas	Enforce resource limits for each tenant. tenantQuota	resource quotas	资源配额	tenant_quota	resource quota
+Build pipeline	Publish the package only after all pipeline stages pass. build_pipeline	pipeline stages	构建流水线	buildPipeline	pipline
+Configuration reload	Reload configuration without interrupting active clients. reloadConfig	configuration reload	配置重载	reload_config	reloading configurations
+Cluster monitoring	Collect metrics on each cluster node. collect_metrics	cluster monitoring	集群监控	collectMetrics	monitoring clusters
+Backup verification	Verify backup integrity with a restore drill. verifyBackup	backup verification	备份验证	verify_backup	verifying backups
+Connection draining	Stop accepting connections before a graceful restart. drain_connections	connection draining	连接排空	drainConnections	draining connections
+Version pinning	Lock the tool version to avoid breaking upgrades. pinVersion	version pinning	版本锁定	pin_version	pinning versions
+Image registry	Push container images to a private registry. push_image	image registry	镜像仓库	pushImage	image registries
+Message ordering	Keep messages ordered within the same partition. messageOrder	message ordering	消息顺序	message_order	ordering messages
+Job cancellation	Cancel pending jobs when the parent operation stops. cancel_job	job cancellation	任务取消	cancelJob	canceling jobs

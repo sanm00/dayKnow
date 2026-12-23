@@ -18,25 +18,34 @@ DayKnow 是面向人和 AI Agent 的本地优先知识库。用 Markdown 保存�
 git clone https://github.com/sanm00/dayKnow.git
 cd dayKnow
 go test ./...
-CGO_ENABLED=0 go install ./cmd/dk
-export PATH="$(go env GOPATH)/bin:$PATH"
+make install
 dk --version
 ```
 
-使用 `-space` 和 `dk import` 请从当前源码构建。Homebrew 配方锁定的 1.0.0 尚无批量导入功能。如果设置了 GOBIN，将它加入 PATH。也可使用 `make build` 生成 `bin/dk`。预编译包、Homebrew 配方及校验方法见[安装与发布](docs/distribution.md)。
+`make install` 通过 `CGO_ENABLED=0 go install -trimpath ./cmd/dk` 编译并安装当前工作区。优先使用 `GOBIN`，未设置时使用 `GOPATH` 首个目录下的 `bin`。如果安装时提示 PATH，请将输出的目录加到 PATH 前面，再运行 `dk --version`。仅在仓库内构建可用 `make build` 生成 `bin/dk`。
+
+使用 `-space` 和 `dk import` 请从当前源码构建。Homebrew 配方锁定的 1.0.0 尚无批量导入功能。预编译包、Homebrew 配方及校验方法见[安装与发布](docs/distribution.md)。
+
+正式版本由 GitHub Actions 发布到 [GitHub Releases](https://github.com/sanm00/dayKnow/releases)。维护者可在 [Release 工作流](docs/distribution.md#通过-github-actions-发版)中演练和发版，无需本地打包。
 
 ## 五分钟上手
 
 `dk init` 默认在 `~/.dayknow/` 创建 `config.yaml` 和 `index.sqlite`。重复运行保留已有配置与笔记。初始化不会导入文件或调用远程模型。
 
+推荐使用[智能配置示例](examples/config.yaml)。以下命令将审核、搜索和 Agent 检索设为 `smart`。已有库按需执行，保留其他配置。如果已启用远程服务，智能搜索可能发送查询和获授权的片段。
+
 ```sh
 dk init
 dk doctor
+dk config review.mode smart
+dk config search.mode smart
+dk config agent.retrieval smart
 printf '# SQLite 写锁\n写事务内避免远程请求。\n' | dk add - --default --type solution --json
-dk review
 ```
 
-复制草稿 ID，将 `dk review ID` 中的 ID 替换为实际值。在交互终端输入 `publish` 批准，或输入 `reject 缺少来源` 驳回。其他输入保留草稿。审核之前，草稿不会出现在常规搜索中。
+若回执提示待审，复制草稿 ID，将 `dk review ID` 中的 ID 替换为实际值。在交互终端输入 `publish` 批准，或输入 `reject 缺少来源` 驳回。其他输入保留草稿。审核之前，草稿不会出现在常规搜索中。
+
+写入后终端显示审批状态和下一步命令。JSON 与 MCP 回执中，`review_required=true` 表示该版本仍需人工批准。`next_action` 为 `await_human_review` 时请等用户审核，为 `revise_and_resubmit` 时先修改再送审。只有 `status=published` 表示该版本已发布。
 
 ```sh
 dk ls
@@ -47,7 +56,7 @@ dk
 
 直接运行 `dk` 打开 TUI。按 `/` 搜索，方向键选择，Enter 查看，Tab 切换审核，详情页按 a 批准或 r 驳回。按 g 回全局、d 选默认、s 选私人、t 看用量、PgUp/PgDn 翻页，p 输入空间名或 Git 路径，留空回到全局，i 查看索引与配置摘要，u 更新索引，q 退出。
 
-宽屏 TUI 同时显示空间、结果和预览。本地搜索支持拼写纠正，“如何使用”类问题优先显示入门章节。`--exact` 跳过改写，`--no-color` 关闭高亮。`search.mode` 仅在指定 `--use-policy` 时生效，此时可能外发查询。
+宽屏 TUI 同时显示空间、结果和预览。本地搜索支持拼写纠正，“如何使用”类问题优先显示入门章节。`--exact` 跳过改写，`--no-color` 关闭高亮。`dk search` 现在默认使用 `search.mode`。旧版仅在指定 `--use-policy` 时生效。升级后，已有非关键词模式配置在开启远程服务时可能外发查询。需要离线的脚本请显式加 `--keyword`。
 
 ```sh
 dk search "如何使用 DayKnow" --limit 3
@@ -58,6 +67,20 @@ dk export ./out --format json --tags guide --dry-run
 ```
 
 `dk stats --usage` 汇总全库已报告 token，区分零值与未报告，仅供参考。`dk index -space web --embed --failed` 可重试此前失败且仍获授权的分块，可能计费。去掉 `--failed` 可继续所有未完成分块。
+
+运行 `dk stats --usage --json` 查看各接口的 `token_status`。`no_requests` 表示没有请求，`unknown` 表示没有有效用量，`reported_zero` 表示已识别的计数合计为零，`reported` 表示合计为正。报零不代表免费。
+
+### 离线检索与同义词
+
+普通本地搜索在原词没有命中时，尝试匹配 `readHTTPStatus` 和 `read_http_status` 等不同写法、常见英文词形和中英文技术术语。CLI、TUI、SDK 的 `LocalSearch` 和本地 Agent 检索共用此逻辑。用 `--exact` 跳过扩展。SDK 的 `Search` 保留基础关键词行为。
+
+```sh
+dk config search.synonyms '[["编排","orchestration"],["构件","artifact"]]'
+dk search "编排" -space web --keyword
+dk config search.synonyms '[]'
+```
+
+每次设置替换全库的自定义词组，空数组清除自定义项。最多 128 组，每组 2 到 8 个词，每词 2 到 48 个字符，可用连续汉字或字母开头的英文数字串。无需重建索引。已启动的 MCP 需重启。扩展词只用于本地匹配，不改写发给模型的查询。
 
 ### 查看状态和配置
 
@@ -91,13 +114,13 @@ dk config remote.enabled
 dk import ./docs -space web --dry-run
 dk import ./docs -space web
 dk review -space web
-dk review ID -space web
+# 仅在有待审项时运行 dk review ID -space web
 dk search "OAuth" -space web
 dk search "OAuth" -space web -space api --default
 dk context "OAuth" -space web -space api --json
 ```
 
-重复 `-space` 可跨项目，`--default` 加入默认库，`--personal` 显式加入私人知识。`--global` 仅可与 `--personal` 组合。输入 `publish` 发布一篇。仅当信任全部列出的 CLI 导入文件时，才运行 `dk review -space web --approve-all` 并交互确认。
+重复 `-space` 可跨项目，`--default` 加入默认库，`--personal` 显式加入私人知识。`--global` 仅可与 `--personal` 组合。输入 `publish` 发布一篇。仅当信任全部列出的 manual 模式 CLI 导入文件时，才运行 `dk review -space web --approve-all` 并交互确认。
 
 ```sh
 dk ls
@@ -123,9 +146,21 @@ dk space frontend
 
 正文写入 `[[笔记ID]]` 后，通过 `dk show ID -space frontend --links` 查看引用、反向链接和相关笔记。`dk backup DIR` 包含个人知识及授权，请保管好备份。仅需分享正文时用 `dk export DIR -space frontend`。详见[命令手册](docs/cli.md)。
 
+## 写入审核策略
+
+未设置 `review.mode` 时默认使用 `smart`，升级后同样适用。运行 `dk config review.mode` 查看当前策略，运行 `dk config review.mode smart` 切换。设置作用于整个库的后续写入，已有草稿保留原状态。
+
+| 模式 | 发布行为 |
+| --- | --- |
+| `manual` | 新笔记和修订保存为草稿，人工确认后发布 |
+| `smart` | 普通内容自动发布，受保护标签、疑似敏感值、同标题不同正文及 Agent 修改人工笔记等情况转人工 |
+| `auto` | 合法写入直接发布，包括带风险标签的内容。仍校验版本、未处理草稿和回收站状态 |
+
+先确认导入目录可信。自动发布的内容可立即用于常规搜索和 Agent 上下文。只有待审项需要 `dk review`。审核策略不授予外发权限，已有空间授权仍适用于新发布内容。详见[审核配置、历史版本与回滚](docs/cli.md#写入审核策略)。
+
 ## 批量导入 Markdown
 
-已有 Obsidian 笔记、项目文档或其他 Markdown 文件时，可以直接复制为待审草稿。导入保留源文件，默认离线，不会自动发布。先执行 `dk init`，再把示例目录换成你的知识库路径。
+可以直接导入 Obsidian、项目文档等 Markdown 文件。导入保留源文件，默认离线，按审核策略决定是否发布。先执行 `dk init`，再把示例目录换成你的知识库路径。
 
 ```sh
 dk import "$HOME/Knowledge" --default --tags imported --dry-run
@@ -133,7 +168,7 @@ dk import "$HOME/Knowledge" --default --tags imported --json
 dk review --default
 ```
 
-运行 `dk review ID --default` 检查内容并输入 `publish`。可合并多个输入，例如 `dk import ./docs ./README.md -space web`。个人知识使用 `--personal`，审核时也要指定相同范围。
+对待审项运行 `dk review ID --default` 检查内容并输入 `publish`。可合并多个输入，例如 `dk import ./docs ./README.md -space web`。个人知识使用 `--personal`，审核时也要指定相同范围。
 
 | 需求 | 做法 |
 | --- | --- |
@@ -142,24 +177,21 @@ dk review --default
 | 合并标签或指定类型 | `--tags go,sqlite --type guide`。读取 YAML 文件头的 title、tags、type，类型参数优先。无标题时用首个一级标题或文件名 |
 | 保留不同路径下的相同副本 | `--dedup=false`。默认在目标范围按原始字节去重，包含待审、已发布和回收站中的笔记 |
 
-**再次导入**时，相同路径且内容没变的文件会跳过，即使更换了标签参数。已发布的源文件变化后生成同一 ID 的修订草稿。已有待审、被驳回或已删除的版本遇到源文件变化会报冲突，原文保持不变。删除源文件不会删除知识库中的副本。路径变化按新来源处理。
+**再次导入**时，相同路径且内容没变的文件会跳过，即使更换了标签参数。已发布的源文件变化后保留原 ID，需审核时生成同一 ID 的修订草稿，否则直接发布新版本。已有待审、被驳回或已删除的版本遇到源文件变化会报冲突，原文保持不变。删除源文件不会删除知识库中的副本。路径变化按新来源处理。
 
-`--json` 的 `data` 包含 `created`、`revised`、`skipped`、`failed` 和逐文件 `items`。部分失败时退出码为 1，已成功的草稿保留。检查 `items[].error`，修复后重跑同一命令即可。输出包含本地路径，分享前请脱敏。
+`--json` 的 `data` 包含 `created`、`revised`、`skipped`、`failed` 和逐文件 `items`。部分失败时退出码为 1，已成功的写入保留。检查 `items[].error`，修复后重跑同一命令即可。输出包含本地路径，分享前请脱敏。
 
 > 原始文件头也保留在正文中。外部文件不能指定受管 ID、审批状态或外发授权。启用远程模型前请检查正文和文件头是否含敏感信息。`dk import` 不会持续监控目录，也不会复制附件。
 
 ## 远程向量模型、混合检索与 Rerank
 
-默认的 `dk search` 在本地用 BM25 匹配关键词。启用混合检索后，DayKnow 还会在本地比较向量的余弦相似度，再用倒数排名融合（RRF）合并两路结果。可选的 Rerank 会对获授权的候选片段重新排序。
+`dk search` 默认使用 Smart，先在本地用 BM25 匹配关键词。启用混合检索后，DayKnow 还会在本地比较向量的余弦相似度，再用倒数排名融合（RRF）合并两路结果。可选的 Rerank 会对获授权的候选片段重新排序。
 
 ### 1. 配置模型
 
 在 `~/.dayknow/config.yaml` 中更新已有的 `remote` 段，保留自己的其他设置。下面以 Moark 为例。用密钥管理器将 `MOARK_API_KEY` 注入运行 `dk` 的环境，`api_key_env` 只填变量名。自动化测试使用模拟响应，另有用户提供的[真实模型基线](docs/baseline.md)。 `base_url` 可改为自定义 HTTPS 地址。Embedding 和 Rerank 共用此地址和密钥，分别调用 `/embeddings` 和 `/rerank`。更换地址后，请重新核对授权并建立向量索引。
 
 ```yaml
-version: 1
-limit: 10
-budget: 1500
 remote:
   enabled: true
   base_url: https://api.moark.com/v1
@@ -181,7 +213,7 @@ dk stats -space web --json
 dk import -space web --sync --embed
 ```
 
-导入时仅处理本次匹配的已发布内容。新草稿和修订稿在人工输入 `publish` 后自动向量化。每次同步都要显式加 `--embed` 才会安排新任务。失败时用 `dk index -space web --embed` 补齐。用 `dk authorize -space web --embed --revoke` 撤销空间授权。独立单篇授权仍然有效。
+导入时仅处理本次匹配的已发布内容。自动发布的内容可当次向量化，待审草稿在人工输入 `publish` 后处理。每次同步都要显式加 `--embed` 才会安排新任务。失败时用 `dk index -space web --embed` 补齐。用 `dk authorize -space web --embed --revoke` 撤销空间授权。独立单篇授权仍然有效。
 
 **逐篇授权**适合混有敏感资料的知识库。
 
@@ -220,7 +252,7 @@ dk search "SQLite" --default --rerank --limit 5 --json
 
 | 操作 | 命令 |
 | --- | --- |
-| 在编辑器中新建草稿 | `dk new "部署说明" --default --pin` |
+| 在编辑器中新建笔记 | `dk new "部署说明" --default --pin` |
 | 从文件导入 | `dk add note.md --default --tags git,ci --task DEV-42` |
 | 修订已发布笔记 | `dk edit ID` |
 | 修改待审或已驳回的草稿 | `dk edit ID --draft` |
@@ -310,7 +342,16 @@ go mod download
 
 MCP 默认仅本地检索。只有用户允许外发任务查询时，才用 `dk mcp -space web --allow-hybrid` 启动，并在 `get_context` 或 `search_knowledge` 中传 `hybrid: true`。重排还需启动时加 `--allow-rerank` 且调用时传 `rerank: true`。仅已授权片段可参与重排。服务端拒绝超出启动权限的请求。
 
-[Codex 与 Claude Code 接入指南](docs/agents.md)
+初始化知识库后，运行以下命令接入本机的 Codex、Claude Code、Cursor、VS Code（Copilot）和 Gemini CLI。
+
+```sh
+dk agent list
+dk agent install --dry-run
+dk agent install
+dk agent doctor
+```
+
+用户级配置在不同项目中共用同一命名空间 `dayknow`，默认可读取和提交。需要限定客户端或只读访问时，可改用 `dk agent install codex cursor --space web --read-only`，诊断时使用相同参数。重启客户端后按提示授权。[接入与排错](docs/agents.md#批量接入)
 
 启动 `dk mcp -space web` 访问单个空间，或用 `dk mcp -space web -space api --default` 只读访问多个来源，通过 stdio 接入。可参考[中文说明](skills/dayknow/SKILL.zh.md)，将 [Skill](skills/dayknow/SKILL.md) 复制到 Agent 的技能目录。Go 1.25+ 项目可导入 `github.com/sanm00/dayKnow`，参考 [DevFlow 示例](examples/devflow/context.go) 和 [SDK、CLI、MCP 契约](docs/api.md)。SDK 不包含人工审批接口。
 
@@ -318,10 +359,10 @@ MCP 默认仅本地检索。只有用户允许外发任务查询时，才用 `dk
 
 ### Agent 检索偏好
 
-`agent.retrieval` 可选 `keyword`（默认）、`hybrid` 或 `rerank`。配置本身不会触发外发。仅在用户允许发送本次任务查询时加 `--use-policy`。重排还需片段单独授权。
+`agent.retrieval` 默认使用 `smart`，也可固定为 `keyword`、`hybrid` 或 `rerank`。配置本身不会触发外发。仅在用户允许发送本次任务查询时加 `--use-policy`。重排还需片段单独授权。
 
 ```sh
-dk config agent.retrieval rerank
+dk config agent.retrieval smart
 dk context "SQLite" -space web --use-policy --json
 ```
 
@@ -337,7 +378,7 @@ DayKnow 采用 [MIT 许可证](LICENSE)。分发副本或代码的重要部分�
 
 ### 增量同步与查重
 
-每个目标空间保存一份同步计划，按需执行。变更生成待审草稿，源文件删除后保留原笔记。
+每个目标空间保存一份同步计划，按需执行。变更按写入策略处理，源文件删除后保留原笔记。
 
 
 ```sh
@@ -356,7 +397,7 @@ dk duplicates --global --json
 
 ### DevFlow 任务记忆
 
-[SDK 适配示例](examples/devflow/memory.go)跨指定空间读取已审核的任务引用，向选定的单个空间提交草稿。执行 `go test ./examples/devflow -run TestTaskMemory -v` 离线验证。
+[SDK 适配示例](examples/devflow/memory.go)跨指定空间读取已发布的任务引用，向选定的单个空间提交笔记。执行 `go test ./examples/devflow -run TestTaskMemory -v` 离线验证。
 
 ### 对比本地检索模式
 
@@ -367,11 +408,32 @@ dk duplicates --global --json
 ./scripts/benchmark.sh --docs --k 5 --compare manuals.json --check-regression --output manuals-next.json
 ```
 
+运行 `./scripts/benchmark.sh --synthetic --size 100` 在临时库评测 312 道有答案题和 24 道无答案题。另支持 1,000 和 10,000 篇规模。详见[评测说明](docs/benchmark.md#合成评测)和[本轮对比](reports/README.md)。
+
+## Smart 智能检索
+
+`--smart` 先做本地检索。证据不足或需要比较时，只有 `remote.enabled` 已开启且存在已授权向量，才可能发送原始查询做向量化。重排还需要至少两个单独获准的候选片段，关键词和向量首选相同时跳过。范围包含私人笔记、带双引号或反引号、识别为敏感的查询都只走本地。用 `--keyword` 可强制本地检索。
+
+```sh
+dk search "SQLite" -space web --smart --explain
+dk config search.mode smart
+dk search "SQLite" -space web --explain
+dk search "SQLite" -space web --keyword
+```
+
+写入笔记时加 `--tags sensitive`，即使已授权也跳过远程向量化和重排，本地仍可搜索。所有检索模式都检查查询、笔记标题和完整正文中的疑似凭据与个人信息。命中时仅在本地处理，不做脱敏。检测可能遗漏，保密查询请加 `--keyword`。
+
+用 `--explain` 看到“请求 smart · 实际 keyword”表示 Smart 已生效，本次选择了本地检索。JSON 中的 `meta.decision.reason` 会说明原因，`protected_tag` 表示按保护标签筛选，`sensitive` 表示查询疑似敏感，`remote_disabled` 表示远程服务已关闭。
+
+Smart 在本地回答问题时，若首条摘录提到了 API，可能在结果末尾补充同一笔记、同一版本中其他章节的调用示例。仅在结果条数有余量时补充一条，JSON 用 `example_for` 标明对应的 API。静默输出和上下文引用只列一次该笔记。
+
+保留 `--use-policy` 兼容旧脚本，Agent 与 MCP 的权限规则不变。`meta.decision` 包含选择原因、本地评分、请求次数、缓存命中和耗时。本地评分只衡量匹配程度。使用新文件名运行 `./scripts/benchmark.sh --routing --output smart.json` 可复现[离线评测](reports/README.md)。
+
 ## 按需重排和查询缓存
 
-`--auto` 在有已授权文档向量时允许外发查询做向量化。关键词与向量首选相同，或获得重排授权的候选少于两篇时跳过重排。其他情况下可发送查询和获准片段。通过 `mode` 与 `warnings` 检查降级。普通搜索保持离线。
+`--auto` 在有已授权文档向量时允许外发查询做向量化。关键词与向量首选相同，或获得重排授权的候选少于两篇时跳过重排。其他情况下可发送查询和获准片段。通过 `mode` 与 `warnings` 检查降级。普通搜索遵循 `search.mode`。
 
-`--cache` 需配合向量、混合、重排或自动模式显式启用。在 index.sqlite 中保存查询摘要哈希与向量，按端点、模型、维度和所选空间隔离。哈希和向量也应妥善保护。有效期 24 小时，使用时清理过期项，全库至多 1,024 条。每次检索重新检查授权。基线脚本的查询复用机制独立。
+`--cache` 需配合向量、混合、重排、Auto 或 Smart 模式显式启用。在 index.sqlite 中保存查询摘要哈希与向量，按端点、模型、维度和所选空间隔离。哈希和向量也应妥善保护。有效期 24 小时，使用时清理过期项，全库至多 1,024 条。每次检索重新检查授权。基线脚本的查询复用机制独立。
 
 ```sh
 dk search "SQLite" -space web --auto --cache --explain
@@ -385,3 +447,9 @@ dk cache clear
 ### Agent 接入验收
 
 构建后执行 `python3 scripts/agent-check.py`，在临时库验收 MCP 跨会话流程。追加 `--clients codex claude` 可检查已安装客户端的连接。详见[验收和排障](docs/agents.md#agent-接入验收)。
+
+### 文档检索验收
+
+本地检索会结合 Markdown 章节和正文选择摘录。宽松匹配只有零散词语时可能返回空结果。需要检查原始严格匹配时可使用 `dk search QUERY --exact`。
+
+在仓库根目录运行 `./scripts/benchmark.sh --documents accept --mode smart`。选择 `dev`、`accept` 或 `verify` 分别评测 66 道开发题、100 道验收题或 50 道复核题。省略 `--mode` 使用 Guided。两种模式均仅加载 28 篇 Markdown 文档，全程离线。用 `--output results.json` 保存逐题结果。未达标时命令以非零状态退出。详见[验收报告](reports/README.md)。

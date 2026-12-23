@@ -35,6 +35,9 @@ func (s *Store) cachedQuery(ctx context.Context, client remote.Client, query str
 	}
 	_, _ = s.db.ExecContext(ctx, `INSERT INTO query_counts VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET hits=hits+excluded.hits,misses=misses+excluded.misses`, hit, !hit)
 	if hit {
+		if d, _ := ctx.Value(decisionKey{}).(*Decision); d != nil {
+			d.CacheHit = true
+		}
 		return v, nil
 	}
 	v, e = client.Embed(s.TrackUsage(ctx), query)

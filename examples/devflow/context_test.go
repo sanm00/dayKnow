@@ -15,6 +15,9 @@ func TestSpaceReferences(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
+		if err := db.UpdateConfig(ctx, "review.mode", "manual"); err != nil {
+			t.Fatal(err)
+		}
 		n, e := db.Propose(ctx, store.Proposal{Content: "鉴权 " + name})
 		if e != nil {
 			t.Fatal(e)
@@ -36,6 +39,9 @@ func TestReopenApprovedReferences(t *testing.T) {
 	db, e := store.Open(ctx, store.Options{Home: home, Spaces: []string{"api"}}, true)
 	if e != nil {
 		t.Fatal(e)
+	}
+	if err := db.UpdateConfig(ctx, "review.mode", "manual"); err != nil {
+		t.Fatal(err)
 	}
 	n, e := db.Propose(ctx, store.Proposal{Content: "# Memory\nSQLite 写锁"})
 	if e != nil {
@@ -60,6 +66,9 @@ func TestPolicyReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	if err := db.UpdateConfig(ctx, "review.mode", "manual"); err != nil {
+		t.Fatal(err)
+	}
 	n, err := db.Propose(ctx, store.Proposal{Content: "SQLite transactions"})
 	if err != nil {
 		t.Fatal(err)
@@ -96,6 +105,9 @@ func TestTaskMemory(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer db.Close()
+	if err := db.UpdateConfig(ctx, "review.mode", "manual"); err != nil {
+		t.Fatal(err)
+	}
 	if _, e = task.Finish(ctx, "other", "unauthorized"); e == nil {
 		t.Fatal("unexpected destination")
 	}

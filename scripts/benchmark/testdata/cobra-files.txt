@@ -1,0 +1,17 @@
+CONDUCT.md
+CONTRIBUTING.md
+README.md
+SECURITY.md
+site/content/active_help.md
+site/content/completions/_index.md
+site/content/completions/bash.md
+site/content/completions/fish.md
+site/content/completions/powershell.md
+site/content/completions/zsh.md
+site/content/docgen/_index.md
+site/content/docgen/man.md
+site/content/docgen/md.md
+site/content/docgen/rest.md
+site/content/docgen/yaml.md
+site/content/projects_using_cobra.md
+site/content/user_guide.md

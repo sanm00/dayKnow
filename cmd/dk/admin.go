@@ -16,6 +16,7 @@ func (c *cli) initialized(s *store.Store) error {
 		return c.print("知识库已初始化")
 	}
 	home := s.Home()
+	fmt.Println("审核策略", s.Config.Review.Mode)
 	fmt.Printf("知识库已初始化\n目录  %q\n配置  %q\n索引  %q\nFTS5 已启用 · 远程配置启用 %t\n", home, filepath.Join(home, "config.yaml"), filepath.Join(home, "index.sqlite"), s.Config.Remote.Enabled)
 	fmt.Println("下一步  dk doctor · dk status · dk import ./docs -space web --dry-run")
 	return nil
@@ -54,9 +55,9 @@ func (c *cli) status(ctx context.Context, s *store.Store) error {
 	}
 	cfg := s.Config.Remote
 	if c.json {
-		return c.print(object{"home": s.Home(), "totals": r, "remote_enabled": cfg.Enabled, "embedding": cfg.Embedding, "rerank": cfg.Rerank})
+		return c.print(object{"home": s.Home(), "totals": r, "review_mode": s.Config.Review.Mode, "remote_enabled": cfg.Enabled, "embedding": cfg.Embedding, "rerank": cfg.Rerank})
 	}
-	fmt.Printf("范围  %s\n", c.selection())
+	fmt.Printf("范围  %s · 审核策略 %s\n", c.selection(), s.Config.Review.Mode)
 	fmt.Printf("DayKnow  %q\n空间 %d · 已发布 %d · 草稿 %d · 全文索引 %d\n授权分块 %d · 向量就绪 %d · 待处理 %d\n远程启用 %t · Embedding %q · Rerank %q\n", s.Home(), r.Spaces, r.Notes, r.Drafts, r.Indexed, r.Chunks, r.Embedded, r.Pending, cfg.Enabled, cfg.Embedding, cfg.Rerank)
 	return nil
 }
@@ -109,8 +110,9 @@ func (c *cli) statistics(ctx context.Context, s *store.Store) error {
 		}
 		type line struct {
 			store.Usage
-			Mean *float64 `json:"mean_request_ms"`
-			Cost *float64 `json:"estimated_reported_cost"`
+			Status string   `json:"token_status"`
+			Mean   *float64 `json:"mean_request_ms"`
+			Cost   *float64 `json:"estimated_reported_cost"`
 		}
 		out := map[string]line{}
 		for _, path := range slices.Sorted(maps.Keys(u)) {
@@ -123,14 +125,32 @@ func (c *cli) statistics(ctx context.Context, s *store.Store) error {
 			if path == "/rerank" {
 				price = c.rerankPrice
 			}
-			item := line{Usage: v, Mean: mean}
+			item := line{Usage: v, Mean: mean, Status: "reported"}
+			switch {
+			case v.Requests == 0:
+				item.Status = "no_requests"
+			case v.Reported == 0:
+				item.Status = "unknown"
+			case v.Tokens == 0:
+				item.Status = "reported_zero"
+			}
 			if price > 0 && v.Tokens > 0 {
 				cost := float64(v.Tokens) / 1e6 * price
 				item.Cost = &cost
 			}
 			out[path] = item
 			if !c.json {
-				fmt.Printf("%-12s 请求 %d · 已报告 %d · 未知 %d · token %d", safe(path), v.Requests, v.Reported, v.Requests-v.Reported, v.Tokens)
+				fmt.Printf("%-12s 请求 %d · 已报告 %d · 未知 %d · token ", safe(path), v.Requests, v.Reported, v.Requests-v.Reported)
+				switch item.Status {
+				case "no_requests":
+					fmt.Print("—（暂无请求）")
+				case "unknown":
+					fmt.Print("未知（无有效用量字段）")
+				case "reported_zero":
+					fmt.Print("0（接口报零，实际用量请核对账单）")
+				default:
+					fmt.Print(v.Tokens)
+				}
 				if mean != nil {
 					fmt.Printf(" · 平均 %.1f ms", *mean)
 				}

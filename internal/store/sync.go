@@ -17,9 +17,16 @@ type SyncResult struct {
 
 // SyncFiles replays existing plans only. It cannot opt into model calls.
 func SyncFiles(ctx context.Context, opts Options, dry bool) ([]SyncResult, error) {
-	s, e := openLibrary(ctx, opts, false)
+	open := Open
+	if dry {
+		open = openLibrary
+	}
+	s, e := open(ctx, opts, false)
 	if e != nil {
 		return nil, e
+	}
+	if !dry {
+		defer s.Close()
 	}
 	sources, e := s.Sources()
 	if e != nil {

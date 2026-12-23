@@ -112,3 +112,34 @@ The benchmark runs both `keyword` (BM25 baseline) and `guided` (local CLI rankin
 ./scripts/benchmark.sh --docs --k 5 --output manuals.json
 ./scripts/benchmark.sh --docs --k 5 --compare manuals.json --check-regression --output manuals-next.json
 ```
+
+## Document and routing checks
+
+The [manifest](../scripts/benchmark/testdata/documents.txt) contains 28 Markdown files. Guided and Smart share [development and acceptance queries](../scripts/benchmark/testdata/documents.tsv) and a separate [verification set](../scripts/benchmark/testdata/verification.tsv). Use `dev` (66), `accept` (100) or `verify` (50). Guided is the default. These suites reject remote flags and use temporary libraries.
+
+```sh
+./scripts/benchmark.sh --documents dev --output guided-dev.json
+./scripts/benchmark.sh --documents accept --mode smart --output smart-accept.json
+./scripts/benchmark.sh --documents verify --mode smart --output smart-verify.json
+./scripts/benchmark.sh --routing --output routing.json
+```
+
+Use new filenames. `--routing` combines the Smart acceptance set with 120 synthetic queries across six modes using a simulated model. Request counts do not measure real billing. See the [baseline and thresholds](../reports/README.md). The aliases `--v7`, `--v9` and `--v10` select `--synthetic`, `--documents` and `--routing`. Reports keep dataset versions for comparison.
+
+CI also checks 17 Markdown files from the pinned Cobra dependency. The original and unique-section sets each contain 20 positive and 6 negative queries. Both must pass all Smart thresholds independently. The original set retains first-occurrence matching for repeated markers. Section@10 checks actual excerpts within the top ten, including linked examples. Each target counts once.
+
+CI exports ten offline JSON reports per platform for 14 days. To reproduce them, run `DK_COBRA_DOCS="$(go list -m -f '{{.Dir}}' github.com/spf13/cobra)" DK_BENCHMARK_DIR="$PWD/.benchmark/run-1" go test -count=1 ./scripts/benchmark` with a fresh output directory. Only the separate **Live synthetic benchmark** workflow sends fixed samples to Moark. Run it manually on main with the `MOARK_API_KEY` secret and confirm possible charges. It never reads a personal library.
+
+## Synthetic
+
+Run at the repository root. The temporary suite rejects real libraries, remote calls and retained directories. Choose 100 (default), 1000 or 10000 notes. The largest run creates tens of thousands of temporary files and can take several minutes.
+
+```sh
+./scripts/benchmark.sh --synthetic --size 100 --output benchmark-base.json
+./scripts/benchmark.sh --synthetic --size 100 --compare benchmark-base.json --check-regression --output benchmark-next.json
+```
+
+- The first 120 queries come from the extended set. Each [synthetic.tsv](../scripts/benchmark/testdata/synthetic.tsv) row adds a same-language query, a cross-language query, an identifier and a variant, in that order. There are 72 fixed targets plus operational, configuration and code distractors. Each positive query has one target. Found counts top K hits and First counts top 1 hits.
+- Any result for one of the 24 [negative queries](../scripts/benchmark/synthetic.go) counts as a false positive. V7.Missed and V7.FalsePositives use separate one-based case numbers. A higher false positive rate fails the quality check. Use the same size, queries and K for comparison.
+- Latency and allocation metrics cover the 312 positive queries. AllocBytesPerQuery uses the Go runtime total allocation delta. Peak memory may differ. RebuildMS measures only the FTS rebuild. The suite makes no model requests.
+- CI runs `TestSyntheticRegression` in the normal Go tests. With 100 notes and K=10, Guided requires Recall ≥ 0.95, MRR ≥ 0.90, Top1 ≥ 0.85 and a false positive rate ≤ 0.125. These synthetic regression checks do not predict quality on private libraries.

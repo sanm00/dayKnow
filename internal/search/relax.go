@@ -82,6 +82,10 @@ func Snippet(body, query, expr string) string {
 			score, best, offset = matches, line, utf8.RuneCountInString(text[:first])
 		}
 	}
+	return window(best, offset)
+}
+
+func window(best string, offset int) string {
 	runes := []rune(best)
 	start := min(max(0, offset-60), max(0, len(runes)-200))
 	end := min(len(runes), start+200)

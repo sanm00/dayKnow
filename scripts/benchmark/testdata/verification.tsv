@@ -1,0 +1,26 @@
+split	topic	kind	query	paraphrase	evidence
+accept	migration	cli	升级脚本时旧的 --global 和 --scope 分别怎么处理	How do I migrate scripts using --scope and the old --global	docs/cli.md:移除 `--scope`|docs/cli.en.md:remove `--scope`
+accept	case	cli	-space 的命名空间名称区分大小写吗	Are -space names case-sensitive	docs/cli.md:名称区分大小写|docs/cli.en.md:case-sensitive names
+accept	picker	cli	TUI 里如何通过快捷键更新当前范围索引	Which key refreshes selected indexes in the TUI	docs/cli.md:u` 更新当前范围索引|docs/cli.en.md:u` to refresh selected indexes|README.md:u 更新索引|README.en.md:u to refresh the index
+accept	scripting	cli	JSON 信封失败时检查哪两个错误字段	Which JSON error fields should scripts check on failure	docs/cli.md:error.code`、`error.message|docs/cli.en.md:error.code` and `error.message
+accept	shallow	import	导入 Markdown 只扫描当前层用哪个选项	How can I scan only the top level without recursive import	README.md:--recursive=false|README.en.md:--recursive=false|docs/cli.md:--recursive=false|docs/cli.en.md:--recursive=false
+accept	hidden	import	递归导入会跳过隐藏子目录和符号链接吗	Are dotfiles and symlinks skipped when importing Markdown	README.md:隐藏子目录、符号链接|README.en.md:hidden subdirectories, symlinks
+accept	title	import	导入 YAML 文件头缺少标题时怎么取名	What supplies a missing title when importing a Markdown file	README.md:首个一级标题或文件名|README.en.md:first level-one heading or filename
+accept	backups	privacy	完整备份是否包含私人数据	Are private notes included in full backups	docs/cli.md:完整备份包括私人数据|docs/cli.en.md:Full backups include private data|README.md:包含个人知识及授权|README.en.md:includes personal notes and grants|docs/cli.en.md:except for full backups
+accept	integrity	trouble	从备份恢复时已发布笔记和审核记录不符怎么办	What happens if published notes fail approval checks during restore	README.md:恢复会停止|README.en.md:stops if published notes fail approval checks
+accept	revisionlimit	cli	每篇笔记可以同时有几份待处理修订	How many pending revisions can a note have	README.md:只能有一份待处理修订|README.en.md:allows one pending revision
+accept	jsonexport	cli	dk export 用 JSON 格式时生成哪个文件	Which file does dk export write in JSON format	docs/cli.md:notes.json|docs/cli.en.md:notes.json
+accept	cachehit	search	dk stats --cache 的命中率从何时计算	When does the hit rate reported by dk stats --cache start	docs/cli.md:上次清理后的命中率|docs/remote.md:上次清理后的命中率|README.md:上次清理后的命中率|docs/cli.en.md:since clear|docs/remote.en.md:since clear|README.en.md:since clear
+accept	reranklimit	search	--rerank-candidates 的默认候选数是多少	How many candidates does --rerank-candidates use by default	docs/cli.md:默认 20|docs/cli.en.md:default 20|docs/remote.md:重排候选默认 20|docs/remote.en.md:default candidate count is 20
+accept	searchpolicy	search	search.mode 什么时候才会生效	When does the search.mode setting take effect	docs/cli.md:dk search --use-policy|docs/cli.en.md:dk search --use-policy|README.md:指定 `--use-policy` 时生效|README.en.md:only with `--use-policy`
+accept	jsonquery	search	如何在 JSON 确认实际检索词和原始查询	Which JSON fields preserve the original and effective queries	docs/cli.md:meta.effective_query|docs/cli.en.md:meta.effective_query
+accept	batchretry	remote	--retry=N 允许每批额外重试几次	How many extra attempts per batch does --retry=N allow	docs/remote.md:0–5|docs/remote.en.md:0–5
+accept	continuebatch	remote	向量批次失败后能否复用已经提交的缓存	Can I reuse committed batches after a batch failure	docs/remote.md:复用已提交的缓存|docs/remote.en.md:reuse committed batches
+accept	statszero	remote	dk stats --usage 会区分零和未报告吗	Does usage distinguish zero from unknown token counts	docs/cli.md:0 和未报告分开统计|docs/cli.en.md:Zero and unknown are distinct|README.md:区分零值与未报告
+accept	individual	remote	恢复回收站笔记后怎样重新参与向量化	Does a restored note need a fresh individual embedding grant	docs/remote.md:重新逐篇授权|docs/remote.en.md:fresh individual grant|docs/remote.md:从回收站恢复不会恢复授权|docs/remote.en.md:Restore does not restore grants
+accept	privatepolicy	agent	MCP 同时读取多个空间时能否写入	Are multi-space MCP sessions read-only	docs/cli.md:跨空间和私人范围强制只读|docs/cli.en.md:Multi-space and private sessions are read-only|docs/agents.md:只读访问两个项目|docs/api.en.md:only the five read tools
+accept	notion	negative	怎样配置 Notion 数据库双向同步	Can I automatically sync my library with Notion	-
+accept	billing	negative	如何设置每月信用卡自动续费	Can I change my monthly subscription billing address	-
+accept	convert	negative	如何批量转换为 EPUB 电子书	Can I convert a folder of notes to EPUB books	-
+accept	approvalbot	negative	审批草稿后如何发送 Telegram 通知	Can a Telegram bot notify me about approved drafts	-
+accept	stylus	negative	怎么打开手写笔的压感校准	Where can I adjust stylus pressure sensitivity	-

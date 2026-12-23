@@ -21,7 +21,7 @@ func (c *cli) importCommand() *cobra.Command {
 	var recursive, dedup bool
 	cmd := &cobra.Command{
 		Use:     "import [PATH...]",
-		Short:   "批量导入 Markdown 文件或目录为待审核草稿",
+		Short:   "按审核策略批量导入 Markdown 文件或目录",
 		Example: "  dk import ./docs --default --dry-run\n  dk import ./docs -space dayknow --tags guide --json",
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) == 0 && !opt.Sync {
@@ -48,12 +48,16 @@ func (c *cli) importCommand() *cobra.Command {
 				if r.DryRun {
 					fmt.Println("预览（不写入）")
 				}
+				pending := false
 				for _, item := range r.Items {
-					fmt.Printf("%-10s %q %s %s\n", item.Action, item.Path, item.ID, safe(item.Error))
+					if item.Status == "draft" {
+						pending = true
+					}
+					fmt.Printf("%-10s %q %s %s\n", item.Action, item.Path, item.ID, c.importDetail(item))
 				}
 				fmt.Printf("范围 %s · 新增 %d · 修订 %d · 跳过 %d · 失败 %d\n", c.selection(), r.Created, r.Revised, r.Skipped, r.Failed)
-				if !r.DryRun && r.Created+r.Revised > 0 {
-					fmt.Println("已保存为草稿。请在同一空间运行 dk review --batch，逐篇输入 publish 后才可搜索。")
+				if pending {
+					fmt.Println("仍有待审草稿。请在同一空间运行 dk review --batch 逐篇处理。")
 				}
 			}
 			if v := r.Embedding; !c.json && v != nil {
@@ -80,4 +84,11 @@ func (c *cli) importCommand() *cobra.Command {
 	f.BoolVar(&recursive, "recursive", true, "递归扫描子目录")
 	f.BoolVar(&dedup, "dedup", true, "在目标范围内按完整文件内容去重")
 	return cmd
+}
+
+func (c *cli) importDetail(item store.ImportItem) string {
+	if item.Error != "" {
+		return safe(item.Error)
+	}
+	return c.receiptLabel(item.Status, item.ReviewInfo)
 }

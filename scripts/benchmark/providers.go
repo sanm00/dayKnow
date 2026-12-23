@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/sanm00/dayKnow/internal/config"
-	"github.com/sanm00/dayKnow/internal/store"
 	"gopkg.in/yaml.v3"
 )
 
@@ -47,23 +44,6 @@ func profiles(o options) (map[string]config.Remote, error) {
 		selected[name] = config.Remote{Enabled: true, BaseURL: p.BaseURL, KeyEnv: p.KeyEnv, Embedding: p.Embedding, Rerank: p.Rerank, Timeout: 30}
 	}
 	return selected, nil
-}
-
-func baseline(qs []question, notes []store.Note, o options, synthetic bool) string {
-	h := sha256.New()
-	enc := json.NewEncoder(h)
-	enc.Encode([]any{"dayknow-v1", o.k, o.rerank, o.batch})
-	for _, q := range qs {
-		enc.Encode([]any{q.query, q.ids})
-	}
-	slices.SortFunc(notes, func(a, b store.Note) int { return strings.Compare(a.ID, b.ID) })
-	for _, n := range notes {
-		enc.Encode([]any{n.ID, n.Proposal})
-		if !synthetic {
-			enc.Encode(n.Revision)
-		}
-	}
-	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
 type comparison struct {

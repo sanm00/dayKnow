@@ -55,9 +55,44 @@ type Proposal struct {
 	Scope   string `yaml:"-" json:"scope"`
 	Content string `yaml:"-" json:"content,omitempty"`
 }
+
+// ReviewInfo describes the returned revision, not any other version of the
+// same note. Derive it from verified storage state, never from user metadata.
+type ReviewInfo struct {
+	ReviewMode     string `yaml:"review_mode,omitempty" json:"review_mode,omitempty"`
+	ReviewReason   string `yaml:"review_reason,omitempty" json:"review_reason,omitempty"`
+	ReviewRequired bool   `yaml:"-" json:"review_required"`
+	NextAction     string `yaml:"-" json:"next_action"`
+}
+
+func reviewInfo(status string) ReviewInfo {
+	switch status {
+	case "draft":
+		return ReviewInfo{ReviewRequired: true, NextAction: "await_human_review"}
+	case "rejected":
+		return ReviewInfo{ReviewRequired: true, NextAction: "revise_and_resubmit"}
+	default:
+		return ReviewInfo{NextAction: "none"}
+	}
+}
+
+func (n *Note) setStatus(status string) {
+	if status == "draft" && n.Reason != "" {
+		status = "rejected"
+	}
+	n.Status = status
+	state := reviewInfo(status)
+	n.ReviewRequired, n.NextAction = state.ReviewRequired, state.NextAction
+	if status == "published" && n.ReviewReason != "auto" && n.ReviewReason != "low_risk" {
+		n.ReviewReason = "human_approved"
+	}
+}
+
 type Note struct {
-	Space string `yaml:"-" json:"space,omitempty"`
-	owner string
+	ReviewInfo `yaml:",inline"`
+	Origin     string `yaml:"origin,omitempty" json:"origin,omitempty"`
+	Space      string `yaml:"-" json:"space,omitempty"`
+	owner      string
 
 	Source     string `yaml:"source,omitempty" json:"source,omitempty"`
 	SourceKey  string `yaml:"source_key,omitempty" json:"-"`
@@ -114,6 +149,16 @@ func openLibrary(ctx context.Context, o Options, init bool) (*Store, error) {
 	}
 	s.Config = cfgData
 	return s, nil
+}
+
+// InspectLibrary validates the selection and reads configuration without
+// creating files, registering spaces or opening the search index.
+func InspectLibrary(ctx context.Context, opts Options) (string, config.Config, error) {
+	s, err := openLibrary(ctx, opts, false)
+	if err != nil {
+		return "", config.Config{}, err
+	}
+	return s.Home(), s.Config, nil
 }
 
 // Open loads the library and its derived search index.
@@ -178,7 +223,11 @@ func scopeName(key string) string {
 func (s *Store) path(dir, key, id string) string { return filepath.Join(s.home, dir, key, id+".md") }
 
 func (s *Store) Propose(ctx context.Context, p Proposal) (Note, error) {
-	return s.propose(ctx, p, false)
+	return s.propose(ctx, p, false, "cli")
+}
+
+func (s *Store) ProposeAgent(ctx context.Context, p Proposal) (Note, error) {
+	return s.propose(ctx, p, false, "agent")
 }
 
 // ProposeTask serializes duplicate checks and draft creation across processes.
@@ -186,9 +235,9 @@ func (s *Store) ProposeTask(ctx context.Context, p Proposal) (Note, error) {
 	if strings.TrimSpace(p.Task) == "" || p.Scope != "" && p.Scope != "project" {
 		return Note{}, ErrInvalid
 	}
-	return s.propose(ctx, p, true)
+	return s.propose(ctx, p, true, "agent")
 }
-func (s *Store) propose(ctx context.Context, p Proposal, once bool) (Note, error) {
+func (s *Store) propose(ctx context.Context, p Proposal, once bool, origin string) (Note, error) {
 	if err := ctx.Err(); err != nil {
 		return Note{}, err
 	}
@@ -219,33 +268,73 @@ func (s *Store) propose(ctx context.Context, p Proposal, once bool) (Note, error
 	if _, err = rand.Read(id[:]); err != nil {
 		return Note{}, err
 	}
-	n := Note{Proposal: p, ID: fmt.Sprintf("%x", id), Status: "draft"}
+	n := Note{Proposal: p, ID: fmt.Sprintf("%x", id), Origin: origin}
 	err = s.mutate(ctx, func() error {
-		if once {
-			for _, draft := range []bool{false, true} {
-				notes, e := s.List(ctx, p.Scope, draft)
-				if e != nil {
-					return e
-				}
-				for _, existing := range notes {
-					if existing.Task != p.Task || existing.Content != p.Content {
-						continue
-					}
-					if existing.Status == "rejected" || existing.Freshness != "current" && !draft {
-						return ErrConflict
-					}
-					// Return only the submitted fields and the original receipt.
-					n.ID, n.Revision, n.Status, n.Space = existing.ID, existing.Revision, existing.Status, existing.Space
-					return nil
-				}
-			}
+		policy, e := s.reviewPolicy()
+		if e != nil {
+			return e
 		}
-		var e error
-		n, e = s.saveDraft(keys[0], n, false)
+		var conflict bool
+		if once || policy.Mode != "manual" {
+			prior, clash, err := s.reviewMatches(ctx, keys[0], n, once)
+			if err != nil {
+				return err
+			}
+			if prior != nil {
+				// Return only submitted fields and the original receipt.
+				n.ID, n.Revision, n.Status, n.Space = prior.ID, prior.Revision, prior.Status, prior.Space
+				n.ReviewInfo, n.Origin = prior.ReviewInfo, prior.Origin
+				return nil
+			}
+			conflict = clash
+		}
+		n, e = s.submitLocked(ctx, keys[0], n, false, policy, nil, conflict)
 		return e
 	})
 	return n, err
 }
+
+// Check exact retries and title collisions inside the destination only.
+// Check Git freshness only on a matching retry, never on unrelated notes.
+func (s *Store) reviewMatches(ctx context.Context, key string, n Note, once bool) (*Note, bool, error) {
+	p := n.Proposal
+	title := titleKey(p.Title)
+	conflict := false
+	for _, dir := range []string{"notes", "drafts"} {
+		var match *Note
+		err := s.visitNotes(ctx, key, dir, func(existing Note) bool {
+			if existing.ID == n.ID {
+				return true
+			}
+			if existing.Content != p.Content {
+				if titleKey(existing.Title) == title {
+					conflict = true
+				}
+				return true
+			}
+			// Only new submissions may reuse an existing receipt.
+			if n.Revision == "" && existing.Task == p.Task && (once || sameProposal(existing.Proposal, p)) {
+				match = &existing
+				return false
+			}
+			return true
+		})
+		if err != nil {
+			return nil, false, err
+		}
+		if match != nil {
+			if dir == "notes" {
+				s.fresh(ctx, match)
+			}
+			if match.Status == "rejected" || dir == "notes" && match.Freshness != "current" {
+				return nil, false, ErrConflict
+			}
+			return match, false, nil
+		}
+	}
+	return nil, conflict, nil
+}
+
 func (s *Store) load(key, id string, draft bool) (Note, error) {
 	if !validID.MatchString(id) {
 		return Note{}, ErrNotFound
@@ -283,6 +372,10 @@ func (s *Store) read(dir, key, id string) (Note, error) {
 			return Note{}, ErrConflict
 		}
 	}
+	return s.decodeNote(dir, key, id, b, rev)
+}
+
+func (s *Store) decodeNote(dir, key, id string, b []byte, rev string) (Note, error) {
 	header, body, ok := bytes.Cut(b, []byte("\n---\n"))
 	var n Note
 	if !ok || !bytes.HasPrefix(header, []byte("---\n")) || yaml.Unmarshal(header[4:], &n) != nil || n.ID != id {
@@ -292,15 +385,13 @@ func (s *Store) read(dir, key, id string) (Note, error) {
 	n.Scope = scopeName(key)
 	n.owner, n.Space = key, s.targets[key].name
 	n.Revision = rev
-	n.Status = "published"
-	if dir == "trash" {
-		n.Status = "trash"
-	}
-	if draft {
-		n.Status = "draft"
-		if n.Reason != "" {
-			n.Status = "rejected"
-		}
+	switch {
+	case dir == "drafts":
+		n.setStatus("draft")
+	case dir == "trash":
+		n.setStatus("trash")
+	default:
+		n.setStatus("published")
 	}
 	return n, nil
 }
@@ -319,33 +410,49 @@ func (s *Store) list(ctx context.Context, scope, dir string) ([]Note, error) {
 	}
 	out := []Note{}
 	for _, k := range keys {
-		entries, e := os.ReadDir(filepath.Join(s.home, dir, k))
-		if errors.Is(e, os.ErrNotExist) {
-			continue
-		}
-		if e != nil {
-			return nil, e
-		}
-		for _, entry := range entries {
-			if e = ctx.Err(); e != nil {
-				return nil, e
-			}
-			id, ok := strings.CutSuffix(entry.Name(), ".md")
-			if !ok || !validID.MatchString(id) {
-				continue
-			}
-			n, e := s.read(dir, k, id)
-			if errors.Is(e, os.ErrNotExist) || errors.Is(e, ErrConflict) {
-				continue
-			}
-			if e != nil {
-				return nil, e
-			}
+		err := s.visitNotes(ctx, k, dir, func(n Note) bool {
 			s.fresh(ctx, &n)
 			out = append(out, n)
+			return true
+		})
+		if err != nil {
+			return nil, err
 		}
 	}
 	return out, nil
+}
+
+// visitNotes avoids retaining a whole library of bodies during a policy check.
+func (s *Store) visitNotes(ctx context.Context, k, dir string, visit func(Note) bool) error {
+	entries, e := os.ReadDir(filepath.Join(s.home, dir, k))
+	if errors.Is(e, os.ErrNotExist) {
+		return nil
+	}
+	if e != nil {
+		return e
+	}
+	for _, entry := range entries {
+		if e = ctx.Err(); e != nil {
+			return e
+		}
+		id, ok := strings.CutSuffix(entry.Name(), ".md")
+		if !ok || !validID.MatchString(id) {
+			continue
+		}
+		n, e := s.read(dir, k, id)
+		if errors.Is(e, os.ErrNotExist) || errors.Is(e, ErrConflict) {
+			continue
+		}
+		if e != nil {
+			return e
+		}
+		if !visit(n) {
+			break
+		}
+	}
+
+	return nil
+
 }
 
 func (s *Store) Get(ctx context.Context, id, scope string) (Note, error) {

@@ -1,0 +1,14 @@
+split	topic	kind	query	paraphrase	evidence
+accept	persistent	cli	How can a persistent flag be shared by all subcommands	Where should I put global flags so children can inherit them	site/content/user_guide.md:persistent flag on the root
+accept	groups	cli	How can I make two flags mutually exclusive	What does MarkFlagsMutuallyExclusive enforce	site/content/user_guide.md:MarkFlagsMutuallyExclusive
+accept	hooks	cli	What is the execution order of PreRun and PostRun hooks	Does PersistentPreRun execute before the main Run function	site/content/user_guide.md:PersistentPreRun
+accept	hints	cli	How do I append an Active Help message to completions	Which function adds hints for nouns during shell completion	site/content/active_help.md:AppendActiveHelp
+accept	disable	cli	How to disable Active Help globally for every program	What is COBRA_ACTIVE_HELP used for	site/content/active_help.md:COBRA_ACTIVE_HELP
+accept	markdown	cli	How do I generate Markdown docs for an entire command tree	Can I customize Markdown documentation with callbacks	site/content/docgen/md.md:GenMarkdownTree
+accept	yaml	cli	How do I generate YAML files for the command tree	Can GenYamlTreeCustom change the output	site/content/docgen/yaml.md:GenYamlTree
+accept	man	cli	How can I generate man pages for commands	What header does GenManTree take	site/content/docgen/man.md:GenManTree
+accept	security	cli	How do I privately report a security vulnerability	What is the coordinated disclosure process for a vulnerability	SECURITY.md:maintainers
+accept	bash	cli	How does legacy dynamic completion work in Bash	Is BashCompCustom still supported for dynamic completion	site/content/completions/bash.md:legacy dynamic
+accept	invoice	negative	How do I synchronize invoices to QuickBooks	支付宝流水对账在哪里设置	-
+accept	biometric	negative	Which biometric scanner reads fingerprints	虹膜识别如何注册人脸	-
+accept	geo	negative	Can I download terrain maps from Mapbox	如何校准无人机飞行高度	-

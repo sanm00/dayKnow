@@ -16,6 +16,7 @@ import (
 
 func (c *cli) writing(cmd *cobra.Command) {
 	f := cmd.Flags()
+	f.BoolVar(&c.agentWrite, "agent", false, "标记 Agent 提交，按自动化来源审核")
 	f.StringVar(&c.kind, "type", "", "知识类型")
 	f.StringSliceVar(&c.tags, "tags", nil, "标签")
 	f.StringSliceVar(&c.files, "files", nil, "项目相对路径")
@@ -26,6 +27,9 @@ func (c *cli) writing(cmd *cobra.Command) {
 }
 func (c *cli) compose(cmd *cobra.Command, s *store.Store, arg string) (store.Note, error) {
 	ctx := cmd.Context()
+	if c.agentWrite && (c.draft || c.personal) {
+		return store.Note{}, store.ErrInvalid
+	}
 	var n store.Note
 	var e error
 	if cmd.Name() == "edit" {
@@ -42,6 +46,9 @@ func (c *cli) compose(cmd *cobra.Command, s *store.Store, arg string) (store.Not
 		}
 	} else {
 		n.Scope = c.scope
+	}
+	if c.agentWrite && n.Scope == "personal" {
+		return store.Note{}, store.ErrInvalid
 	}
 	p := n.Proposal
 	if cmd.Name() == "new" {
@@ -89,7 +96,15 @@ func (c *cli) compose(cmd *cobra.Command, s *store.Store, arg string) (store.Not
 		return n, e
 	}
 	p.Content = string(b)
-	if cmd.Name() == "edit" {
+	if c.agentWrite {
+		if cmd.Name() == "edit" {
+			n, e = s.ReviseAgent(ctx, n.ID, n.Revision, p)
+		} else if p.Task != "" && (p.Scope == "project" || p.Scope == "") {
+			n, e = s.ProposeTask(ctx, p)
+		} else {
+			n, e = s.ProposeAgent(ctx, p)
+		}
+	} else if cmd.Name() == "edit" {
 		n, e = s.Revise(ctx, n.ID, n.Revision, p, c.draft)
 	} else {
 		n, e = s.Propose(ctx, p)

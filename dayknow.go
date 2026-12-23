@@ -10,6 +10,7 @@ import (
 type Options = store.Options
 type Proposal = store.Proposal
 type Note = store.Note
+type ReviewInfo = store.ReviewInfo
 type SearchOptions = store.SearchOptions
 type NoteFilter = store.NoteFilter
 type Hit = store.Hit
@@ -31,14 +32,18 @@ func Open(ctx context.Context, o Options) (*Client, error) {
 	return &Client{s}, nil
 }
 
-// AgentModes reports the configured preference. It grants no outbound access.
+// AgentRetrieval reports the configured policy name, not an outbound grant.
+func (c *Client) AgentRetrieval() string { return c.s.Config.Agent.Retrieval }
+
+// AgentModes reports the maximum permissions the policy could use.
+// Smart may use both endpoints. It grants no outbound access.
 func (c *Client) AgentModes() (hybrid, rerank bool) { return c.s.Config.Agent.Modes() }
 func (c *Client) Close() error                      { return c.s.Close() }
 func (c *Client) Propose(ctx context.Context, p Proposal) (Note, error) {
 	if p.Scope == "personal" {
 		return Note{}, ErrInvalid
 	}
-	return c.s.Propose(ctx, p)
+	return c.s.ProposeAgent(ctx, p)
 }
 func (c *Client) Search(ctx context.Context, o SearchOptions) ([]Hit, error) {
 	if o.Scope == "personal" {
@@ -75,10 +80,35 @@ func (c *Client) ProposeUpdate(ctx context.Context, id, revision string, p Propo
 	if p.Scope == "personal" {
 		return Note{}, ErrInvalid
 	}
-	return c.s.Revise(ctx, id, revision, p, false)
+	if p.Scope == "" {
+		n, err := c.Get(ctx, id)
+		if err != nil {
+			return Note{}, err
+		}
+		if n.Scope == "personal" {
+			return Note{}, ErrInvalid
+		}
+		p.Scope = n.Scope
+	}
+	return c.s.ReviseAgent(ctx, id, revision, p)
 }
 
 type Results = store.Results
+type SmartPolicy = store.SmartPolicy
+type Decision = store.Decision
+
+// WithQueryCache opts into the library's persistent query vector cache.
+// Retrieval permissions are still checked for every call.
+func WithQueryCache(ctx context.Context) context.Context { return store.WithQueryCache(ctx) }
+
+// Smart tries local retrieval first. AllowHybrid permits embedding this query.
+// AllowRerank also permits sending the query and eligible excerpts for ranking.
+func (c *Client) Smart(ctx context.Context, o SearchOptions, policy SmartPolicy) (Results, error) {
+	if o.Scope == "personal" {
+		return Results{}, ErrInvalid
+	}
+	return c.s.Smart(ctx, o, policy)
+}
 
 // Hybrid permits sending this query to the configured embedding service.
 // Set rerank only when this query may also be sent to the reranker.
@@ -94,7 +124,7 @@ type ImportReport = store.ImportReport
 type ImportEmbedding = store.ImportEmbedding
 type ImportItem = store.ImportItem
 
-// Import copies local Markdown into drafts. Check report.Failed for individual
+// Import applies the local review policy to Markdown files. Check report.Failed for individual
 // file errors even when the overall scan completes successfully. Embed
 // requires an existing space grant and may send published chunks remotely.
 // Check report.Embedding.Failed when report.Embedding is non-nil.

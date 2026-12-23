@@ -112,3 +112,34 @@ printf 'query\tids\n如何恢复数据库？\tID_A,ID_B\nSQLite 写锁\tID_C\n' 
 ./scripts/benchmark.sh --docs --k 5 --output manuals.json
 ./scripts/benchmark.sh --docs --k 5 --compare manuals.json --check-regression --output manuals-next.json
 ```
+
+## 文档与路由验收
+
+[清单](../scripts/benchmark/testdata/documents.txt)只包含 28 篇 Markdown。Guided 和 Smart 共用[开发与验收题集](../scripts/benchmark/testdata/documents.tsv)和独立的[复核题集](../scripts/benchmark/testdata/verification.tsv)。用 `dev` 测 66 道开发题、`accept` 测 100 道验收题、`verify` 测 50 道复核题。省略模式时使用 Guided。评测使用临时库，拒绝远程参数。
+
+```sh
+./scripts/benchmark.sh --documents dev --output guided-dev.json
+./scripts/benchmark.sh --documents accept --mode smart --output smart-accept.json
+./scripts/benchmark.sh --documents verify --mode smart --output smart-verify.json
+./scripts/benchmark.sh --routing --output routing.json
+```
+
+请使用新文件名。`--routing` 同时运行 Smart 验收集和六种模式的 120 道合成题，后者使用进程内模拟模型。请求数不能用于推算真实账单。详见[基线和验收门槛](../reports/README.md)。`--v7`、`--v9`、`--v10` 分别是 `--synthetic`、`--documents`、`--routing` 的别名。报告保留数据集版本，便于对比。
+
+CI 还检查锁定版本的 Cobra 依赖中的 17 篇 Markdown。原始题组、唯一章节题组各有 20 道正例、6 道负例，两组均须独立通过全部 Smart 门槛。原题重复标记仍按首次出现的章节定位。Section@10 检查前十条实际返回的摘录，包含关联调用示例，每个目标只计一次。
+
+CI 每个平台保存 10 份离线 JSON 报告，保留 14 天。可在本地指定一个新的绝对路径，例如 `DK_COBRA_DOCS="$(go list -m -f '{{.Dir}}' github.com/spf13/cobra)" DK_BENCHMARK_DIR="$PWD/.benchmark/run-1" go test -count=1 ./scripts/benchmark`。只有独立的 **Live synthetic benchmark** 工作流会向 Moark 发送固定样本。在 main 上手动触发，需提供 `MOARK_API_KEY` Secret 并确认可能计费。该流程不读取个人库。
+
+## 合成评测
+
+从仓库根目录运行。使用临时库，拒绝真实库、远程调用和复用目录选项。默认 100 篇，可选 1000 或 10000。万篇模式需要创建数万个临时文件，可能耗时数分钟。
+
+```sh
+./scripts/benchmark.sh --synthetic --size 100 --output benchmark-base.json
+./scripts/benchmark.sh --synthetic --size 100 --compare benchmark-base.json --check-regression --output benchmark-next.json
+```
+
+- 前 120 题沿用扩展集。其后按 [synthetic.tsv](../scripts/benchmark/testdata/synthetic.tsv) 的行序，每篇依次测试原语言、跨语言、标识符和改写。固定 72 篇目标笔记，增加运维、配置、代码等干扰文档。每题只有一个目标。分组的 Found 和 First 分别统计前 K 和首位命中数。
+- 另有 24 道无答案题，任意返回即记一次误召回。题目在 [synthetic.go](../scripts/benchmark/synthetic.go) 中。V7.Missed 和 V7.FalsePositives 分别从 1 编号。误召回率升高也会触发质量回归。旧报告须同规模、同题集、同 K。
+- 延迟和平均分配字节只计算 312 道有答案题。AllocBytesPerQuery 来自 Go 运行时总分配量的差值，不能代表峰值内存。RebuildMS 只统计重建 FTS 索引。离线运行不产生模型请求。
+- `go test ./scripts/benchmark -run '^TestSyntheticRegression$'` 在 CI 中通过常规 Go 测试执行。100 篇、K=10 时 Guided 的最低 Recall 为 0.95，最低 MRR 为 0.90，最低首位命中率为 0.85，误召回率最多 0.125。合成集适合检测回归，真实库的效果需要另行验证。

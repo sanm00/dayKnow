@@ -1,5 +1,10 @@
 name: Distribution checks
 on:
+  workflow_call:
+    outputs:
+      artifact:
+        description: Archives verified on Linux and macOS
+        value: ${{ jobs.package.outputs.artifact }}
   workflow_dispatch:
   push:
     branches: [main]
@@ -9,10 +14,38 @@ on:
       - 'scripts/upgrade-check.sh'
       - 'Formula/**'
       - '.github/workflows/preflight.yml'
+      - '.github/workflows/release.yml'
+
 permissions:
   contents: read
+
 jobs:
+  package:
+    runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.name.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: make dist
+      - id: name
+        run: echo "artifact=dayknow-${GITHUB_SHA}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ steps.name.outputs.artifact }}
+          path: |
+            dist/dayknow_*.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
   verify:
+    needs: package
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
@@ -25,9 +58,11 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - run: make build
-      - run: ./scripts/upgrade-check.sh
+      - uses: actions/download-artifact@v6
+        with:
+          name: ${{ needs.package.outputs.artifact }}
+          path: dist
+      - run: ./scripts/check-dist.sh "$RUNNER_TEMP/dk"
+      - run: ./scripts/upgrade-check.sh "$RUNNER_TEMP/dk"
       - if: runner.os == 'macOS'
         run: ruby -c Formula/dayknow.rb
-      - run: make dist
-      - run: ./scripts/check-dist.sh

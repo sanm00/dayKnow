@@ -24,8 +24,8 @@ func (c *cli) syncFiles(ctx context.Context) error {
 		if !c.json {
 			fmt.Printf("%s · 新增 %d · 修订 %d · 缺失 %d · 失败 %d · 预览 %t\n", safe(r.Location), r.Created, r.Revised, r.Missing, r.Failed, r.DryRun)
 			for _, i := range r.Items {
-				if i.Action != "unchanged" {
-					fmt.Printf("  %s %q %s %s\n", i.Action, i.Path, i.ID, safe(i.Error))
+				if i.Action != "unchanged" || i.ReviewInfo != nil && i.ReviewRequired {
+					fmt.Printf("  %s %q %s %s\n", i.Action, i.Path, i.ID, c.importDetail(i))
 				}
 			}
 		}

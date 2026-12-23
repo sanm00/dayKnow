@@ -107,7 +107,11 @@ func (m *model) render() {
 		if m.db.Queued(n) {
 			text = fmt.Sprintf("发布后自动向量化至 %q · %q\n%s", m.db.Config.Remote.BaseURL, m.db.Config.Remote.Embedding, text)
 		}
-		m.preview = lipgloss.NewStyle().Width(width).Render(clean(text))
+		state := "待人工审批 · 本次内容尚未发布 · " + n.ReviewReason
+		if n.Status == "rejected" {
+			state = "已驳回 · 用 dk edit --draft 修改后重新送审"
+		}
+		m.preview = lipgloss.NewStyle().Width(width).Render(clean(state + "\n" + text))
 	} else if m.plain || !m.db.Config.Display.Markdown {
 		m.preview = lipgloss.NewStyle().Width(width).Render(clean(text))
 	} else {
@@ -265,7 +269,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.render()
 			m.offset = 0
 		case "a", "r":
-			if m.drafts && len(m.notes) > 0 && m.detail {
+			if m.drafts && len(m.notes) > 0 && m.detail && m.notes[m.cursor].Status == "draft" {
 				m.mode = "输入 publish"
 				if key == "r" {
 					m.mode = "驳回理由"
@@ -355,7 +359,7 @@ func (m *model) View() string {
 	}
 	tab := "已发布"
 	if m.drafts {
-		tab = "待审核"
+		tab = "草稿"
 	}
 	header := fmt.Sprintf(" DayKnow · %s (%d) · %s   %s", tab, len(m.notes), strings.Join(scope, " + "), m.query)
 	prompt := m.message
@@ -365,7 +369,7 @@ func (m *model) View() string {
 	footer := "/ 搜索  ↑↓ 选择  Enter 详情  Tab 审核  p 空间  d 默认  g 全局  s 私人  t 用量  i 状态  u 索引  q 退出"
 	if m.detail {
 		footer = "↑↓ / PgUp PgDn 滚动 · Enter 返回"
-		if m.drafts {
+		if m.drafts && len(m.notes) > 0 && m.notes[m.cursor].Status == "draft" {
 			footer += " · a 批准 · r 驳回"
 		}
 	}
@@ -392,6 +396,13 @@ func (m *model) View() string {
 			prefix := "  "
 			if i == m.cursor {
 				prefix = "› "
+			}
+			if m.drafts {
+				if n.Status == "rejected" {
+					prefix += "[已驳回] "
+				} else {
+					prefix += "[待审批] "
+				}
 			}
 			line := prefix + mark(strings.ReplaceAll(clean(n.Title), "\n", " ")) + " · " + clean(n.Location())
 			list = append(list, style.MaxWidth(col).Render(line))

@@ -5,10 +5,19 @@ import (
 	"errors"
 	"github.com/sanm00/dayKnow/internal/config"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"testing"
 )
+
+func TestCosineRejectsNonFinite(t *testing.T) {
+	for _, x := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		if _, ok := Cosine([]float64{x}, []float64{1}); ok {
+			t.Fatal(x)
+		}
+	}
+}
 
 type mock func(*http.Request) (*http.Response, error)
 

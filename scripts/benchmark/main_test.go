@@ -65,6 +65,9 @@ func TestRealLibrary(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer s.Close()
+	if err := s.UpdateConfig(ctx, "review.mode", "manual"); err != nil {
+		t.Fatal(err)
+	}
 	n, e := s.Propose(ctx, store.Proposal{Scope: "global", Content: "# SQLite\nSQLite testing"})
 	if e != nil {
 		t.Fatal(e)

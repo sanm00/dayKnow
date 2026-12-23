@@ -1,0 +1,14 @@
+split	topic	kind	query	paraphrase	evidence
+accept	flags	cli	How can I require at least one flag in a group	What does MarkFlagsOneRequired do	site/content/user_guide.md:MarkFlagsOneRequired
+accept	verbose	cli	How can I repeat the verbose flag to increment a counter	Does CountVarP support multiple verbosity levels	site/content/user_guide.md:CountVarP
+accept	arguments	cli	How do I combine positional argument checks	Can MatchAll combine ExactArgs and OnlyValidArgs	site/content/user_guide.md:MatchAll
+accept	usage	cli	How do I customize the usage template	Which template is evaluated by SetUsageTemplate	site/content/user_guide.md:SetUsageTemplate
+accept	suggest	cli	How do I change the minimum distance for command suggestions	Which value should I set for SuggestionsMinimumDistance	site/content/user_guide.md:SuggestionsMinimumDistance
+accept	help	cli	How can a program read the Active Help configuration	Where should I call GetActiveHelpConfig	site/content/active_help.md:GetActiveHelpConfig
+accept	custommd	cli	How do I customize Markdown output with a link handler	Which callbacks can I pass to GenMarkdownTreeCustom	site/content/docgen/md.md:GenMarkdownTreeCustom
+accept	customyaml	cli	Which function lets me customize YAML output with callbacks	What parameters does GenYamlTreeCustom accept	site/content/docgen/yaml.md:GenYamlTreeCustom
+accept	disclosure	project	What is the process for coordinated vulnerability disclosure	How do maintainers coordinate disclosure of security issues	SECURITY.md:coordinated disclosure process
+accept	response	project	How long should I wait for an initial response after reporting a vulnerability	How many days can a security report take to get a reply	SECURITY.md:initial response
+accept	solar	negative	How can I estimate solar panel efficiency	光伏板发电效率如何估算	-
+accept	meal	negative	How do I order a meal with a dietary restriction	如何预订无麸质餐食	-
+accept	storefront	negative	Where do I redeem my shopping vouchers	如何兑换商城优惠券	-

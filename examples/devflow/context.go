@@ -53,6 +53,10 @@ func PolicyReferences(ctx context.Context, home string, spaces []string, task st
 		return dk.ContextResult{}, err
 	}
 	defer client.Close()
+	if client.AgentRetrieval() == "smart" {
+		policy := dk.SmartPolicy{AllowHybrid: allowHybrid, AllowRerank: allowRerank}
+		return client.BuildContext(ctx, dk.ContextOptions{Task: task, Files: files, Smart: &policy, Tokens: 1000, Budget: 4000})
+	}
 	hybrid, rank := client.AgentModes()
 	if hybrid && !allowHybrid || rank && !allowRerank {
 		return dk.ContextResult{}, dk.ErrInvalid

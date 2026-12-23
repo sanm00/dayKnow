@@ -52,6 +52,10 @@ func (c *cli) showNote(n store.Note) error {
 		return nil
 	}
 	fmt.Printf("%s · %s · %s\n%s\n", safe(location(n)), safe(n.Source), n.ID, safe(n.Title))
+	if !c.quiet {
+		fmt.Println(c.receiptLabel(n.Status, &n.ReviewInfo))
+		c.reviewHint(n)
+	}
 	if c.meta {
 		fmt.Printf("版本 %s · %s · %s · %s\n", n.Revision, safe(n.Type), safe(n.Freshness), safe(strings.Join(n.Tags, ", ")))
 		return nil
@@ -142,7 +146,7 @@ func excerpt(body, snippet string, limit int) (string, string) {
 }
 func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 	if c.cache {
-		if !c.vector && !c.hybrid && !c.auto {
+		if !c.vector && !c.hybrid && !c.auto && !c.smart {
 			return fmt.Errorf("%w: --cache 需指定远程检索模式", store.ErrInvalid)
 		}
 		ctx = store.WithQueryCache(ctx)
@@ -165,6 +169,9 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 			return store.ErrInvalid
 		}
 		r.Items, err = s.Strict(ctx, o)
+	case c.smart:
+		requested = "smart"
+		r, err = s.Smart(ctx, o, store.SmartPolicy{AllowHybrid: true, AllowRerank: true, NoTypo: c.noTypo})
 	case c.auto:
 		requested = "auto"
 		r, err = s.Auto(ctx, o)
@@ -174,7 +181,7 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 	case c.vector:
 		requested = "vector"
 		r, err = s.VectorSearch(ctx, o)
-		if err == nil && len(r.Warnings) > 0 {
+		if err == nil && r.Mode == "vector" && len(r.Warnings) > 0 {
 			r.Mode = "keyword"
 			r.Items, err = s.Search(ctx, o)
 		}
@@ -191,7 +198,7 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 		return err
 	}
 	degraded := requested != r.Mode
-	if c.auto {
+	if c.auto || c.smart {
 		degraded = len(r.Warnings) > 0
 	}
 	r.Items = r.Items[min(len(r.Items), c.offset):]
@@ -222,7 +229,11 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 		rows = append(rows, row)
 	}
 	if c.json {
-		return json.NewEncoder(os.Stdout).Encode(object{"ok": true, "schema_version": 2, "data": rows, "mode": r.Mode, "warnings": r.Warnings, "meta": object{"query": q, "requested_mode": requested, "degraded": degraded, "returned": len(rows), "suggestion": suggestion, "effective_query": effective}})
+		meta := object{"query": q, "requested_mode": requested, "degraded": degraded, "returned": len(rows), "suggestion": suggestion, "effective_query": effective}
+		if r.Decision != nil {
+			meta["decision"] = r.Decision
+		}
+		return json.NewEncoder(os.Stdout).Encode(object{"ok": true, "schema_version": 2, "data": rows, "mode": r.Mode, "warnings": r.Warnings, "meta": meta})
 	}
 	if effective != q && !c.quiet {
 		if c.english {
@@ -232,7 +243,7 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 		}
 	}
 	for _, w := range r.Warnings {
-		message := map[string]string{"vector_unavailable": "向量不可用，已回退到关键词。请检查索引、授权或网络。", "insufficient_rerank_grants": "获授权的重排候选不足，保留混合排名。", "rerank_unavailable": "重排服务不可用，保留混合排名。"}[w]
+		message := map[string]string{"sensitive": "检测到敏感信息，本次仅在本地检索。", "protected_tag": "已选择受保护的标签，本次仅在本地检索。", "personal_scope": "检索包含私人空间，本次仅在本地检索。", "vector_unavailable": "向量不可用，已回退到关键词。请检查索引、授权或网络。", "insufficient_rerank_grants": "获授权的重排候选不足，保留混合排名。", "rerank_unavailable": "重排服务不可用，保留混合排名。"}[w]
 		if message == "" || c.english {
 			message = w
 		}
@@ -246,7 +257,7 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 				fmt.Println("Check scope and filters with dk ls, drafts with dk review and indexes with dk doctor.")
 			}
 		} else {
-			fmt.Printf("范围  %s · %s检索 · 返回 %d 篇\n", c.selection(), modes[r.Mode], len(rows))
+			fmt.Printf("范围  %s · %s检索 · 返回 %d 条结果\n", c.selection(), modes[r.Mode], len(rows))
 			if len(rows) == 0 {
 				fmt.Println("无匹配结果。用 dk ls 检查范围和筛选条件，dk review 查看未发布草稿，dk doctor 检查索引。")
 			}
@@ -263,11 +274,17 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 		}
 	}
 	if c.explain {
+		if d := r.Decision; d != nil {
+			fmt.Printf(c.label("意图 %s · 本地评分 %.2f · 决策 %s · 重排 %s · 向量请求 %d · 重排请求 %d · 缓存命中 %t · %.1f ms\n", "Intent %s · local score %.2f · decision %s · rerank %s · embeddings %d · reranks %d · cache hit %t · %.1f ms\n"), d.Intent, d.LocalScore, d.Reason, d.Rerank, d.EmbeddingRequests, d.RerankRequests, d.CacheHit, d.ElapsedMS)
+		}
 		fmt.Printf(c.label("请求 %s · 实际 %s · 降级 %t\n", "Requested %s · actual %s · degraded %t\n"), requested, r.Mode, degraded)
 	}
 	mark := search.Highlighter(effective, c.highlight)
 	for i, h := range rows {
 		if c.quiet {
+			if h.ExampleFor != "" {
+				continue
+			}
 			fmt.Printf("%s  %s\n", c.noteID(h.Note), safe(h.Title))
 			continue
 		}
@@ -277,6 +294,9 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 		}
 		if h.Section != "" {
 			source += " › " + h.Section
+		}
+		if h.ExampleFor != "" {
+			source += c.label(" · 调用示例 ", " · Example for ") + h.ExampleFor
 		}
 		fmt.Printf("\n%d. %s  [%s]\n   %s\n   %s\n", c.offset+i+1, mark(safe(h.Title)), c.noteID(h.Note), mark(safe(source)), mark(safe(strings.Join(strings.Fields(h.Snippet), " "))))
 		if c.explain {
@@ -320,4 +340,86 @@ func evidence(n store.Note, section, q string) []string {
 		return []string{"no_literal_match"}
 	}
 	return out
+}
+
+// Use full IDs for actions and quote selectors as data in POSIX shells.
+func (c *cli) reviewCommand(n store.Note) string {
+	quote := func(s string) string {
+		return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
+	}
+	scope := "--default"
+	if n.Space != "" {
+		scope = "--space " + quote(n.Space)
+	} else if n.Scope == "personal" {
+		scope = "--personal"
+	}
+	command := "dk review "
+	if n.Status == "rejected" {
+		command = "dk edit --draft "
+	}
+	command += n.ID + " " + scope
+	if c.home != "" && c.home != os.Getenv("DAYKNOW_HOME") {
+		command += " --home " + quote(c.home)
+	}
+	return safe(command)
+}
+
+func (c *cli) reviewLabel(status string) string {
+	switch status {
+	case "draft":
+		return c.label("待人工审批", "Awaiting human review")
+	case "rejected":
+		return c.label("已驳回，需修改后重新送审", "Rejected, revise and resubmit")
+	case "published":
+		return c.label("已发布，无需审批", "Published, no review needed")
+	case "trash":
+		return c.label("已移入回收站", "In trash")
+	}
+	return safe(status)
+}
+
+func (c *cli) reviewHint(n store.Note) {
+	if !n.ReviewRequired || c.quiet {
+		return
+	}
+	if n.Reason != "" {
+		fmt.Println(c.label("驳回原因", "Reason"), safe(n.Reason))
+	}
+	if n.Base != "" {
+		fmt.Println(c.label("修订稿尚未发布，常规检索仍使用旧版。", "This revision is pending. Search still uses the published version."))
+	} else {
+		fmt.Println(c.label("草稿尚未发布，常规检索不可见。", "This draft is unpublished and excluded from regular search."))
+	}
+	fmt.Println(c.label("下一步", "Next"), c.reviewCommand(n))
+}
+
+func (c *cli) receiptLabel(status string, info *store.ReviewInfo) string {
+	label := c.reviewLabel(status)
+	if info == nil || info.ReviewMode == "" || status == "rejected" || status == "trash" {
+		return label
+	}
+	detail := info.ReviewReason
+	if !c.english {
+		switch detail {
+		case "sensitive":
+			detail = "检测到可能的敏感内容"
+		case "protected_tag":
+			detail = "受保护标签"
+		case "required_tag":
+			detail = "标签要求审核"
+		case "title_conflict":
+			detail = "同标题内容冲突"
+		case "maintained_note":
+			detail = "修改人工维护或其他来源的笔记"
+		case "resubmission":
+			detail = "驳回后重新提交"
+		case "manual":
+			detail = "人工审核模式"
+		case "auto", "low_risk":
+			detail = "自动发布"
+		case "human_approved":
+			detail = "人工批准"
+		}
+	}
+	return label + " · " + safe(info.ReviewMode) + " · " + safe(detail)
 }

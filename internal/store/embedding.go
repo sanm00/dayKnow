@@ -59,9 +59,14 @@ func (s *Store) SetSpaceGrant(ctx context.Context, purpose string, revoke bool) 
 	})
 }
 
+// Only scan the full record if a grant would otherwise allow sending it.
+func (s *Store) permitted(n Note, purpose string) bool {
+	return s.hasGrant(n, purpose) && !protectedNote(n)
+}
+
 // A note-level opt-out overrides any space grant, even after a new revision.
 // Unreadable permission files fail closed.
-func (s *Store) permitted(n Note, purpose string) bool {
+func (s *Store) hasGrant(n Note, purpose string) bool {
 	b, e := os.ReadFile(s.grant(n, purpose))
 	if e == nil {
 		if string(b) == "deny" {
@@ -191,7 +196,12 @@ func (b *batch) planEmbeddings() error {
 	}
 	seen := map[string]bool{}
 	for _, item := range b.report.Items {
-		if item.ID == "" || seen[item.ID] || item.Action == "duplicate" {
+		switch item.Action {
+		case "create", "revise", "unchanged":
+		default:
+			continue
+		}
+		if item.ID == "" || seen[item.ID] {
 			continue
 		}
 		seen[item.ID] = true

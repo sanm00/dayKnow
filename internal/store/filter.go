@@ -10,10 +10,13 @@ import (
 type NoteFilter struct {
 	Tags, Files              []string
 	Type, Task, Commit, Lang string
-	Stale                    bool
+	Stale, CurrentOnly       bool
 }
 
 func (f NoteFilter) Match(n Note) bool {
+	if f.CurrentOnly && n.Freshness != "current" {
+		return false
+	}
 	if f.Type != "" && f.Type != n.Type || f.Task != "" && f.Task != n.Task || !strings.HasPrefix(n.Commit, f.Commit) || f.Stale && n.Freshness == "current" {
 		return false
 	}

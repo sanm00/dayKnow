@@ -36,7 +36,9 @@ Global by default for `dk`, `ls`, `search`, `show`, `review`, `stats` and `statu
 
 ## Common flags and output
 
-`--home DIR` overrides `DAYKNOW_HOME` and `~/.dayknow`. Use `-h/--help` and `-v/--version` for help and version. `--json` keeps full IDs for automation. Unique hexadecimal prefixes of 8 to 32 characters work in the terminal. Extend ambiguous IDs. Use `--quiet` for compact lists, search results and hidden index progress. `--verbose` prints command and scope to stderr and explains searches. Choose one. `--no-color` and `NO_COLOR` disable styling.
+`--home DIR` overrides `DAYKNOW_HOME` and the default path `~/.dayknow`. When trying a policy in an isolated library, select the same library on each call.
+
+Use `-h/--help` and `-v/--version` for help and version. `--json` keeps full IDs for automation. Unique hexadecimal prefixes of 8 to 32 characters work in the terminal. Extend ambiguous IDs. Use `--quiet` for compact lists, search results and hidden index progress. `--verbose` prints command and scope to stderr and explains searches. Choose one. `--no-color` and `NO_COLOR` disable styling.
 
 JSON envelopes contain `schema_version`, `ok`, `data` and `warnings`. Check `error.code` and `error.message` on failure. Exit codes are 0 success including empty or degraded results, 1 runtime or partial failure, 2 invalid arguments, 3 missing or invisible, 4 conflict. MCP uses stdio.
 
@@ -63,20 +65,36 @@ List, read or set configuration. Store only key variable names.
 ```sh
 dk config limit 10
 dk config budget 1500
-dk config agent.retrieval keyword
-dk config remote.enabled true
+dk config review.mode smart
+dk config search.mode smart
+dk config search.smart.auto_rerank true
+dk config agent.retrieval smart
+dk config agent.tokens 2000
+dk config display.color auto
+```
+
+Optional remote settings. Check the endpoint before enabling remote calls.
+
+```sh
 dk config remote.base_url https://api.moark.com/v1
 dk config remote.api_key_env MOARK_API_KEY
 dk config remote.embedding Qwen3-Embedding-4B
 dk config remote.rerank Qwen3-Reranker-4B
 dk config remote.timeout_seconds 30
+dk config remote.enabled true
 ```
 
-Merge these defaults into config.yaml. `display.language` selects zh or en for search summaries. Other prompts remain in Chinese. Color accepts auto or never. `search.mode` accepts keyword, vector, hybrid or rerank and applies only to `dk search --use-policy`. Explicit flags take priority.
+These settings come from the [recommended example](../examples/config.yaml). Review, search and Agent retrieval default to `smart`. Explicit settings take priority. `display.language` selects zh or en for search summaries. Other prompts remain in Chinese. Color accepts auto or never. `search.mode` sets the default for `dk search` and accepts keyword, vector, hybrid, rerank, auto or smart. `dk search --use-policy` remains compatible. Explicit modes and `--exact` take priority.
 
 ```yaml
+review:
+  mode: smart
 search:
-  mode: keyword
+  mode: smart
+  smart:
+    confidence_threshold: 0.85
+    minimum_similarity: 0.4
+    auto_rerank: true
   typo: true
   highlight: true
   snippet_length: 240
@@ -87,7 +105,7 @@ display:
   short_id: true
   markdown: true
 agent:
-  retrieval: keyword
+  retrieval: smart
   tokens: 2000
 ```
 
@@ -113,19 +131,19 @@ List active spaces or inspect private storage with `--personal`. Writes can crea
 
 `dk stats [SPACE...] [--tags | --types | --vectors]`
 
-`--tags` and `--types` count published notes. `--vectors` summarizes authorized chunks. Run `dk stats --usage` without space flags for library-wide request counts, responses with valid counts and reported tokens per endpoint. Personal requests and remote probes count too. Only totals are stored. Zero and unknown are distinct. Counters start with this version in index.sqlite and reset when deleting the file or restoring a backup. They are approximate, not billing records.
+`--tags` and `--types` count published notes. `--vectors` summarizes authorized chunks. Run `dk stats --usage` without space flags for library-wide request counts, responses with valid counts and reported tokens per endpoint. Personal requests and remote probes count too. Only totals are stored. Zero and unknown are distinct. JSON `token_status` distinguishes `no_requests`, `unknown`, `reported_zero` and `reported`. A valid total takes precedence over input or prompt counts, even if zero. Zero does not imply free service. Counters start with this version in index.sqlite and reset when deleting the file or restoring a backup. They are approximate, not billing records.
 
 ## Writing flags
 
-new, add and edit support `--type TYPE`, `--tags a,b`, `--task ID`, `--commit HASH`, `--files a,b`, `--pin` and `--review-after YYYY-MM-DD`. Writes produce drafts requiring human publication.
+new, add and edit support `--type TYPE`, `--tags a,b`, `--task ID`, `--commit HASH`, `--files a,b`, `--pin` and `--review-after YYYY-MM-DD`. Writes follow the publication policy. CLI automation should pass `--agent` to identify its origin. This option excludes private notes and `--draft`. MCP and SDK proposals carry this origin automatically.
 
 ## dk cache
 
 `dk cache clear`
 
-`--auto` permits sending the query for embedding when authorized document vectors exist. It skips reranking when lexical and vector leaders agree or fewer than two candidates have rerank grants. Otherwise the query and granted excerpts may leave the device. Check `mode` and `warnings` for fallback. Plain searches stay local.
+`--auto` permits sending the query for embedding when authorized document vectors exist. It skips reranking when lexical and vector leaders agree or fewer than two candidates have rerank grants. Otherwise the query and granted excerpts may leave the device. Check `mode` and `warnings` for fallback. `dk search` follows `search.mode`.
 
-`--cache` is opt-in with vector, hybrid, rerank or auto searches. It stores a query digest and vector in index.sqlite, isolated by endpoint, model, dimensions and selected spaces. Treat vectors and hashes as sensitive. Entries expire after 24 hours and are pruned on cache use, with a 1,024-entry library limit. Grants are checked on each search. Benchmark query reuse is independent.
+`--cache` is opt-in with vector, hybrid, rerank, auto or smart searches. It stores a query digest and vector in index.sqlite, isolated by endpoint, model, dimensions and selected spaces. Treat vectors and hashes as sensitive. Entries expire after 24 hours and are pruned on cache use, with a 1,024-entry library limit. Grants are checked on each search. Benchmark query reuse is independent.
 
 ```sh
 dk search "SQLite" -space web --auto --cache --explain
@@ -140,7 +158,7 @@ dk cache clear
 
 `dk new TITLE [--file FILE|-]`
 
-Create a draft. Omit the file to use EDITOR.
+Create a note or draft under the current policy. Without a file, the EDITOR environment variable selects the editor for `dk new` and `dk edit`. It defaults to vi.
 
 ## dk add
 
@@ -166,7 +184,7 @@ dk search "DayKnow"
 
 `dk sync [SPACE...] [--dry-run]`
 
-Save one plan per destination, then replay it on demand. Changes create review drafts. Missing files stay in the library.
+Save one plan per destination, then replay it on demand. Changes follow the publication policy. Missing files stay in the library.
 
 
 ```sh
@@ -184,6 +202,33 @@ Omitting selectors syncs default only. `--global` skips spaces without plans and
 `dk duplicates [SPACE...]`
 
 Group published notes with byte-identical bodies across selected spaces. The default is global. This command returns IDs, titles and sources without merging or deleting anything.
+
+## Publication policy
+
+Use `dk config review.mode` or `dk status` to inspect the policy. The default is `smart` for all libraries. Use `dk config review.mode manual` to hold submissions, `dk config review.mode smart` for local checks or `dk config review.mode auto` for immediate publication. Changing the setting leaves pending drafts untouched. Retrieval settings are independent.
+
+```yaml
+review:
+  mode: smart
+  detect_sensitive: true
+  detect_conflict: true
+  required_tags: [review-required, critical]
+  keep_history: true
+```
+
+- Smart applies to new notes, revisions, imports and sync. `detect_sensitive` checks for likely credentials, email addresses and similar values. Detection can miss data or flag safe text. It performs no redaction. `detect_conflict` checks for different bodies under the same case-folded, whitespace-normalized title in one space. Semantic contradictions can go undetected.
+- `dk config review.required_tags '["review-required","critical"]'` replaces the review tag list. Matching ignores case and an initial `#`. Protected tags apply independently. Resubmissions after rejection and automated edits to human-maintained notes or notes from another source require review. Unknown legacy authorship counts as human-maintained.
+- Auto includes flagged content. Use it only with trusted writers. All modes enforce revision and pending draft checks. Outbound grants and sensitive data protection still apply. Ordinary writes stay offline. Authorized notes published by `import --embed` may be sent immediately.
+- Inspect `status`, `review_mode`, `review_reason`, `review_required` and `next_action`. Smart and auto reuse receipts for identical submissions. For imports and sync inspect individual `items`. Previews, failures and missing inputs have no publication receipt.
+- `--approve-all` is limited to unchanged, trusted CLI imports created in manual mode. Review flagged smart drafts individually.
+
+## dk history
+
+`dk history ID -space web` lists current and archived versions. `review.keep_history` defaults to true. Disabling it stops new snapshots and retains existing ones. Backups include archived bodies. Protect them accordingly. Search and MCP exclude archived versions.
+
+## dk rollback
+
+`dk rollback ID OLD_REV --revision CURRENT_REV -space web` submits a historical version under the current policy. Copy both full revisions from `dk history`. A stale base or pending revision blocks the write. Historical outbound grants are never restored.
 
 ## dk review
 
@@ -217,13 +262,21 @@ Read formatted Markdown, raw text, links, metadata or a draft.
 
 ## dk search
 
-`dk search QUERY [SPACE...] [--cache] [--auto | --mode keyword|vector|hybrid|rerank | --use-policy] [--limit N]`
+`--smart` tries local search first. When local evidence is weak or the query asks for a comparison, it can send the original query for embedding if `remote.enabled` is true and authorized vectors are available. Reranking requires separate grants for at least two excerpts and is skipped when the leaders agree. Searches that include personal notes, quoted literals and detected sensitive queries stay local. Use `--keyword` to force a local search.
 
-Local keyword search by default. Shortcuts are `--keyword`, `--vector`, `--hybrid` and `--rerank`. Rerank includes hybrid. Remote modes allow sending the query and reranking uses separately authorized snippets only. Check actual mode and warnings.
+`search.smart.confidence_threshold` sets the local score needed to skip embedding. `minimum_similarity` filters vectors by cosine similarity. Both accept 0–1. Set `search.smart.auto_rerank` to false to skip reranking. Use `--explain` or JSON `meta.decision` to inspect the decision.
+
+With `--explain`, a requested mode of `smart` and an actual mode of `keyword` mean Smart chose local retrieval. Check `meta.decision.reason` in JSON. `protected_tag` indicates a protected tag filter, `sensitive` a sensitive query, and `remote_disabled` a disabled remote service.
+
+`dk search QUERY [SPACE...] [--cache] [--auto | --smart | --mode keyword|vector|hybrid|rerank|auto|smart | --use-policy] [--limit N]`
+
+Use `--tags sensitive` to keep a note out of remote embedding and reranking, even with a grant. Local searches still find it. All retrieval modes check queries, note titles and full bodies for likely credentials and personal identifiers. Matching text stays local without redaction. Detection can miss sensitive material. Use `--keyword` for a confidential query.
+
+New libraries start with keyword search. Shortcuts are `--keyword`, `--vector`, `--hybrid` and `--rerank`. Rerank includes hybrid. Remote modes allow sending the query and reranking uses separately authorized snippets only. Check actual mode and warnings.
 
 `--exact` limits matching to strict keywords. `--no-typo` disables local spelling corrections. `--snippet N` limits snippets (default 240), `--rerank-candidates N` controls rerank candidates (2–100, default 20) and `--explain` shows mode and fallback. Results display sources and sections. JSON v2 keeps full IDs. List and search support `--tags`, `--type`, `--task`, `--commit`, `--files`, `--lang` and `--offset N`. Match all tags, any file and a commit prefix. The zh/en heuristic detects Han characters in titles or text and can misclassify mixed-language documents.
 
-Local keyword searches correct a single unambiguous English word from visible titles or tags. “How to use DayKnow” prioritizes introductory sections. JSON preserves `meta.query` and `meta.effective_query`. `--exact` skips both changes. Highlighting only affects terminal output. `--use-policy` may send the original query and authorized excerpts remotely.
+Local keyword searches correct a single unambiguous English word from visible titles or tags. “How to use DayKnow” prioritizes introductory sections. JSON preserves `meta.query` and `meta.effective_query`. `--exact` skips both changes. Highlighting only affects terminal output. Remote modes may send the original query and authorized excerpts even without `--use-policy`.
 
 ```sh
 dk search "DayKnow"
@@ -234,7 +287,7 @@ dk search "SQLite" --global --personal --json
 Example query against empty default storage. In JSON v2, `scope: global` denotes the default storage key while `--global` is a selection.
 
 ```sh
-dk search SQLite --default --json
+dk search SQLite --default --keyword --json
 ```
 
 ```json
@@ -245,7 +298,9 @@ dk search SQLite --default --json
 
 `dk context [QUERY] [--task ID] [--commit SHA] [--limit N] [--tokens N] [--budget N] [--files a,b] [--use-policy | --hybrid | --rerank]`
 
-Build a cited brief within character and estimated token budgets. Apply keyword, hybrid or rerank preferences only via --use-policy. Filter by task ID and commit prefix before ranking, including pinned notes. `--limit` caps citations. `agent.tokens` defaults to 2000. The character budget also applies.
+Build a cited brief within character and estimated token budgets. Use `--use-policy` to apply `agent.retrieval` (keyword, hybrid, rerank or smart). The `search.mode` setting only affects `dk search`. Filter by task ID and commit prefix before ranking, including pinned notes. `--limit` caps citations.
+
+For `dk context` and the SDK, `agent.tokens` defaults to 2000 estimated tokens. Override it with `--tokens`. MCP `get_context` uses 400 unless you supply `tokens`. All three also apply `budget` (1500 characters by default), including citations. The first limit reached stops output. Check `estimated_tokens` and `truncated` in the result. These estimates do not measure model billing.
 
 ## dk index
 
@@ -284,6 +339,18 @@ Full backups include private data. Protect the destination.
 `dk restore BACKUP DIR`
 
 Restore a trusted backup into a new directory.
+
+## dk agent
+
+```sh
+dk agent list [CLIENT...] --json
+dk agent install [CLIENT...] [--space NAME | --default] [--read-only] [--dry-run]
+dk agent doctor [CLIENT...] [--space NAME | --default] [--read-only] [--json]
+```
+
+Use `codex`, `claude`, `cursor`, `vscode` (alias `copilot`) or `gemini`. Omit the names for discovery. Install and doctor default to the named space `dayknow`. Use the same flags for both commands. The unnamed library (`--default`) is read-only. User configuration applies across projects. See [batch setup](agents.en.md#batch-setup).
+
+All commands support `--json`. A partial failure returns a nonzero exit status with per-client `status` and `next_action` in `data.clients`. A successful handshake checks the local tool list. Client approvals remain `unverified`.
 
 ## dk mcp
 

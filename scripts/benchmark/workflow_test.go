@@ -17,6 +17,9 @@ func TestGenerateCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	if err := db.UpdateConfig(ctx, "review.mode", "manual"); err != nil {
+		t.Fatal(err)
+	}
 	global, err := store.Open(ctx, store.Options{Home: o.home}, false)
 	if err != nil {
 		t.Fatal(err)

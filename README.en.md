@@ -18,25 +18,34 @@ Build from source on macOS or Linux with Go 1.25+. Only explicit Git paths requi
 git clone https://github.com/sanm00/dayKnow.git
 cd dayKnow
 go test ./...
-CGO_ENABLED=0 go install ./cmd/dk
-export PATH="$(go env GOPATH)/bin:$PATH"
+make install
 dk --version
 ```
 
-For `-space` and `dk import`, build from this checkout. The pinned Homebrew 1.0.0 formula predates bulk import. If you set GOBIN, add that directory to PATH. Alternatively, `make build` creates `bin/dk`. See [distribution](docs/distribution.en.md) for archives, Homebrew and checksums.
+`make install` runs `CGO_ENABLED=0 go install -trimpath ./cmd/dk` from the current checkout. Go uses `GOBIN` or the `bin` directory under the first `GOPATH` entry. If the installer prints a PATH hint, prepend that directory to PATH before running `dk --version`. Use `make build` to build only `bin/dk` in the checkout.
+
+For `-space` and `dk import`, build from this checkout. The pinned Homebrew 1.0.0 formula predates bulk import. See [distribution](docs/distribution.en.md) for archives, Homebrew and checksums.
+
+GitHub Actions publishes stable builds to [GitHub Releases](https://github.com/sanm00/dayKnow/releases). Maintainers can rehearse and publish with the [Release workflow](docs/distribution.en.md#release-with-github-actions) without packaging locally.
 
 ## Quick start
 
 `dk init` creates `config.yaml` and `index.sqlite` in `~/.dayknow/` by default. Running it again preserves existing settings and notes. Initialization imports no files and makes no model requests.
 
+For the [recommended configuration](examples/config.yaml), use `smart` for review, search and Agent retrieval. Apply the settings below to an existing library only if you want to change its policies. If remote access is already enabled, Smart search may send queries and authorized excerpts.
+
 ```sh
 dk init
 dk doctor
+dk config review.mode smart
+dk config search.mode smart
+dk config agent.retrieval smart
 printf '# SQLite write locks\nAvoid remote requests during write transactions.\n' | dk add - --default --type solution --json
-dk review
 ```
 
-Replace ID in `dk review ID` with the draft ID. At the interactive prompt, type `publish` to approve or `reject missing source` to reject. Any other response keeps the draft. Drafts stay out of regular search results until approved.
+For pending submissions, replace ID in `dk review ID` with the draft ID. At the interactive prompt, type `publish` to approve or `reject missing source` to reject. Any other response keeps the draft. Drafts stay out of regular search results until approved.
+
+After a write, the CLI shows the review state and next command. In JSON and MCP receipts, `review_required=true` means this revision still needs human approval. Check `next_action` for `await_human_review` or `revise_and_resubmit`. Only `status=published` confirms publication of this revision.
 
 ```sh
 dk ls
@@ -47,7 +56,7 @@ dk
 
 The CLI prompts and TUI labels are currently in Chinese. In the TUI, press / to search, arrows to navigate, Enter for details and Tab for review. In draft details use a to approve or r to reject. Use g for global, d for default, s for personal, t for usage, PgUp/PgDn to scroll, p to enter a space name or Git path (blank returns to global), i for diagnostics, u to refresh the index and q to quit.
 
-On wide terminals the TUI shows spaces, results and preview together. Local searches correct unambiguous spelling errors and prioritize introductory sections for “how to use” queries. Use `--exact` to skip rewriting or `--no-color` to disable highlighting. `search.mode` takes effect only with `--use-policy`, which can send queries remotely.
+On wide terminals the TUI shows spaces, results and preview together. Local searches correct unambiguous spelling errors and prioritize introductory sections for “how to use” queries. Use `--exact` to skip rewriting or `--no-color` to disable highlighting. `dk search` now uses `search.mode` automatically. Older versions applied it only with `--use-policy`. Existing non-keyword preferences can now send queries when remote access is enabled. Use `--keyword` to keep a search local.
 
 ```sh
 dk search "如何使用 DayKnow" --limit 3
@@ -58,6 +67,20 @@ dk export ./out --format json --tags guide --dry-run
 ```
 
 `dk stats --usage` totals reported tokens across the library and distinguishes zero from missing counts. It is an estimate. Use `dk index -space web --embed --failed` to retry previously failed authorized batches. This may incur charges. Omit `--failed` to include unsent work.
+
+In `dk stats --usage --json`, check `token_status` for each endpoint. `no_requests` means no calls, `unknown` means no valid counts, `reported_zero` means the recognized counts sum to zero, and `reported` indicates a positive sum. Zero does not establish that the service was free.
+
+### Offline search and synonyms
+
+When the original terms miss, local search tries identifier variants such as `readHTTPStatus` and `read_http_status`, common English inflections and bilingual technical vocabulary. The CLI, TUI, SDK `LocalSearch` and local agent retrieval share this behavior. Use `--exact` to skip expansion. SDK `Search` retains its keyword behavior.
+
+```sh
+dk config search.synonyms '[["编排","orchestration"],["构件","artifact"]]'
+dk search "编排" -space web --keyword
+dk config search.synonyms '[]'
+```
+
+Each update replaces the library's custom groups. An empty array clears them. Set up to 128 groups of 2–8 terms each. Each term contains 2–48 Han characters or ASCII letters and digits starting with a letter. No reindexing is needed. Restart existing MCP servers. Expansion is local and leaves remote queries unchanged.
 
 ### Inspect status and settings
 
@@ -91,13 +114,13 @@ dk config remote.enabled
 dk import ./docs -space web --dry-run
 dk import ./docs -space web
 dk review -space web
-dk review ID -space web
+# For pending items only, run dk review ID -space web
 dk search "OAuth" -space web
 dk search "OAuth" -space web -space api --default
 dk context "OAuth" -space web -space api --json
 ```
 
-Repeat `-space` for multiple projects. Add `--default` for default storage or `--personal` for private notes. Combine `--global` only with `--personal`. Enter `publish` to approve a draft. Use `dk review -space web --approve-all` and confirm only if you trust all listed CLI imports.
+Repeat `-space` for multiple projects. Add `--default` for default storage or `--personal` for private notes. Combine `--global` only with `--personal`. Enter `publish` to approve a draft. Use `dk review -space web --approve-all` and confirm only if you trust all listed CLI imports created in manual mode.
 
 ```sh
 dk ls
@@ -123,9 +146,21 @@ Sync runs on demand. Each destination remembers its last successfully saved sour
 
 Write `[[NOTE_ID]]` in a body and use `dk show ID -space frontend --links` to see references, backlinks and related notes. Protect `dk backup DIR` because it includes personal notes and grants. For bodies alone use `dk export DIR -space frontend`. See the [CLI reference](docs/cli.en.md).
 
+## Publication policy
+
+If `review.mode` is absent, new and upgraded libraries use `smart`. Check `dk config review.mode` or switch with `dk config review.mode smart`. Changes affect future writes across this library. Pending drafts retain their state.
+
+| Mode | Publication behavior |
+| --- | --- |
+| `manual` | New notes and updates wait for human approval. |
+| `smart` | Publish ordinary notes immediately. Hold protected tags, likely sensitive values, conflicting titles and agent edits to human-maintained notes for review. |
+| `auto` | Publish valid submissions, including flagged content. Revision, pending draft and trash checks still apply. |
+
+Import only trusted directories. Published notes become eligible for search and agent context immediately. Use `dk review` for pending items. Publication grants no outbound access. Existing space grants still apply to newly published notes. See [configuration, history and rollback](docs/cli.en.md#publication-policy).
+
 ## Import Markdown in bulk
 
-Copy Markdown from Obsidian, project documentation or other folders into reviewable drafts. Import preserves source files and never publishes. It runs offline by default. Run `dk init` first and replace the sample folder with your own.
+Import Markdown from Obsidian, project documentation or other trusted folders. Import preserves source files, runs offline by default and applies the publication policy. Run `dk init` first and replace the sample folder with your own.
 
 ```sh
 dk import "$HOME/Knowledge" --default --tags imported --dry-run
@@ -142,24 +177,21 @@ Inspect each draft with `dk review ID --default` and type `publish` to approve i
 | Merge tags or override the type | `--tags go,sqlite --type guide`. Import reads title, tags and type from YAML front matter. The type flag takes precedence. The first level-one heading or filename supplies a missing title |
 | Keep identical copies at different paths | `--dedup=false`. By default exact file bytes are deduplicated against drafts, published notes and trash within the destination scope |
 
-**On subsequent runs**, unchanged files at the same path are skipped even if the tag flags change. Changing a previously published source creates a draft revision with the same ID. If the source changes while a draft, rejected revision or trashed note exists, DayKnow reports a conflict and preserves the existing copy. Removing a source file never deletes the managed copy. A new path counts as a new source.
+**On subsequent runs**, unchanged files at the same path are skipped even if the tag flags change. Changes retain the same ID and create a draft revision only when review is required. If the source changes while a draft, rejected revision or trashed note exists, DayKnow reports a conflict and preserves the existing copy. Removing a source file never deletes the managed copy. A new path counts as a new source.
 
-With `--json`, `data` includes `created`, `revised`, `skipped`, `failed` and per-file `items`. Partial failures return exit code 1 and preserve successful drafts. Check `items[].error`, fix the affected files and rerun the same command. Redact local paths before sharing output.
+With `--json`, `data` includes `created`, `revised`, `skipped`, `failed` and per-file `items`. Partial failures return exit code 1 and preserve successful writes. Check `items[].error`, fix the affected files and rerun the same command. Redact local paths before sharing output.
 
 > Original front matter stays in the body. External files cannot set managed IDs, approval state or outbound grants. Check the body and front matter for sensitive data before enabling remote processing. Import does not watch directories or copy attachments.
 
 ## Remote embeddings, hybrid search and reranking
 
-By default, `dk search` ranks keyword matches locally with BM25. Hybrid search adds local cosine similarity over cached vectors and combines the two rankings using reciprocal rank fusion (RRF). An optional reranker reorders eligible excerpts.
+By default, `dk search` uses Smart and starts with local BM25 keyword ranking. Hybrid search adds local cosine similarity over cached vectors and combines the two rankings using reciprocal rank fusion (RRF). An optional reranker reorders eligible excerpts.
 
 ### 1. Configure the models
 
 Update the existing `remote` section in `~/.dayknow/config.yaml` and keep your other settings. This example uses Moark. Supply `MOARK_API_KEY` through a secret manager in the environment running `dk`. Only the variable name goes in `api_key_env`. Automated tests simulate responses. See the user-supplied [live baseline](docs/baseline.en.md). Set `base_url` to a custom HTTPS endpoint if needed. Embedding and reranking share the URL and key and use `/embeddings` and `/rerank` respectively. After changing the URL, review grants and rebuild the vector index.
 
 ```yaml
-version: 1
-limit: 10
-budget: 1500
 remote:
   enabled: true
   base_url: https://api.moark.com/v1
@@ -181,7 +213,7 @@ dk stats -space web --json
 dk import -space web --sync --embed
 ```
 
-Import processes only matching published notes. New drafts and revisions are embedded after a human types `publish`. Pass `--embed` on each sync to schedule new work. Retry with `dk index -space web --embed`. Revoke space access with `dk authorize -space web --embed --revoke`. Independent note grants remain active.
+Import processes only matching published notes. Auto-published notes may be embedded immediately. Queued drafts wait until a human types `publish`. Pass `--embed` on each sync to schedule new work. Retry with `dk index -space web --embed`. Revoke space access with `dk authorize -space web --embed --revoke`. Independent note grants remain active.
 
 **Per-note authorization** is suitable for libraries containing sensitive material.
 
@@ -220,7 +252,7 @@ dk search "SQLite" --default --rerank --limit 5 --json
 
 | Action | Command |
 | --- | --- |
-| Create a draft in your editor | `dk new "Deployment guide" --default --pin` |
+| Create a note in your editor | `dk new "Deployment guide" --default --pin` |
 | Import Markdown | `dk add note.md --default --tags git,ci --task DEV-42` |
 | Revise a published note | `dk edit ID` |
 | Edit a pending or rejected draft | `dk edit ID --draft` |
@@ -310,7 +342,16 @@ The first command tests local keywords only. The second sends questions and auth
 
 MCP defaults to local retrieval. Only when the user permits sending task queries, start `dk mcp -space web --allow-hybrid` and pass `hybrid: true` to `get_context` or `search_knowledge`. Reranking additionally requires `--allow-rerank` at launch and `rerank: true` per request. Only authorized snippets qualify. The server rejects requests beyond its startup permissions.
 
-[Connect Codex and Claude Code](docs/agents.en.md)
+After initializing the library, connect local Codex, Claude Code, Cursor, VS Code (Copilot) and Gemini CLI clients.
+
+```sh
+dk agent list
+dk agent install --dry-run
+dk agent install
+dk agent doctor
+```
+
+User-level registrations share the `dayknow` space across projects. Reading and submitting notes are enabled by default. To limit access, use `dk agent install codex cursor --space web --read-only` instead and pass the same options to `doctor`. Restart clients and review their permission prompts. [Setup and troubleshooting](docs/agents.en.md#batch-setup)
 
 Use `dk mcp -space web` for one space or `dk mcp -space web -space api --default` for read-only access across sources over stdio. Copy the [skill](skills/dayknow/SKILL.md) into your agent's skills directory. Go 1.25+ applications can import `github.com/sanm00/dayKnow`. See the [DevFlow example](examples/devflow/context.go) and [SDK, CLI and MCP contracts](docs/api.en.md). The SDK has no approval API.
 
@@ -318,10 +359,10 @@ Use `dk mcp -space web` for one space or `dk mcp -space web -space api --default
 
 ### Agent retrieval preference
 
-`agent.retrieval` accepts `keyword` (default), `hybrid` or `rerank`. Configuration alone sends nothing. Use `--use-policy` only with permission to send this task query. Reranking also requires separate snippet grants.
+`agent.retrieval` defaults to `smart` and also accepts `keyword`, `hybrid` or `rerank`. Configuration alone sends nothing. Use `--use-policy` only with permission to send this task query. Reranking also requires separate snippet grants.
 
 ```sh
-dk config agent.retrieval rerank
+dk config agent.retrieval smart
 dk context "SQLite" -space web --use-policy --json
 ```
 
@@ -337,7 +378,7 @@ Ordinary keyword search uses titles and Markdown headings to reorder the first 4
 
 ### Sync and duplicate reports
 
-Save one plan per destination, then replay it on demand. Changes create review drafts. Missing files stay in the library.
+Save one plan per destination, then replay it on demand. Changes follow the publication policy. Missing files stay in the library.
 
 
 ```sh
@@ -356,7 +397,7 @@ Install the shared Codex or Claude Code skill with `bash skills/install.sh codex
 
 ### DevFlow task memory
 
-The [SDK adapter](examples/devflow/memory.go) reads approved task references across explicit spaces and writes a draft to one selected destination. Run `go test ./examples/devflow -run TestTaskMemory -v` for the offline workflow.
+The [SDK adapter](examples/devflow/memory.go) reads published task references across explicit spaces and submits a note to one selected destination. Run `go test ./examples/devflow -run TestTaskMemory -v` for the offline workflow.
 
 ### Compare local search modes
 
@@ -367,11 +408,32 @@ The benchmark runs both `keyword` (BM25 baseline) and `guided` (local CLI rankin
 ./scripts/benchmark.sh --docs --k 5 --compare manuals.json --check-regression --output manuals-next.json
 ```
 
+Run `./scripts/benchmark.sh --synthetic --size 100` to evaluate 312 labeled queries and 24 no-answer queries in a temporary library. The suite also supports 1,000 and 10,000 documents. See the [benchmark guide](docs/benchmark.en.md#synthetic) and [comparison](reports/README.md).
+
+## Smart search
+
+`--smart` tries local search first. When local evidence is weak or the query asks for a comparison, it can send the original query for embedding if `remote.enabled` is true and authorized vectors are available. Reranking requires separate grants for at least two excerpts and is skipped when the leaders agree. Searches that include personal notes, quoted literals and detected sensitive queries stay local. Use `--keyword` to force a local search.
+
+```sh
+dk search "SQLite" -space web --smart --explain
+dk config search.mode smart
+dk search "SQLite" -space web --explain
+dk search "SQLite" -space web --keyword
+```
+
+Use `--tags sensitive` to keep a note out of remote embedding and reranking, even with a grant. Local searches still find it. All retrieval modes check queries, note titles and full bodies for likely credentials and personal identifiers. Matching text stays local without redaction. Detection can miss sensitive material. Use `--keyword` for a confidential query.
+
+With `--explain`, a requested mode of `smart` and an actual mode of `keyword` mean Smart chose local retrieval. Check `meta.decision.reason` in JSON. `protected_tag` indicates a protected tag filter, `sensitive` a sensitive query, and `remote_disabled` a disabled remote service.
+
+For local Smart questions, a result marked `example_for` shows how to call an API mentioned in the first answer. It comes from another section of the same note and revision. At most one example appears after the other results if there is room within the limit. Quiet output and context citations list the note once.
+
+`--use-policy` remains available for compatibility. Agent and MCP permissions are unchanged. `meta.decision` includes the routing reason, lexical score, request counts, cache hit and elapsed time. The score is a heuristic. Run `./scripts/benchmark.sh --routing --output smart.json` with a new filename for the [offline evaluation](reports/README.md).
+
 ## Automatic reranking and query cache
 
-`--auto` permits sending the query for embedding when authorized document vectors exist. It skips reranking when lexical and vector leaders agree or fewer than two candidates have rerank grants. Otherwise the query and granted excerpts may leave the device. Check `mode` and `warnings` for fallback. Plain searches stay local.
+`--auto` permits sending the query for embedding when authorized document vectors exist. It skips reranking when lexical and vector leaders agree or fewer than two candidates have rerank grants. Otherwise the query and granted excerpts may leave the device. Check `mode` and `warnings` for fallback. `dk search` follows `search.mode`.
 
-`--cache` is opt-in with vector, hybrid, rerank or auto searches. It stores a query digest and vector in index.sqlite, isolated by endpoint, model, dimensions and selected spaces. Treat vectors and hashes as sensitive. Entries expire after 24 hours and are pruned on cache use, with a 1,024-entry library limit. Grants are checked on each search. Benchmark query reuse is independent.
+`--cache` is opt-in with vector, hybrid, rerank, auto or smart searches. It stores a query digest and vector in index.sqlite, isolated by endpoint, model, dimensions and selected spaces. Treat vectors and hashes as sensitive. Entries expire after 24 hours and are pruned on cache use, with a 1,024-entry library limit. Grants are checked on each search. Benchmark query reuse is independent.
 
 ```sh
 dk search "SQLite" -space web --auto --cache --explain
@@ -385,3 +447,9 @@ dk cache clear
 ### Agent acceptance checks
 
 After `make build` run `python3 scripts/agent-check.py` for a disposable cross-session MCP test. Add `--clients codex claude` for installed client connection checks. See [troubleshooting](docs/agents.en.md#agent-acceptance-checks).
+
+### Document retrieval acceptance
+
+Local search uses Markdown headings and body text to select excerpts. Weak fallback matches may return no results. Use `dk search QUERY --exact` to inspect strict matches.
+
+Run `./scripts/benchmark.sh --documents accept --mode smart` from the repository root. Choose `dev`, `accept` or `verify` for 66, 100 or 50 queries. Omit `--mode` for Guided. Both modes use the same 28 Markdown files offline. Add `--output results.json` for per-query details. Failed thresholds return a nonzero exit status. See the [acceptance report](reports/README.md).

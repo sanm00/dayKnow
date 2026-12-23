@@ -4,6 +4,15 @@
 
 ## 1.1.0 (Unreleased)
 
+- Add `make install` to install the current checkout using Go's `GOBIN` or `GOPATH` settings and report PATH conflicts.
+- Add local client discovery, batch MCP registration with preview, and diagnostics through `dk agent list`, `install` and `doctor`. Existing client approval rules are preserved.
+- Improve Markdown passage selection for procedures and API questions. Local Smart results can include a related example. CI checks both Cobra document suites.
+- Organize benchmarks by function. Add document verification on the CLI, remove the source suite and save offline CI reports as artifacts.
+- Missing `review.mode`, `search.mode` and `agent.retrieval` settings now default to `smart`. Ordinary writes publish automatically after upgrade. Set `review.mode=manual` to review every write. Added review receipts, `dk history` and `dk rollback`.
+- `dk search` now follows `search.mode` automatically. Existing remote preferences can send queries after upgrading. Use `--keyword` to keep scripts local.
+- Added Smart routing with `--explain`, [offline routing checks](docs/benchmark.en.md#document-and-routing-checks) and [protected tags](docs/remote.en.md#local-only-notes). Detected sensitive content stays local without redaction.
+- `dk stats --usage` distinguishes missing counts, reported zeros and no requests. JSON includes `token_status`.
+
 - Handle camelCase token fields, generate local labels, compare per-query ranks, add optional regression checks and demonstrate DevFlow task permissions.
 
 - Improve bilingual keyword fallback and add 120-query regression checks, benchmark query reuse, usage diagnostics and per-task Agent retrieval preferences.

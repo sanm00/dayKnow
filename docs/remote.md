@@ -5,9 +5,6 @@
 远程调用默认关闭。核对服务地址后再编辑用户目录下的 config.yaml。请通过密钥管理器设置指定的环境变量，切勿将密钥值写入知识库或版本库。
 
 ```yaml
-version: 1
-limit: 10
-budget: 1500
 remote:
   enabled: false
   base_url: https://api.moark.com/v1
@@ -29,7 +26,7 @@ dk authorize ID --default --rerank --revoke
 ```
 
 - `index --embed` 将已授权的 Markdown 正文分块发送到服务端，其中可能包含代码和敏感信息。缓存按服务地址、模型 ID、分块器版本、范围、笔记 ID、修订版本和分块摘要区分。模型出现不兼容变更时请换用新模型 ID。检索会跳过维度不兼容的向量。逐篇授权在正文版本或模型变化后需重新确认。从回收站恢复不会恢复授权。
-- `search --hybrid` 允许外发本次查询以生成向量。`--rerank` 还允许将查询和获授权片段发给重排服务。默认 CLI 搜索、context、TUI 和 MCP 仅使用本地检索。撤销无法收回已发送的数据。请保护 SQLite 和 grants 的备份。
+- `search --hybrid` 允许外发本次查询以生成向量。`--rerank` 还允许将查询和获授权片段发给重排服务。CLI 搜索读取 `search.mode`，初始值为 `smart`。context、TUI 和 MCP 默认本地检索。撤销无法收回已发送的数据。请保护 SQLite 和 grants 的备份。
 - 使用 HTTPS POST /embeddings 发送 model、input，读取 data[0].embedding。POST /rerank 发送 model、query、documents 和 top_n，读取 results 中的 index、relevance_score。客户端不跟随重定向。协议已通过模拟响应测试，尚未验证 Moark 真实端点和模型可用性。
 - 向量服务失败或缺少可用授权时返回关键词结果和 `vector_unavailable`。重排失败时保留 RRF 顺序并返回 `rerank_unavailable`。授权候选不足时返回 `insufficient_rerank_grants`。撤销两种用途需分别运行上述两条撤销命令，并按提示输入 revoke。
 
@@ -48,6 +45,7 @@ dk authorize -space web --embed --revoke
 ```
 
 - 授权时输入 `authorize`。只有 `import --embed` 安排自动处理，普通审核不会主动外发。任务绑定草稿版本和授权批次，编辑草稿、撤销后重新授权都不会自动延续旧任务。可重新执行带 `--embed` 的同步，或发布后手动执行 `dk index -space web --embed`。
+- `import --embed` 可能立即发送已获授权且自动发布的笔记。来源未经核实时，先选 `manual`，省略 `--embed`。
 - 单篇撤销输入 `revoke`，即使已有空间授权，排除仍跨修订生效。恢复回收站笔记后也需要重新逐篇授权才能参与向量化。
 - 空间撤销清除该空间的所有模型向量缓存，保留独立的单篇授权。已发送的请求无法撤回。整库备份包含授权，恢复后请先检查。
 
@@ -71,11 +69,19 @@ dk index -space web --embed --workers 2 --batch-size 8 --rate 4 --retry=2 --json
 
 先用 `dk authorize -space web` 检查。只有确定该空间现有和未来发布的候选正文片段均可发送时，才执行 `dk authorize -space web --rerank`。单篇排除优先。追加 `--revoke` 只撤销该空间的重排授权，独立单篇授权仍有效，向量缓存不变。重排候选默认 20，可用 `--rerank-candidates N` 调整。
 
+## 仅在本地检索的笔记
+
+写入笔记时加 `--tags sensitive`，即使已授权也跳过远程向量化和重排，本地仍可搜索。所有检索模式都检查查询、笔记标题和完整正文中的疑似凭据与个人信息。命中时仅在本地处理，不做脱敏。检测可能遗漏，保密查询请加 `--keyword`。
+
+保护标签包括 `sensitive`、`private`、`secret`、`confidential`、`local-only`、`敏感`、`隐私`、`私人`、`私密`、`机密` 和 `仅本地`。匹配时忽略大小写和开头的 `#`。按保护标签筛选或检索范围包含私人库时，整次查询留在本地。其他搜索仍可能发送查询和其他获准笔记的片段。检测覆盖常见的凭据赋值、私钥头、邮箱及部分手机号和身份证号格式。已发送的数据无法追回。
+
 ## 按需重排和查询缓存
 
-`--auto` 在有已授权文档向量时允许外发查询做向量化。关键词与向量首选相同，或获得重排授权的候选少于两篇时跳过重排。其他情况下可发送查询和获准片段。通过 `mode` 与 `warnings` 检查降级。普通搜索保持离线。
+`--smart` 先做本地检索。证据不足或需要比较时，只有 `remote.enabled` 已开启且存在已授权向量，才可能发送原始查询做向量化。重排还需要至少两个单独获准的候选片段，关键词和向量首选相同时跳过。范围包含私人笔记、带双引号或反引号、识别为敏感的查询都只走本地。用 `--keyword` 可强制本地检索。
 
-`--cache` 需配合向量、混合、重排或自动模式显式启用。在 index.sqlite 中保存查询摘要哈希与向量，按端点、模型、维度和所选空间隔离。哈希和向量也应妥善保护。有效期 24 小时，使用时清理过期项，全库至多 1,024 条。每次检索重新检查授权。基线脚本的查询复用机制独立。
+`--auto` 在有已授权文档向量时允许外发查询做向量化。关键词与向量首选相同，或获得重排授权的候选少于两篇时跳过重排。其他情况下可发送查询和获准片段。通过 `mode` 与 `warnings` 检查降级。普通搜索遵循 `search.mode`。
+
+`--cache` 需配合向量、混合、重排、Auto 或 Smart 模式显式启用。在 index.sqlite 中保存查询摘要哈希与向量，按端点、模型、维度和所选空间隔离。哈希和向量也应妥善保护。有效期 24 小时，使用时清理过期项，全库至多 1,024 条。每次检索重新检查授权。基线脚本的查询复用机制独立。
 
 ```sh
 dk search "SQLite" -space web --auto --cache --explain

@@ -1,7 +1,9 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
+	"math"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -10,32 +12,65 @@ import (
 )
 
 func (a Agent) Valid() bool {
-	return a.Retrieval == "keyword" || a.Retrieval == "hybrid" || a.Retrieval == "rerank"
+	return a.Retrieval == "smart" || a.Retrieval == "keyword" || a.Retrieval == "hybrid" || a.Retrieval == "rerank"
 }
 func (a Agent) Modes() (hybrid, rerank bool) {
+	// Report the maximum permissions a configured policy could use.
+	if a.Retrieval == "smart" {
+		return true, true
+	}
 	return a.Retrieval == "hybrid" || a.Retrieval == "rerank", a.Retrieval == "rerank"
 }
 func (c Config) Values() map[string]any {
 	r := c.Remote
 	return map[string]any{
-		"agent.tokens":             c.Agent.Tokens,
-		"search.mode":              c.Search.Mode,
-		"search.typo":              c.Search.Typo,
-		"search.highlight":         c.Search.Highlight,
-		"search.snippet_length":    c.Search.SnippetLength,
-		"search.rerank_candidates": c.Search.Candidates,
-		"display.language":         c.Display.Language,
-		"display.color":            c.Display.Color,
-		"display.short_id":         c.Display.ShortID,
-		"display.markdown":         c.Display.Markdown,
-		"agent.retrieval":          c.Agent.Retrieval, "version": c.Version, "limit": c.Limit, "budget": c.Budget, "remote.enabled": r.Enabled, "remote.base_url": r.BaseURL, "remote.api_key_env": r.KeyEnv, "remote.embedding": r.Embedding, "remote.rerank": r.Rerank, "remote.timeout_seconds": r.Timeout}
+		"review.mode":                       c.Review.Mode,
+		"review.detect_sensitive":           c.Review.DetectSensitive,
+		"review.detect_conflict":            c.Review.DetectConflict,
+		"review.keep_history":               c.Review.KeepHistory,
+		"review.required_tags":              append([]string{}, c.Review.RequiredTags...),
+		"agent.tokens":                      c.Agent.Tokens,
+		"search.mode":                       c.Search.Mode,
+		"search.smart.confidence_threshold": c.Search.Smart.ConfidenceThreshold,
+		"search.smart.minimum_similarity":   c.Search.Smart.MinimumSimilarity,
+		"search.smart.auto_rerank":          c.Search.Smart.AutoRerank,
+		"search.synonyms":                   append([][]string{}, c.Search.Synonyms...),
+		"search.typo":                       c.Search.Typo,
+		"search.highlight":                  c.Search.Highlight,
+		"search.snippet_length":             c.Search.SnippetLength,
+		"search.rerank_candidates":          c.Search.Candidates,
+		"display.language":                  c.Display.Language,
+		"display.color":                     c.Display.Color,
+		"display.short_id":                  c.Display.ShortID,
+		"display.markdown":                  c.Display.Markdown,
+		"agent.retrieval":                   c.Agent.Retrieval, "version": c.Version, "limit": c.Limit, "budget": c.Budget, "remote.enabled": r.Enabled, "remote.base_url": r.BaseURL, "remote.api_key_env": r.KeyEnv, "remote.embedding": r.Embedding, "remote.rerank": r.Rerank, "remote.timeout_seconds": r.Timeout}
 }
 
+var synonymTerm = regexp.MustCompile(`^(?:[a-zA-Z][a-zA-Z0-9]{1,47}|[\p{Han}]{2,48})$`)
+
 func (c Config) validateDisplaySearch() error {
+	if len(c.Search.Synonyms) > 128 {
+		return errors.New("search.synonyms accepts up to 128 groups")
+	}
+	for _, group := range c.Search.Synonyms {
+		if len(group) < 2 || len(group) > 8 {
+			return errors.New("search.synonyms requires 2..8 terms per group")
+		}
+		for _, term := range group {
+			if !synonymTerm.MatchString(term) {
+				return errors.New("search.synonyms expects English words or Chinese terms (2..48 characters)")
+			}
+		}
+	}
 	switch c.Search.Mode {
-	case "keyword", "hybrid", "vector", "rerank":
+	case "keyword", "hybrid", "vector", "rerank", "auto", "smart":
 	default:
 		return errors.New("invalid search.mode")
+	}
+	for _, n := range []float64{c.Search.Smart.ConfidenceThreshold, c.Search.Smart.MinimumSimilarity} {
+		if math.IsNaN(n) || n < 0 || n > 1 {
+			return errors.New("smart thresholds must be between 0 and 1")
+		}
 	}
 	if c.Search.SnippetLength < 1 || c.Search.SnippetLength > 4000 || c.Search.Candidates < 2 || c.Search.Candidates > 100 || c.Agent.Tokens < 1 {
 		return errors.New("snippet_length 1..4000, rerank_candidates 2..100, agent.tokens > 0")
@@ -45,12 +80,32 @@ func (c Config) validateDisplaySearch() error {
 	}
 	return nil
 }
+func (r Review) validate() error {
+	switch r.Mode {
+	case "manual", "smart", "auto":
+	default:
+		return errors.New("review.mode must be manual, smart or auto")
+	}
+	if len(r.RequiredTags) > 128 {
+		return errors.New("review.required_tags accepts at most 128 tags")
+	}
+	for _, tag := range r.RequiredTags {
+		if len(tag) > 128 || strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(tag), "#")) == "" || strings.IndexFunc(tag, unicode.IsControl) >= 0 {
+			return errors.New("invalid review.required_tags entry")
+		}
+	}
+	return nil
+}
+
 func (c Config) Validate() error {
+	if err := c.Review.validate(); err != nil {
+		return err
+	}
 	if err := c.validateDisplaySearch(); err != nil {
 		return err
 	}
 	if !c.Agent.Valid() {
-		return errors.New("agent.retrieval must be keyword, hybrid or rerank")
+		return errors.New("agent.retrieval must be keyword, hybrid, rerank or smart")
 	}
 	r := c.Remote
 	if c.Limit < 1 || c.Limit > 10000 || c.Budget < 1 || r.Timeout < 1 || r.Timeout > 86400 {
@@ -74,8 +129,34 @@ func (c *Config) Set(key, value string) error {
 	next := *c
 	var err error
 	switch key {
+	case "review.mode":
+		next.Review.Mode = value
+	case "review.detect_sensitive":
+		next.Review.DetectSensitive, err = strconv.ParseBool(value)
+	case "review.detect_conflict":
+		next.Review.DetectConflict, err = strconv.ParseBool(value)
+	case "review.keep_history":
+		next.Review.KeepHistory, err = strconv.ParseBool(value)
+	case "review.required_tags":
+		var tags []string
+		if json.Unmarshal([]byte(value), &tags) != nil || tags == nil {
+			return errors.New("review.required_tags expects a JSON string array")
+		}
+		next.Review.RequiredTags = tags
 	case "agent.tokens":
 		next.Agent.Tokens, err = strconv.Atoi(value)
+	case "search.synonyms":
+		var groups [][]string
+		if json.Unmarshal([]byte(value), &groups) != nil || groups == nil {
+			return errors.New("search.synonyms expects a JSON array of word groups")
+		}
+		next.Search.Synonyms = groups
+	case "search.smart.confidence_threshold":
+		next.Search.Smart.ConfidenceThreshold, err = strconv.ParseFloat(value, 64)
+	case "search.smart.minimum_similarity":
+		next.Search.Smart.MinimumSimilarity, err = strconv.ParseFloat(value, 64)
+	case "search.smart.auto_rerank":
+		next.Search.Smart.AutoRerank, err = strconv.ParseBool(value)
 	case "search.mode":
 		next.Search.Mode = value
 	case "search.typo":

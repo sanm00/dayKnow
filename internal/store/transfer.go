@@ -68,7 +68,7 @@ func copyLibrary(ctx context.Context, src, dst string, rebuild bool) error {
 				if nested || d.IsDir() {
 					return ErrInvalid
 				}
-			case "notes", "drafts", "trash", "approvals", "grants", "sync":
+			case "notes", "drafts", "trash", "approvals", "grants", "imports", "sync", "history":
 				if !nested && !d.IsDir() {
 					return ErrInvalid
 				}

@@ -1,0 +1,84 @@
+split	topic	kind	query	paraphrase	evidence
+dev	home	cli	DAYKNOW_HOME 和 --home 谁优先	临时知识库目录怎么覆盖环境变量	docs/cli.md:优先于 `DAYKNOW_HOME`|docs/cli.en.md:overrides `DAYKNOW_HOME`
+dev	space	cli	dk search --global 会搜索归档空间吗	全局范围会包括没有认领的目录吗	docs/cli.md:排除归档、未认领目录|docs/cli.en.md:excluding archives, unclaimed folders
+dev	review	trouble	为什么 AI 草稿不能用 --approve-all	批量批准对导入来源有什么要求	docs/cli.md:不批准 AI|docs/cli.en.md:Exclude AI
+dev	sync	trouble	dk sync missing 会不会删掉笔记	源文件删除后保留原笔记吗	docs/cli.md:源文件删除后保留原笔记|docs/cli.en.md:Missing files stay in the library|README.md:删除源文件不会删除知识库中的副本
+dev	versions	trouble	已发布的 Markdown 再次导入会生成什么	同路径源文件修改后 ID 会变吗	README.md:同一 ID 的修订草稿
+dev	duplicates	cli	dk duplicates 会合并正文吗	查重是按标题还是正文原始字节	docs/cli.md:按正文原始字节分组
+dev	colors	cli	怎么禁止终端高亮和颜色	NO_COLOR 对应哪个命令行开关	docs/cli.md:--no-color|docs/cli.en.md:--no-color
+dev	shortid	trouble	短 ID 冲突时要怎么处理	CLI 标识符最短几位	docs/cli.md:8 到 32 位|docs/cli.en.md:8 to 32 characters
+dev	typo	cli	dk search --no-typo	怎么只关闭拼写纠正	docs/cli.md:--no-typo|docs/cli.en.md:--no-typo
+dev	usage	trouble	为什么恢复备份后 token 计数清零	删除 index.sqlite 会影响用量统计吗	docs/cli.md:恢复会清零|docs/cli.en.md:reset when deleting
+dev	caching	cli	查询向量缓存上限是多少	--cache 多久过期	docs/remote.md:24 小时|docs/cli.md:24 小时|README.md:24 小时|docs/remote.en.md:24 hours|docs/cli.en.md:24 hours
+dev	batch	trouble	向量服务只支持单条文本怎么办	如何把 embedding batch size 设为一	docs/remote.md:--batch-size 1|docs/remote.en.md:--batch-size 1
+dev	skipped	cli	dk index --embed --failed 会处理未发送的块吗	没发出去的分块如何继续向量化	docs/cli.md:未发送的分块需用|docs/cli.en.md:excludes unsent work
+dev	auto	cli	什么时候 --auto 会跳过重排	关键词和向量首选相同还会 Rerank 吗	docs/remote.md:关键词与向量首选相同|docs/cli.md:关键词与向量首选相同|README.md:关键词与向量首选相同|docs/remote.en.md:leaders agree
+dev	clients	cli	Claude Code 如何注册本地 stdio 工具	claude mcp add 的 DayKnow 示例	docs/agents.md:claude mcp add|docs/agents.en.md:claude mcp add
+dev	importsdk	english	How do I check an SDK import for per-file failures	ImportReport.Failed when err is nil	docs/api.en.md:ImportReport.Failed|docs/api.md:ImportReport.Failed
+dev	rebuild	trouble	丢失 index.sqlite 后个人库怎么重建	如何重建私人范围全文索引	README.md:dk index --personal --rebuild|README.en.md:dk index --personal --rebuild
+dev	homebrew	trouble	Homebrew 为什么没有 import 命令	哪个配方版本还不能批量导入	README.md:1.0.0 尚无批量导入功能
+dev	eval	cli	离线如何运行短笔记规模测试	Which script benchmarks synthetic notes at scale	docs/evaluation.md:./scripts/evaluate.sh scale|docs/evaluation.en.md:./scripts/evaluate.sh scale
+dev	report	trouble	Benchmark 里 Worse 列表中的数字是什么意思	对比报告下降题号从几开始	docs/benchmark.md:从 1 开始|docs/benchmark.en.md:one-based question numbers
+dev	security	english	Where should I privately report an issue with note exposure	安全问题如何私下提交报告	SECURITY.md:Report a vulnerability|SECURITY.en.md:Report a vulnerability
+dev	ocr	negative	扫描版 PDF 的 OCR 引擎怎么设置	Which setting selects a handwriting recognizer	-
+dev	sso	negative	DayKnow 怎么对接企业微信单点登录	Which LDAP attribute maps to a DayKnow user	-
+dev	theme	negative	How to enable the solarized TUI theme	终端怎么切换到猫薄荷主题	-
+dev	export	cli	dk export --dry-run 会不会创建目录	预览导出时如何只统计篇数	docs/cli.md:只返回篇数，不创建目录|docs/cli.en.md:counts without creating a directory
+dev	archive	cli	dk space claim 用来做什么	如何认领旧目录作为命名空间	docs/cli.md:claim 按原名认领|docs/cli.en.md:claim an unmapped folder|README.md:按原名认领|README.en.md:claim web
+dev	exit	trouble	版本冲突时 CLI 的退出码是多少	自动化脚本遇到 exit code 4 是什么原因	docs/cli.md:4 版本冲突|docs/cli.en.md:4 conflict|docs/api.md:4 表示冲突
+dev	private	trouble	为什么 dk mcp --personal 不能直接使用	私人 MCP 必须同时传哪两个参数	docs/cli.md:--personal 与 --allow-personal|docs/agents.md:--personal --allow-personal|docs/cli.en.md:--personal and --allow-personal|docs/agents.en.md:--personal --allow-personal
+dev	modelretry	trouble	向量批量请求收到 HTTP 429 怎么退避	Retry-After 超过多久会停止本轮	docs/remote.md:超过 30 秒|docs/remote.en.md:30 seconds
+dev	editor	english	Which environment variable selects the editor for a new draft	dk new 不指定文件时默认用什么编辑器	docs/cli.md:省略文件使用 EDITOR|docs/cli.en.md:EDITOR|README.en.md:Set EDITOR to choose an editor|README.md:编辑器取自 EDITOR
+dev	revision	english	How do I retain metadata with ProposeUpdate	SDK 提交修订时如何保留原有元数据	docs/api.md:保留元数据|docs/api.en.md:retain its metadata
+dev	webhook	negative	如何给审核通过配置钉钉机器人通知	DayKnow review webhook signing secret settings	-
+dev	mobile	negative	手机端怎样开启离线地图导航	How can I pair a Bluetooth GPS receiver	-
+accept	repeat	init	重复执行 dk init 是否会覆盖已有配置	Will running dk init again overwrite my notes	README.md:重复运行保留已有配置与笔记|README.en.md:preserves existing settings and notes|docs/cli.md:重复执行保留现有内容|docs/cli.en.md:without overwriting existing content
+accept	stdin	cli	dk add 如何从标准输入添加 Markdown	Can dk add read Markdown from stdin	docs/cli.md:短横线读取标准输入|docs/cli.en.md:Add Markdown from a file or stdin
+accept	interactive	cli	TUI 里如何切换到草稿审核	Which key opens drafts in the TUI	docs/cli.md:Tab 切换草稿|README.md:Tab 切换审核|docs/cli.en.md:Tab opens drafts|README.en.md:Tab for review
+accept	layout	cli	TUI 在窄屏上怎样排列结果与预览	What is the TUI preview layout on narrow terminals	docs/cli.md:窄屏上下排列|docs/cli.en.md:stacks results and preview
+accept	compact	cli	dk 的 --quiet 会隐藏索引进度吗	Does --quiet hide index progress	docs/cli.md:隐藏索引进度|docs/cli.en.md:hidden index progress
+accept	verbose	cli	--verbose 把命令和范围输出到哪里	Where does --verbose print the scope	docs/cli.md:写到标准错误|docs/cli.en.md:scope to stderr
+accept	lang	cli	display.language 支持哪些搜索摘要语言	Which languages can display.language select for search summaries	docs/cli.md:zh、en|docs/cli.en.md:selects zh or en
+accept	globs	import	dk import 如何用通配符排除文件	Can I filter import paths with filename globs	docs/cli.md:按文件名通配符筛选|docs/cli.en.md:for filename globs
+accept	dedup	import	导入时怎样保留不同路径下的相同副本	How can import keep identical copies at different paths	README.md:--dedup=false|README.en.md:--dedup=false|docs/cli.md:--dedup=false|docs/cli.en.md:--dedup=false
+accept	attachment	import	dk import 会复制附件或者持续监控目录吗	Does import automatically watch directories and copy attachments	README.md:不会持续监控目录，也不会复制附件|README.en.md:does not watch directories or copy attachments
+accept	frontmatter	import	导入的外部文件能指定审批状态吗	Can external files set approval state through front matter	README.md:不能指定受管 ID、审批状态|README.en.md:cannot set managed IDs, approval state
+accept	sort	cli	dk ls 怎么按标题排序	Which sort option lists notes by title	docs/cli.md:--sort title|docs/cli.en.md:--sort title
+accept	links	cli	怎样查看笔记的反向链接	How can I see backlinks with dk show	README.md:--links|README.en.md:--links
+accept	trash	cli	非交互删除和恢复要传哪些参数	What does noninteractive removal require besides the note ID	README.md:--yes --revision REV|docs/cli.md:完整 ID 与版本|docs/cli.en.md:full ID and revision|README.en.md:--yes --revision REV
+accept	tags	search	dk search 筛选多个标签时必须全部匹配吗	Does search match all tags or any tag	docs/cli.md:标签需全部匹配|docs/cli.en.md:Match all tags|docs/agents.en.md:All tags must match|docs/agents.md:标签需全部匹配
+accept	snippet	search	--snippet 的默认摘要长度是多少	What is the default snippet length for search	docs/cli.md:默认 240|docs/cli.en.md:default 240
+accept	searchlang	search	--lang 为什么会误判混合语言的笔记	How does the zh/en heuristic classify mixed-language documents	docs/cli.md:标题或正文有无汉字|docs/cli.en.md:detects Han characters
+accept	exact	search	--exact 会保留严格关键词匹配吗	Which option limits searches to strict keywords	docs/cli.md:只使用严格关键词匹配|docs/cli.en.md:limits matching to strict keywords|docs/cli.md:--exact` 查看原始严格匹配|docs/cli.en.md:--exact` for strict matches
+accept	synonyms	search	自定义同义词最多支持多少组	How many custom synonym groups can I configure	README.md:最多 128 组|README.en.md:128 groups
+accept	cacheclear	search	dk cache clear 会清掉文档向量吗	Does dk cache clear remove document vectors	docs/cli.md:保留文档向量|docs/remote.md:保留文档向量|README.md:保留文档向量|docs/cli.en.md:leaving document vectors intact|docs/remote.en.md:leaving document vectors intact|README.en.md:leaving document vectors intact
+accept	tokens	agent	dk context 的 agent.tokens 默认值是多少	What is the default agent.tokens budget in dk context	docs/cli.md:agent.tokens`（2000）|docs/cli.en.md:agent.tokens` defaults to 2000
+accept	grant	agent	MCP 启动时如何允许混合检索	What startup flag permits hybrid retrieval for MCP	docs/agents.md:--allow-hybrid|docs/agents.en.md:--allow-hybrid|docs/cli.md:--allow-hybrid|docs/cli.en.md:--allow-hybrid
+accept	citationconflict	agent	get_knowledge 遇到引用冲突怎么处理	What should I do when a citation revision conflicts	docs/agents.md:遇到冲突重新获取上下文|docs/agents.en.md:Refresh the context on conflicts|docs/agents.en.md:stale citation requires a new context
+accept	skill	agent	安装项目技能会覆盖已有技能吗	Will the skill installer overwrite an existing skill	docs/agents.md:已有技能不会被覆盖|docs/agents.en.md:refuses to overwrite
+accept	policy	agent	agent.retrieval 偏好有哪些选项	Which retrieval preferences can I set for agent.retrieval	docs/agents.md:agent.retrieval` 默认使用 `smart` 按查询决定|docs/agents.en.md:agent.retrieval` defaults to `smart` for per-query selection
+accept	hints	agent	混合检索会把文件提示发送到远程吗	Do file hints stay local during hybrid retrieval	docs/agents.md:文件提示留在本地|docs/agents.en.md:File hints stay local
+accept	retrybody	agent	Agent 重试提交草稿要保持哪些内容一致	What should stay stable on task submission retries	docs/agents.md:重试时保持任务 ID 和 Markdown 正文一致|docs/agents.en.md:task ID and stable Markdown body|docs/api.md:完全一致的 Markdown 正文|docs/api.en.md:exact Markdown body
+accept	worker	remote	dk index --workers 并发数上限是多少	What's the maximum concurrency for --workers	docs/remote.md:1–16|docs/remote.en.md:1–16
+accept	rate	remote	--rate 限制的每秒请求数包括重试吗	Does the --rate cap include retries across all workers	docs/remote.md:含重试|docs/remote.en.md:including retries
+accept	alignment	remote	批量输入的向量响应按什么字段对齐	How are batch embedding responses matched to inputs	docs/remote.md:data[].index|docs/remote.en.md:data[].index
+accept	failcount	remote	failed_chunks 是否包含中止后未发送的部分	Are unsent chunks counted in failed_chunks	docs/remote.md:含中止后未发送的部分|docs/remote.en.md:including unsent chunks
+accept	fallback	remote	重排失败保留什么顺序并返回什么警告	What warning appears on reranker failure and is RRF order preserved	docs/remote.md:rerank_unavailable|docs/remote.en.md:rerank_unavailable
+accept	redirect	remote	远程检索的 HTTPS 请求会跟随重定向吗	Does the embedding client follow redirects	docs/remote.md:不跟随重定向|docs/remote.en.md:No redirects are followed
+accept	grants	remote	撤销空间授权会保留独立的单篇授权吗	Does revoking a space clear independent note grants	docs/remote.md:保留独立的单篇授权|docs/remote.en.md:preserving independent note grants|README.md:独立单篇授权仍然有效
+accept	probe	remote	dk doctor --remote 会发送笔记正文吗	Does dk doctor --remote send notes to the service	docs/remote.md:不会发送笔记|docs/remote.en.md:No notes are sent|README.md:不会发送笔记|README.en.md:No notes are sent|docs/cli.md:发送固定测试文本|docs/cli.en.md:sends fixed probe text
+accept	reconfirmation	remote	笔记版本或模型变化后逐篇授权还有效吗	Do per-note grants need renewal after model changes	docs/remote.md:模型变化后需重新确认|docs/remote.en.md:require renewal after note or model changes
+accept	diagnosis	remote	授权候选不足时重排返回什么警告	Which warning reports insufficient rerank grants	docs/remote.md:insufficient_rerank_grants|docs/remote.en.md:insufficient_rerank_grants
+accept	signing	release	macOS 构建经过 Apple 公证了吗	Are the macOS archives signed or notarized	docs/distribution.md:未经过 Apple 公证|docs/distribution.en.md:macOS builds are not notarized
+accept	build	release	从源码构建要求 Go 什么版本	Which Go version is required for make check build	docs/distribution.md:Go 1.25 或更高版本|docs/distribution.en.md:Go 1.25 or newer|AGENTS.md:Go 1.25 or newer|AGENTS.zh.md:Go 1.25
+accept	upgrade	release	发布前升级脚本会检查哪些旧版数据	What does the upgrade script check in a temporary library	docs/distribution.md:旧版全局草稿、配置、备份和恢复|docs/distribution.en.md:legacy global draft, configuration, backup and restore
+accept	saml	negative	怎样使用 SAML 身份提供商配置登录	How do I configure SAML identity federation	-
+accept	calendar	negative	怎么把笔记和 Outlook 日历双向同步	Can I sync notes to my Outlook calendar	-
+accept	image	negative	批量导入照片如何识别人脸	Which face recognition model indexes photo albums	-
+accept	alarm	negative	怎样配置复核到期的短信提醒	Where are SMS reminders for overdue reviews configured	-
+accept	cosmetic	negative	TUI 怎么更换背景壁纸	How do I customize the terminal wallpaper	-
+accept	voice	negative	语音录音转文字支持哪些方言	Which speech transcription languages are available	-
+accept	cloud	negative	如何自动备份到 Amazon S3 存储桶	Does the backup command support Amazon S3 buckets	-
+accept	graphs	negative	怎样导出交互式思维导图	Can I export an interactive mind map	-
+accept	airprint	negative	在哪里设置打印机的双面打印选项	How do I choose duplex printing and paper size	-
+accept	chat	negative	如何把每日摘要推送到 Slack 频道	How to publish a daily digest to a Slack channel	-

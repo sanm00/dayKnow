@@ -36,7 +36,9 @@ dk search "SQLite" --global --personal
 
 ## 通用参数与输出
 
-`--home DIR` 优先于 `DAYKNOW_HOME` 和 `~/.dayknow`。`-h/--help` 查看帮助，`-v/--version` 查看版本。`--json` 给自动化使用，保留完整 ID。终端可用唯一的 8 到 32 位十六进制前缀，冲突时补充字符。`--quiet` 精简列表和搜索输出并隐藏索引进度。`--verbose` 将命令和范围写到标准错误并解释搜索模式。两者互斥。`--no-color` 或 `NO_COLOR` 关闭终端样式。
+临时切换知识库时，`--home DIR` 优先于 `DAYKNOW_HOME` 环境变量和默认路径 `~/.dayknow`。在独立库试用审核策略时，每条命令都要选择同一个库。
+
+`-h/--help` 查看帮助，`-v/--version` 查看版本。`--json` 给自动化使用，保留完整 ID。终端可用唯一的 8 到 32 位十六进制前缀，冲突时补充字符。`--quiet` 精简列表和搜索输出并隐藏索引进度。`--verbose` 将命令和范围写到标准错误并解释搜索模式。两者互斥。`--no-color` 或 `NO_COLOR` 关闭终端样式。
 
 JSON 信封包含 `schema_version`、`ok`、`data` 和 `warnings`，失败检查 `error.code`、`error.message`。退出码 0 成功（含空结果或已提示的降级），1 运行错误或部分失败，2 参数错误，3 不存在或不可见，4 版本冲突。MCP 使用 stdio 协议。
 
@@ -63,20 +65,36 @@ JSON 信封包含 `schema_version`、`ok`、`data` 和 `warnings`，失败检查
 ```sh
 dk config limit 10
 dk config budget 1500
-dk config agent.retrieval keyword
-dk config remote.enabled true
+dk config review.mode smart
+dk config search.mode smart
+dk config search.smart.auto_rerank true
+dk config agent.retrieval smart
+dk config agent.tokens 2000
+dk config display.color auto
+```
+
+可选的远程配置。确认服务地址后再启用远程调用。
+
+```sh
 dk config remote.base_url https://api.moark.com/v1
 dk config remote.api_key_env MOARK_API_KEY
 dk config remote.embedding Qwen3-Embedding-4B
 dk config remote.rerank Qwen3-Reranker-4B
 dk config remote.timeout_seconds 30
+dk config remote.enabled true
 ```
 
-以下为可合并到 config.yaml 的默认值。`display.language` 控制搜索摘要提示（zh、en），其余交互提示仍为中文。颜色支持 auto、never。`search.mode` 可选 keyword、vector、hybrid、rerank，仅在 `dk search --use-policy` 时读取。显式参数优先。
+以下是[推荐示例](../examples/config.yaml)的部分设置。审核、搜索和 Agent 检索默认使用 `smart`，显式设置优先。`display.language` 控制搜索摘要提示（zh、en），其余交互提示仍为中文。颜色支持 auto、never。`search.mode` 决定 `dk search` 的默认模式，可选 keyword、vector、hybrid、rerank、auto、smart。兼容 `dk search --use-policy`。显式模式或 `--exact` 优先。
 
 ```yaml
+review:
+  mode: smart
 search:
-  mode: keyword
+  mode: smart
+  smart:
+    confidence_threshold: 0.85
+    minimum_similarity: 0.4
+    auto_rerank: true
   typo: true
   highlight: true
   snippet_length: 240
@@ -87,7 +105,7 @@ display:
   short_id: true
   markdown: true
 agent:
-  retrieval: keyword
+  retrieval: smart
   tokens: 2000
 ```
 
@@ -113,19 +131,19 @@ agent:
 
 `dk stats [SPACE...] [--tags | --types | --vectors]`
 
-`--tags`、`--types` 按标签或类型统计已发布笔记，`--vectors` 汇总授权分块进度。`dk stats --usage` 单独运行，按接口显示全库累计请求、有效计数响应和已报告 token。包含私人请求和远程诊断，仅保存计数。0 和未报告分开统计。计数从本版开始，保存在 index.sqlite，删除索引文件或从备份恢复会清零，不能作为账单。
+`--tags`、`--types` 按标签或类型统计已发布笔记，`--vectors` 汇总授权分块进度。`dk stats --usage` 单独运行，按接口显示全库累计请求、有效计数响应和已报告 token。包含私人请求和远程诊断，仅保存计数。0 和未报告分开统计。JSON 的 `token_status` 区分无请求 `no_requests`、无有效计数 `unknown`、接口报零 `reported_zero` 和已报告正用量 `reported`。即使总量字段为 0 也优先使用，不叠加输入量。报零不代表免费。计数从本版开始，保存在 index.sqlite，删除索引文件或从备份恢复会清零，不能作为账单。
 
 ## 写入参数
 
-new、add、edit 支持 `--type TYPE`、`--tags a,b`、`--task ID`、`--commit HASH`、`--files a,b`、`--pin`、`--review-after YYYY-MM-DD`。写入生成草稿，需人工发布。
+new、add、edit 支持 `--type TYPE`、`--tags a,b`、`--task ID`、`--commit HASH`、`--files a,b`、`--pin`、`--review-after YYYY-MM-DD`。按写入审核策略发布或保留草稿。自动化客户端使用 CLI 时加 `--agent` 标记来源，不可与 `--draft` 或私人空间合用。MCP 和 SDK 自动标记。
 
 ## dk cache
 
 `dk cache clear`
 
-`--auto` 在有已授权文档向量时允许外发查询做向量化。关键词与向量首选相同，或获得重排授权的候选少于两篇时跳过重排。其他情况下可发送查询和获准片段。通过 `mode` 与 `warnings` 检查降级。普通搜索保持离线。
+`--auto` 在有已授权文档向量时允许外发查询做向量化。关键词与向量首选相同，或获得重排授权的候选少于两篇时跳过重排。其他情况下可发送查询和获准片段。通过 `mode` 与 `warnings` 检查降级。普通搜索遵循 `search.mode`。
 
-`--cache` 需配合向量、混合、重排或自动模式显式启用。在 index.sqlite 中保存查询摘要哈希与向量，按端点、模型、维度和所选空间隔离。哈希和向量也应妥善保护。有效期 24 小时，使用时清理过期项，全库至多 1,024 条。每次检索重新检查授权。基线脚本的查询复用机制独立。
+`--cache` 需配合向量、混合、重排、Auto 或 Smart 模式显式启用。在 index.sqlite 中保存查询摘要哈希与向量，按端点、模型、维度和所选空间隔离。哈希和向量也应妥善保护。有效期 24 小时，使用时清理过期项，全库至多 1,024 条。每次检索重新检查授权。基线脚本的查询复用机制独立。
 
 ```sh
 dk search "SQLite" -space web --auto --cache --explain
@@ -140,7 +158,7 @@ dk cache clear
 
 `dk new TITLE [--file FILE|-]`
 
-新建草稿。省略文件使用 EDITOR。
+新建笔记。省略文件使用 EDITOR 环境变量指定的编辑器，默认 vi。
 
 ## dk add
 
@@ -166,7 +184,7 @@ dk search "DayKnow"
 
 `dk sync [SPACE...] [--dry-run]`
 
-每个目标空间保存一份同步计划，按需执行。变更生成待审草稿，源文件删除后保留原笔记。
+每个目标空间保存一份同步计划，按需执行。变更按写入审核策略处理，源文件删除后保留原笔记。
 
 
 ```sh
@@ -184,6 +202,33 @@ dk duplicates --global --json
 `dk duplicates [SPACE...]`
 
 在所选范围内按正文原始字节分组，默认检查全局已发布笔记。仅列出 ID、标题和来源，不合并或删除。
+
+## 写入审核策略
+
+`dk config review.mode` 和 `dk status` 显示当前策略。未设置时统一使用 `smart`。`dk config review.mode manual` 要求逐项审核，`dk config review.mode smart` 启用本地规则，`dk config review.mode auto` 自动发布所有有效写入。切换不补发既有草稿。审核与 `search.mode`、`agent.retrieval` 相互独立。
+
+```yaml
+review:
+  mode: smart
+  detect_sensitive: true
+  detect_conflict: true
+  required_tags: [review-required, critical]
+  keep_history: true
+```
+
+- `smart` 检查新建、修订、导入和同步。`detect_sensitive` 检测疑似密钥、邮箱等，可能漏报或误报，不做脱敏。`detect_conflict` 在同一空间比较忽略大小写、合并空白后的标题，正文不同则送审。此规则无法识别所有语义矛盾。
+- `dk config review.required_tags '["review-required","critical"]'` 替换需审核的标签列表。标签忽略大小写和前导 `#`。受保护标签独立生效。驳回后重提、Agent 或导入过程修改人工维护及其他来源的版本也需审核。历史版本缺少来源时按人工维护处理。
+- `auto` 包括敏感内容，只用于可信写入。任何模式下版本过期、已存在待审修订等写入冲突仍会报错。外发始终遵守授权及敏感保护。普通写入不调用模型。通过 `import --embed` 导入时，已获授权的自动发布内容可在本次发送。
+- 终端显示审核结果和原因。JSON 提供 `status`、`review_mode`、`review_reason`、`review_required` 和 `next_action`。同内容及元数据的重复提交在 smart 和 auto 下复用回执。导入与同步看 `items` 中每条记录，预览、失败和缺失项没有发布回执。
+- `--approve-all` 仅适用于 manual 模式创建且未修改的可信 CLI 导入草稿。smart 判定需要审核的项目必须逐篇处理。
+
+## dk history
+
+`dk history ID -space web` 列出当前版本和已保留的历史版本。`review.keep_history` 默认开启。设为 false 后停止保存新快照，旧快照保留。备份包含历史正文，注意保护备份。常规搜索和 MCP 不读取历史。
+
+## dk rollback
+
+`dk rollback ID OLD_REV --revision CURRENT_REV -space web` 将历史内容提交为新修订，按当前策略处理。两个版本号均从 `dk history` 复制完整值。版本不一致或已有待审修订时停止，回滚不会恢复历史外发授权。
 
 ## dk review
 
@@ -217,13 +262,21 @@ dk duplicates --global --json
 
 ## dk search
 
-`dk search QUERY [SPACE...] [--cache] [--auto | --mode keyword|vector|hybrid|rerank | --use-policy] [--limit N]`
+`--smart` 先做本地检索。证据不足或需要比较时，只有 `remote.enabled` 已开启且存在已授权向量，才可能发送原始查询做向量化。重排还需要至少两个单独获准的候选片段，关键词和向量首选相同时跳过。范围包含私人笔记、带双引号或反引号、识别为敏感的查询都只走本地。用 `--keyword` 可强制本地检索。
 
-默认本地关键词。快捷参数 `--keyword`、`--vector`、`--hybrid`、`--rerank`。重排包含混合检索。远程模式允许发送本次查询，重排仅发送单独授权的片段。检查实际模式及降级提示。
+`search.smart.confidence_threshold` 设置跳过向量检索所需的本地评分，`minimum_similarity` 设置最低向量余弦相似度。两者范围均为 0 到 1。`search.smart.auto_rerank` 设为 false 即可跳过重排。用 `--explain` 或 JSON 中的 `meta.decision` 查看原因。
+
+用 `--explain` 看到“请求 smart · 实际 keyword”表示 Smart 已生效，本次选择了本地检索。JSON 中的 `meta.decision.reason` 会说明原因，`protected_tag` 表示按保护标签筛选，`sensitive` 表示查询疑似敏感，`remote_disabled` 表示远程服务已关闭。
+
+`dk search QUERY [SPACE...] [--cache] [--auto | --smart | --mode keyword|vector|hybrid|rerank|auto|smart | --use-policy] [--limit N]`
+
+写入笔记时加 `--tags sensitive`，即使已授权也跳过远程向量化和重排，本地仍可搜索。所有检索模式都检查查询、笔记标题和完整正文中的疑似凭据与个人信息。命中时仅在本地处理，不做脱敏。检测可能遗漏，保密查询请加 `--keyword`。
+
+新库初始模式为本地关键词。快捷参数 `--keyword`、`--vector`、`--hybrid`、`--rerank`。重排包含混合检索。远程模式允许发送本次查询，重排仅发送单独授权的片段。检查实际模式及降级提示。
 
 `--exact` 只使用严格关键词匹配；`--no-typo` 关闭本地拼写纠正。`--snippet N` 限制摘要长度（默认 240），`--rerank-candidates N` 控制重排候选数（2–100，默认 20），`--explain` 显示实际模式与降级。搜索终端展示文件和章节，JSON v2 保留完整 ID。ls 和 search 支持 `--tags`、`--type`、`--task`、`--commit`、`--files`、`--lang` 筛选与 `--offset N` 分页。标签需全部匹配，文件匹配任一项，提交按前缀筛选。语言根据标题或正文有无汉字粗分为 zh / en，混合语言可能误判。
 
-本地关键词检索可依据可见标题和标签纠正单个英文词的拼写，候选不唯一时保留原词。“如何使用 DayKnow”优先展示入门章节。JSON 在 `meta.query` 和 `meta.effective_query` 保留原查询和实际检索词。`--exact` 跳过两种改写。仅终端高亮。`--use-policy` 可能远程发送原始查询和已授权片段。
+本地关键词检索可依据可见标题和标签纠正单个英文词的拼写，候选不唯一时保留原词。“如何使用 DayKnow”优先展示入门章节。JSON 在 `meta.query` 和 `meta.effective_query` 保留原查询和实际检索词。`--exact` 跳过两种改写。仅终端高亮。配置远程检索模式后，即使省略 `--use-policy` 也可能外发原始查询和已授权片段。
 
 ```sh
 dk search "DayKnow"
@@ -234,7 +287,7 @@ dk search "SQLite" --global --personal --json
 示例：在空的默认库查询。JSON v2 的 `scope: global` 保留默认库的磁盘标识，`--global` 则是读取范围。
 
 ```sh
-dk search SQLite --default --json
+dk search SQLite --default --keyword --json
 ```
 
 ```json
@@ -245,7 +298,9 @@ dk search SQLite --default --json
 
 `dk context [QUERY] [--task ID] [--commit SHA] [--limit N] [--tokens N] [--budget N] [--files a,b] [--use-policy | --hybrid | --rerank]`
 
-按预算生成带引用的上下文。偏好 keyword、hybrid 或 rerank 仅在 --use-policy 时生效。按任务 ID 和提交前缀筛选，置顶笔记也受约束。`--limit` 限制引用篇数。默认使用 `agent.tokens`（2000），同时受字符预算约束。
+按预算生成带引用的上下文。`--use-policy` 使用 `agent.retrieval` 的 keyword、hybrid、rerank 或 smart 偏好。`search.mode` 只影响 `dk search`。按任务 ID 和提交前缀筛选，置顶笔记也受约束。`--limit` 限制引用篇数。
+
+`dk context` 和 SDK 默认使用 `agent.tokens`（2000）限制估算 token 数。可用 `--tokens` 覆盖本次命令的上限。MCP 的 `get_context` 未传 `tokens` 时使用 400。三者都受字符预算 `budget`（默认 1500 个字符，包含引用）限制，任一上限先达到就停止输出。查看结果中的 `estimated_tokens` 和 `truncated` 可了解估算长度及是否截断。估算值不代表实际模型费用。
 
 ## dk index
 
@@ -284,6 +339,18 @@ dk authorize -space dayknow --rerank --revoke
 `dk restore BACKUP DIR`
 
 从可信备份恢复到新目录。
+
+## dk agent
+
+```sh
+dk agent list [CLIENT...] --json
+dk agent install [CLIENT...] [--space NAME | --default] [--read-only] [--dry-run]
+dk agent doctor [CLIENT...] [--space NAME | --default] [--read-only] [--json]
+```
+
+客户端名称可选 `codex`、`claude`、`cursor`、`vscode`（别名 `copilot`）、`gemini`。省略名称时自动发现。安装和诊断默认选择命名空间 `dayknow`，两条命令请传相同参数。`--default` 选择未命名的默认库，只开放读取。用户配置对不同项目生效。详见[批量接入](agents.md#批量接入)。
+
+三个命令都支持 `--json`。部分失败时返回非零退出码，`data.clients` 保留各项 `status` 和 `next_action`。握手成功表示本地服务工具清单符合预期。客户端实际授权仍标为 `unverified`。
 
 ## dk mcp
 

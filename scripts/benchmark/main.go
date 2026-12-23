@@ -3,26 +3,19 @@ package main
 
 import (
 	"context"
-	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"math"
-	"net/http"
 	"os"
-	"slices"
 	"strings"
-	"time"
 
 	"github.com/sanm00/dayKnow/internal/config"
-	"github.com/sanm00/dayKnow/internal/remote"
-	"github.com/sanm00/dayKnow/internal/store"
 )
 
-const fixturePath = "internal/store/testdata/retrieval.tsv"
-
 type options struct {
+	synthetic            bool
+	size                 int
 	manuals              bool
 	reuseQuery           bool
 	extended             bool
@@ -35,39 +28,16 @@ type options struct {
 	global, live, rerank bool
 	k                    int
 }
-type question struct {
-	query string
-	ids   []string
-}
-type score struct {
-	QueryCacheHits, QueryRequests          int
-	QueryNetworkMs                         float64
-	Top1, Top3, Top5, MeanMs, P50ms, P99ms float64
-	Valid, Degraded                        int
-	Recall, MRR                            float64
-	P95ms                                  float64
-	// One-based case numbers and ranks. Zero means missed and -1 means unavailable.
-	Ranks    []int
-	Warnings map[string]int
-}
-type report struct {
-	ReuseQuery          bool
-	DataDir             string           `json:",omitempty"`
-	Delta               map[string]delta `json:",omitempty"`
-	Baseline, Coverage  string
-	CachedChunks        int
-	Usage               *usage `json:",omitempty"`
-	Dataset             string
-	K, Questions, Notes int
-	Embedding, Reranker string
-	Dimensions          int
-	Batch               *store.EmbedReport `json:",omitempty"`
-	Modes               map[string]score
-	Passed              bool
-}
 
 func main() {
 	var o options
+	var routing bool
+	var split, mode string
+	flag.BoolVar(&routing, "routing", false, "offline Smart acceptance and simulated model routing")
+	flag.StringVar(&split, "documents", "", "offline Markdown suite: dev, accept or verify")
+	flag.StringVar(&mode, "mode", "guided", "document retrieval: guided or smart")
+	flag.BoolVar(&routing, "v10", false, "alias for --routing")
+	flag.StringVar(&split, "v9", "", "alias for --documents")
 	generate := flag.String("generate-cases", "", "write a new private TSV of published titles and IDs for manual review")
 	check := flag.Bool("check-regression", false, "fail if Recall, MRR or Top1 drops versus --compare")
 	maxP95 := flag.Int("max-p95-increase", -1, "maximum P95 increase in percent versus --compare (-1 disables)")
@@ -89,7 +59,35 @@ func main() {
 	flag.BoolVar(&o.extended, "extended", false, "include 96 bilingual paraphrases in synthetic evaluation")
 	flag.BoolVar(&o.reuseQuery, "reuse-query", false, "reuse query embeddings within a live run (changes timing)")
 	flag.BoolVar(&o.manuals, "docs", false, "offline bilingual DayKnow manual evaluation in a temporary library")
+	flag.BoolVar(&o.synthetic, "v7", false, "alias for --synthetic")
+	flag.BoolVar(&o.synthetic, "synthetic", false, "offline synthetic suite (312 positive and 24 negative queries)")
+	flag.IntVar(&o.size, "size", 0, "synthetic corpus size (default 100)")
 	flag.Parse()
+	set := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	if set["routing"] || set["v10"] || set["documents"] || set["v9"] || set["mode"] {
+		if flag.NArg() != 0 || !validOfflineFlags(set, routing, split, mode) {
+			fmt.Fprintln(os.Stderr, "use --routing or --documents dev|accept|verify [--mode guided|smart], optionally with --output FILE.json")
+			os.Exit(2)
+		}
+		if err := runOffline(routing, split, mode, o.output); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	sizeSet := set["size"]
+	if set["synthetic"] && set["v7"] || (set["synthetic"] || set["v7"]) && !o.synthetic {
+		fmt.Fprintln(os.Stderr, "select --synthetic once and without an explicit false value")
+		os.Exit(2)
+	}
+	if sizeSet && (!o.synthetic || o.size == 0) {
+		fmt.Fprintln(os.Stderr, "--size requires --synthetic and 100, 1000 or 10000")
+		os.Exit(2)
+	}
+	if o.synthetic && !sizeSet {
+		o.size = 100
+	}
 	if *generate != "" {
 		valid := flag.NArg() == 0 && o.global != (o.space != "")
 		flag.Visit(func(f *flag.Flag) {
@@ -116,6 +114,10 @@ func main() {
 	o.keep = o.keep || o.dir != "" || o.reuse
 	if o.manuals && (o.cases != "" || o.keep || o.live || o.extended) || o.reuseQuery && !o.live || (o.keep || o.extended) && o.cases != "" || o.file != "" && (o.history != "" || strings.HasSuffix(o.output, ".md")) {
 		flag.Usage()
+		os.Exit(2)
+	}
+	if err := o.validateSynthetic(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
 	sidecar := ""
@@ -169,282 +171,58 @@ func main() {
 		os.Exit(1)
 	}
 }
-func run(ctx context.Context, o options) (report, error) {
-	r := report{K: o.k, Modes: map[string]score{}, Dataset: "synthetic"}
-	opt := store.Options{Home: o.home}
-	synthetic := o.cases == ""
-	if synthetic {
-		// Fail before creating a retained library if no credentials are available.
-		if o.live {
-			key := config.Default().Remote.KeyEnv
-			if o.remote.Enabled {
-				key = o.remote.KeyEnv
-			}
-			if os.Getenv(key) == "" {
-				return r, errors.New("missing API key")
-			}
-		}
-		dir, cleanup, e := libraryDir(o)
-		if e != nil {
-			return r, e
-		}
-		defer cleanup()
-		if o.keep {
-			r.DataDir = dir
-		}
-		opt = store.Options{Home: dir, Spaces: []string{"evaluation"}}
-		o.cases = fixturePath
-	} else {
-		r.Dataset = "real"
-		if o.space != "" {
-			opt.Spaces = []string{o.space}
-		}
+
+// These suites may only use fixed fixtures. Reject even explicitly supplied
+// zero values for unrelated flags, including --live=false and --home.
+func validOfflineFlags(set map[string]bool, routing bool, split, mode string) bool {
+	n := len(set)
+	if set["output"] {
+		n--
 	}
-	s, e := store.Open(ctx, opt, synthetic)
-	if e != nil {
-		return r, e
+	if routing {
+		return n == 1 && (set["routing"] || set["v10"])
 	}
-	defer s.Close()
-	if synthetic {
-		s.Config.Remote = config.Default().Remote
-		s.Config.Remote.Enabled = o.live
-		s.Config.Remote.Timeout = 30
+	if set["mode"] {
+		n--
 	}
-	if o.batch == 0 {
-		o.batch = 8
-	}
-	if o.remote.Enabled {
-		if !s.Config.Remote.Enabled {
-			return r, errors.New("enable remote access in the library first")
-		}
-		s.Config.Remote = o.remote
-	}
-	cfg := s.Config.Remote
-	if o.live {
-		if !cfg.Enabled || (!o.remote.Enabled && (strings.TrimRight(cfg.BaseURL, "/") != "https://api.moark.com/v1" || cfg.KeyEnv != "MOARK_API_KEY")) || os.Getenv(cfg.KeyEnv) == "" {
-			return r, errors.New("remote disabled, missing API key or non-Moark endpoint without explicit profile")
-		}
-		r.Embedding = cfg.Embedding
-		r.Reranker = cfg.Rerank
-	}
-	var qs []question
-	if o.manuals {
-		r.Dataset = "manuals"
-		if !synthetic || o.live || o.keep || o.extended {
-			return r, errors.New("--docs is offline and isolated")
-		}
-		qs, e = manualCases(ctx, s)
-	} else {
-		qs, e = load(ctx, s, o, synthetic)
-	}
-	if e != nil {
-		return r, e
-	}
-	notes, e := s.List(ctx, "", false)
-	if e != nil {
-		return r, e
-	}
-	if synthetic && !o.manuals && len(notes) != len(qs) {
-		return r, errors.New("unexpected synthetic notes")
-	}
-	if o.extended {
-		qs, e = extend(qs)
-		if e != nil {
-			return r, e
-		}
-	}
-	r.Notes = len(notes)
-	r.Questions = len(qs)
-	known := map[string]bool{}
-	for _, n := range notes {
-		known[n.ID] = true
-	}
-	for i, q := range qs {
-		for _, id := range q.ids {
-			if !known[id] {
-				return r, fmt.Errorf("case %d has an unknown or unpublished ID", i+1)
-			}
-		}
-	}
-	r.Baseline = baseline(qs, notes, o, synthetic)
-	modes := []string{"keyword", "guided"}
-	if o.live {
-		r.Usage = &usage{}
-		previous := http.DefaultTransport
-		http.DefaultTransport = &meter{next: previous, totals: r.Usage}
-		defer func() { http.DefaultTransport = previous }()
-		client := remote.Client{Config: cfg}
-		if o.rerank {
-			r.Dimensions, e = client.Probe(ctx)
-		} else {
-			var v []float64
-			v, e = client.Embed(ctx, "DayKnow connectivity test")
-			r.Dimensions = len(v)
-			r.Reranker = ""
-		}
-		if e != nil {
-			return r, e
-		}
-		if synthetic {
-			batch, err := s.EmbedWithOptions(ctx, "", store.EmbedOptions{Workers: 1, BatchSize: o.batch, Rate: 2, Retries: 2})
-			r.Batch = &batch
-			if err != nil {
-				return r, err
-			}
-			if batch.Ready != len(notes) {
-				return r, errors.New("incomplete fixture index")
-			}
-		}
-		r.Coverage, r.CachedChunks = s.EvaluationCoverage(ctx, notes, r.Dimensions, o.rerank)
-		modes = append(modes, "vector", "hybrid")
-		if o.rerank {
-			modes = append(modes, "reranked")
-		}
-	}
-	r.ReuseQuery = o.reuseQuery
-	ctx, meter := store.MeasureQueries(ctx, o.reuseQuery)
-	failed := false
-	for _, mode := range modes {
-		hits, calls, ms := meter.Stats()
-		m, err := measure(ctx, s, qs, mode, o.k)
-		if err != nil {
-			return r, err
-		}
-		h, n, d := meter.Stats()
-		m.QueryCacheHits, m.QueryRequests, m.QueryNetworkMs = h-hits, n-calls, d-ms
-		r.Modes[mode] = m
-		if m.Degraded > 0 || m.MRR == 0 {
-			failed = true
-		}
-	}
-	if failed {
-		return r, errors.New("degraded mode or no hits in a requested mode; inspect Ranks, Warnings, index and grants")
-	}
-	r.Passed = true
-	return r, nil
+	return n == 1 && (set["documents"] || set["v9"]) &&
+		(mode == "guided" || mode == "smart") && (split == "dev" || split == "accept" || split == "verify")
 }
 
-func load(ctx context.Context, s *store.Store, o options, synthetic bool) ([]question, error) {
-	f, e := os.Open(o.cases)
-	if e != nil {
-		return nil, e
+func runOffline(routing bool, split, mode, output string) error {
+	if output != "" && !strings.HasSuffix(output, ".json") {
+		return errors.New("offline output must be a new .json file")
 	}
-	defer f.Close()
-	rd := csv.NewReader(f)
-	rd.Comma = '\t'
-	rows, e := rd.ReadAll()
-	if e != nil {
-		return nil, e
+	if err := checkOutput(output); err != nil {
+		return err
 	}
-	header := []string{"query", "ids"}
-	if synthetic {
-		header = []string{"id", "body", "query"}
+	ctx := context.Background()
+	if routing {
+		split, mode = "accept", "smart"
 	}
-	if len(rows) < 2 || !slices.Equal(rows[0], header) {
-		return nil, errors.New("missing TSV cases or invalid header")
+	doc, err := documents(mode == "smart").run(ctx, split)
+	if err != nil {
+		return err
 	}
-	var qs []question
-	for i, row := range rows[1:] {
-		if synthetic {
-			id := strings.Repeat("0", 30) + row[0]
-			if o.reuse {
-				n, err := s.Get(ctx, id, "project")
-				if err != nil || n.Content != row[1] || n.Title != row[1] {
-					return nil, errors.New("retained data does not match fixture")
-				}
-				qs = append(qs, question{row[2], []string{id}})
-				continue
-			}
-			n, err := s.EvaluationDraft(id, row[1])
-			if err != nil {
-				return nil, err
-			}
-			if err = s.Approve(ctx, n); err != nil {
-				return nil, err
-			}
-			if o.live {
-				if err = s.Authorize(ctx, n, "embed", false); err != nil {
-					return nil, err
-				}
-				if o.rerank {
-					if err = s.Authorize(ctx, n, "rerank", false); err != nil {
-						return nil, err
-					}
-				}
-			}
-			qs = append(qs, question{row[2], []string{n.ID}})
-		} else {
-			q := question{query: strings.TrimSpace(row[0])}
-			for _, id := range strings.Split(row[1], ",") {
-				id = strings.TrimSpace(id)
-				if id == "" || q.query == "" || slices.Contains(q.ids, id) {
-					return nil, fmt.Errorf("invalid case %d", i+1)
-				}
-				q.ids = append(q.ids, id)
-			}
-			qs = append(qs, q)
-		}
-	}
-	return qs, nil
-}
-
-func measure(ctx context.Context, s *store.Store, qs []question, mode string, k int) (score, error) {
-	m := score{Warnings: map[string]int{}}
-	var times []float64
-	for i, q := range qs {
-		o := store.SearchOptions{Query: q.query, Limit: k}
-		var res store.Results
-		var err error
-		start := time.Now()
-		switch mode {
-		case "guided":
-			res.Mode = mode
-			res.Items, _, _, err = s.Guided(ctx, o, s.Config.Search.Typo)
-		case "keyword":
-			res.Mode = mode
-			res.Items, err = s.Search(ctx, o)
-		case "vector":
-			res, err = s.VectorSearch(ctx, o)
-		default:
-			res, err = s.Hybrid(ctx, o, mode == "reranked")
-		}
-		ms := float64(time.Since(start)) / 1e6
+	var result any = doc
+	failures := doc.Failures
+	if routing {
+		routes, err := evaluateRouting(ctx, doc)
 		if err != nil {
-			return m, fmt.Errorf("%s case %d: %w", mode, i+1, err)
+			return err
 		}
-		if res.Mode != mode || len(res.Warnings) > 0 {
-			for _, w := range res.Warnings {
-				m.Warnings[w]++
-			}
-			m.Degraded++
-			m.Ranks = append(m.Ranks, -1)
-			continue
-		}
-		m.Valid++
-		times = append(times, ms)
-		rank, hits := 0, 0
-		for j, h := range res.Items {
-			if slices.Contains(q.ids, h.ID) {
-				hits++
-				if rank == 0 {
-					rank = j + 1
-					m.MRR += 1 / float64(rank)
-				}
-			}
-		}
-		m.Recall += float64(hits) / float64(len(q.ids))
-		m.Ranks = append(m.Ranks, rank)
+		result, failures = routes, routes.Failures
 	}
-	if m.Valid > 0 {
-		slices.Sort(times)
-		percentile := func(p float64) float64 { return times[int(math.Ceil(p*float64(m.Valid)))-1] }
-		m.P50ms, m.P95ms, m.P99ms = percentile(.5), percentile(.95), percentile(.99)
-		for _, v := range times {
-			m.MeanMs += v / float64(m.Valid)
+	if output != "" {
+		if err := saveReport(output, result); err != nil {
+			return err
 		}
-		m.Top1, m.Top3, m.Top5 = top(m, 1), top(m, 3), top(m, 5)
-		m.MRR /= float64(m.Valid)
-		m.Recall /= float64(m.Valid)
 	}
-	return m, nil
+	if err := json.NewEncoder(os.Stdout).Encode(result); err != nil {
+		return err
+	}
+	if len(failures) > 0 {
+		return fmt.Errorf("%s %s threshold failures: %v", mode, split, failures)
+	}
+	return nil
 }

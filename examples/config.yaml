@@ -1,0 +1,39 @@
+version: 1
+limit: 10
+budget: 1500
+
+review:
+  mode: smart
+  detect_sensitive: true
+  detect_conflict: true
+  required_tags: [review-required, critical]
+  keep_history: true
+
+search:
+  mode: smart
+  smart:
+    confidence_threshold: 0.85
+    minimum_similarity: 0.4
+    auto_rerank: true
+  typo: true
+  highlight: true
+  snippet_length: 240
+  rerank_candidates: 20
+
+agent:
+  retrieval: smart
+  tokens: 2000
+
+display:
+  language: zh
+  color: auto
+  short_id: true
+  markdown: true
+
+remote:
+  enabled: false
+  base_url: https://api.moark.com/v1
+  api_key_env: MOARK_API_KEY
+  embedding: Qwen3-Embedding-4B
+  rerank: Qwen3-Reranker-4B
+  timeout_seconds: 5

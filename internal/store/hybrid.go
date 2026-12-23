@@ -2,10 +2,8 @@ package store
 
 import (
 	"context"
-
 	"encoding/json"
 	"errors"
-
 	"os"
 	"sort"
 	"strings"
@@ -15,9 +13,10 @@ import (
 )
 
 type Results struct {
-	Mode     string   `json:"mode"`
-	Items    []Hit    `json:"items"`
-	Warnings []string `json:"warnings"`
+	Decision *Decision `json:"decision,omitempty"`
+	Mode     string    `json:"mode"`
+	Items    []Hit     `json:"items"`
+	Warnings []string  `json:"warnings"`
 }
 
 func (s *Store) Search(ctx context.Context, o SearchOptions) ([]Hit, error) {
@@ -42,7 +41,7 @@ func (s *Store) allowed(n Note, purpose string) bool {
 	if e != nil || current.Revision != n.Revision {
 		return false
 	}
-	return s.permitted(n, purpose)
+	return s.permitted(current, purpose)
 }
 func (s *Store) Authorize(ctx context.Context, n Note, purpose string, revoke bool) error {
 	if purpose != "embed" && purpose != "rerank" {
@@ -167,12 +166,22 @@ func (s *Store) hybrid(ctx context.Context, o SearchOptions, rerank, auto bool) 
 	if pool < 2 || pool > 100 {
 		return Results{}, ErrInvalid
 	}
+	if reason := s.localQueryReason(o); reason != "" {
+		return s.localFallback(ctx, o, reason)
+	}
 	o.Limit = max(pool, limit*4)
 	hits, e := s.keyword(ctx, o, false)
 	if e != nil {
 		return Results{}, e
 	}
-	result := Results{"keyword", hits, []string{}}
+	return s.fuse(ctx, o, limit, pool, rerank, auto, Results{Mode: "keyword", Items: hits, Warnings: []string{}})
+}
+
+// The caller has already selected lexical candidates. Smart supplies its
+// local passages here so a remote failure preserves the original ranking.
+func (s *Store) fuse(ctx context.Context, o SearchOptions, limit, pool int, rerank, auto bool, result Results) (Results, error) {
+	hits := result.Items
+	d := result.Decision
 	notes, e := s.List(ctx, o.Scope, false)
 	if e != nil {
 		return Results{}, e
@@ -183,6 +192,16 @@ func (s *Store) hybrid(ctx context.Context, o SearchOptions, rerank, auto bool) 
 		byID[n.identity()] = n
 	}
 	vectors := s.vectorCandidates(ctx, notes, o.Query)
+	if d != nil && len(vectors) > 0 {
+		for key, v := range vectors {
+			if v.score < s.Config.Search.Smart.MinimumSimilarity {
+				delete(vectors, key)
+			}
+		}
+		if len(vectors) == 0 {
+			d.Reason = "weak_vectors"
+		}
+	}
 	if len(vectors) > 0 {
 		result.Mode = "hybrid"
 		merged := map[string]candidate{}
@@ -192,6 +211,9 @@ func (s *Store) hybrid(ctx context.Context, o SearchOptions, rerank, auto bool) 
 		ordered := ranked(vectors)
 		if auto && len(hits) > 0 && hits[0].identity() == ordered[0].hit.identity() {
 			rerank = false
+			if d != nil {
+				d.Rerank = "leaders_agree"
+			}
 		}
 		for i, v := range ordered {
 			if i >= o.Limit {
@@ -207,13 +229,15 @@ func (s *Store) hybrid(ctx context.Context, o SearchOptions, rerank, auto bool) 
 	} else {
 		// A partial lexical match must not receive the same RRF vote as
 		// an exact match. Relax only when both strict and vector pools are empty.
-		if len(hits) == 0 {
+		if d == nil && len(hits) == 0 {
 			result.Items, e = s.Search(ctx, o)
 			if e != nil {
 				return Results{}, e
 			}
 		}
-		result.Warnings = append(result.Warnings, "vector_unavailable")
+		if d == nil || d.Reason != "weak_vectors" {
+			result.Warnings = append(result.Warnings, "vector_unavailable")
+		}
 	}
 	if rerank && result.Mode == "hybrid" {
 		var slots []int
@@ -231,13 +255,21 @@ func (s *Store) hybrid(ctx context.Context, o SearchOptions, rerank, auto bool) 
 		if len(docs) > 1 {
 			order, e := (remote.Client{Config: s.Config.Remote}).Rank(s.TrackUsage(ctx), o.Query, docs)
 			if e != nil {
+				if d != nil {
+					d.Rerank = "unavailable"
+				}
 				result.Warnings = append(result.Warnings, "rerank_unavailable")
 			} else {
 				for i, j := range order {
 					result.Items[slots[i]] = selected[j]
 				}
 				result.Mode = "reranked"
+				if d != nil {
+					d.Rerank = "applied"
+				}
 			}
+		} else if d != nil {
+			d.Rerank = "insufficient_grants"
 		} else if !auto {
 			result.Warnings = append(result.Warnings, "insufficient_rerank_grants")
 		}
@@ -245,8 +277,12 @@ func (s *Store) hybrid(ctx context.Context, o SearchOptions, rerank, auto bool) 
 	// A remote call can outlive a concurrent revision or deletion.
 	valid := result.Items[:0]
 	for _, hit := range result.Items {
-		current, e := s.Get(ctx, hit.ID, hit.Scope)
-		if e == nil && current.Revision == hit.Revision {
+		one, err := s.Owner(hit.Note)
+		if err != nil {
+			continue
+		}
+		current, e := one.Get(ctx, hit.ID, hit.Scope)
+		if e == nil && current.Revision == hit.Revision && o.Filter.Match(current) {
 			valid = append(valid, hit)
 		}
 		if len(valid) == limit {

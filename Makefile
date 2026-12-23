@@ -1,6 +1,13 @@
-.PHONY: build test check
+.PHONY: build install test check
 build:
 	CGO_ENABLED=0 go build -trimpath -o bin/dk ./cmd/dk
+install:
+	CGO_ENABLED=0 go install -trimpath ./cmd/dk
+	@target="$$(CGO_ENABLED=0 go list -f '{{.Target}}' ./cmd/dk)" || exit 1; \
+	printf 'Installed %s\n' "$$target"; \
+	if [ "$$(command -v dk)" != "$$target" ]; then \
+		printf 'To use this dk, prepend %s to PATH.\n' "$${target%/*}"; \
+	fi
 test:
 	go test ./...
 check: test

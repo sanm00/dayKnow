@@ -16,10 +16,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/sanm00/dayKnow/internal/config"
 	"gopkg.in/yaml.v3"
 )
 
-// ImportOptions controls local draft creation. The zero value scans recursively
+// ImportOptions controls local Markdown ingestion. The zero value scans recursively
 // and deduplicates exact content in the destination scope.
 type ImportOptions struct {
 	Include, Exclude                 string
@@ -30,12 +31,21 @@ type ImportOptions struct {
 	Tags                             []string
 	DryRun, Shallow, AllowDuplicates bool
 }
+
+// A preview, failure or missing input carries no write receipt.
 type ImportItem struct {
+	*ReviewInfo
+	Status string `json:"status,omitempty"`
 	Path   string `json:"path"`
 	Action string `json:"action"`
 	ID     string `json:"id,omitempty"`
 	Error  string `json:"error,omitempty"`
 }
+
+func (i *ImportItem) receipt(status string, info ReviewInfo) {
+	i.Status, i.ReviewInfo = status, &info
+}
+
 type ImportReport struct {
 	Missing   int              `json:"missing"`
 	Embedding *ImportEmbedding `json:"embedding,omitempty"`
@@ -47,10 +57,10 @@ type ImportReport struct {
 	Items     []ImportItem     `json:"items"`
 }
 
-// Only real embedding imports need SQLite. Previews never write or call remote services.
+// Publications update SQLite. Previews never write or contact model services.
 func ImportFiles(ctx context.Context, lib Options, paths []string, o ImportOptions) (ImportReport, error) {
 	o.cliImport = true
-	if o.Embed && !o.DryRun {
+	if !o.DryRun {
 		db, err := Open(ctx, lib, false)
 		if err != nil {
 			return ImportReport{}, err
@@ -73,14 +83,22 @@ type syncPlan struct {
 
 type sourceRecord struct {
 	id, revision, digest, status string
+	info                         ReviewInfo
+}
+type contentRecord struct {
+	id, status string
+	info       ReviewInfo
 }
 type batch struct {
+	ctx       context.Context
+	policy    config.Review
+	titles    map[string][]titleRecord
 	published []Note
 	store     *Store
 	opt       ImportOptions
 	key, home string
 	sources   map[string]sourceRecord
-	contents  map[string]string
+	contents  map[string]contentRecord
 	report    ImportReport
 }
 
@@ -111,11 +129,16 @@ func (s *Store) Import(ctx context.Context, paths []string, o ImportOptions) (Im
 		return ImportReport{}, e
 	}
 	b := batch{
-		store: s, opt: o, key: keys[0], home: home,
-		sources: make(map[string]sourceRecord), contents: make(map[string]string),
+		ctx: ctx, store: s, opt: o, key: keys[0], home: home, titles: map[string][]titleRecord{},
+		sources: make(map[string]sourceRecord), contents: make(map[string]contentRecord),
 		report: ImportReport{DryRun: o.DryRun, Items: []ImportItem{}},
 	}
 	run := func() error {
+		policy, err := s.reviewPolicy()
+		if err != nil {
+			return err
+		}
+		b.policy = policy
 		if o.Embed && !o.DryRun {
 			if s.spaceGrant(b.key) == "" {
 				return ErrConflict
@@ -167,11 +190,15 @@ func (s *Store) Import(ctx context.Context, paths []string, o ImportOptions) (Im
 				if e != nil {
 					return fmt.Errorf("cannot verify %s/%s: %w", dir, id, e)
 				}
+				digest := hash([]byte(n.Content))
+				if dir != "trash" {
+					b.trackTitle(n, digest)
+				}
 				if n.SourceKey != "" {
-					b.sources[n.SourceKey] = sourceRecord{id, n.Revision, n.SourceHash, n.Status}
+					b.sources[n.SourceKey] = sourceRecord{id, n.Revision, n.SourceHash, n.Status, n.ReviewInfo}
 				}
 				if !o.AllowDuplicates {
-					b.contents[hash([]byte(n.Content))] = id
+					b.contents[digest] = contentRecord{id, n.Status, n.ReviewInfo}
 				}
 			}
 		}
@@ -417,11 +444,17 @@ func (b *batch) file(file, name string) error {
 	switch {
 	case known && prev.digest == digest:
 		item.Action = "unchanged"
+		if !b.opt.DryRun {
+			item.receipt(prev.status, prev.info)
+		}
 	case known && prev.status != "published":
 		return fmt.Errorf("%w: %s is %s", ErrConflict, prev.id, prev.status)
 	case !known && !b.opt.AllowDuplicates:
-		if id, ok := b.contents[digest]; ok {
-			item.ID = id
+		if match, ok := b.contents[digest]; ok {
+			item.ID = match.id
+			if !b.opt.DryRun {
+				item.receipt(match.status, match.info)
+			}
 			item.Action = "duplicate"
 		}
 	}
@@ -434,6 +467,7 @@ func (b *batch) file(file, name string) error {
 	if e != nil {
 		return e
 	}
+	var previous *Note
 	if known {
 		// Preserve locally maintained context that cannot be set by input files.
 		old, e := b.store.load(b.key, prev.id, false)
@@ -443,21 +477,31 @@ func (b *batch) file(file, name string) error {
 		if old.Revision != prev.revision {
 			return ErrConflict
 		}
+		previous = &old
 		p.Task, p.Commit, p.Files, p.ReviewAfter, p.Pinned = old.Task, old.Commit, old.Files, old.ReviewAfter, old.Pinned
 	}
-	n := Note{Proposal: p, Source: name, SourceKey: source, SourceHash: digest, ID: prev.id, Base: prev.revision}
+	n := Note{Origin: "import", Proposal: p, Source: name, SourceKey: source, SourceHash: digest, ID: prev.id, Base: prev.revision}
 	if !b.opt.DryRun {
 		if !known {
 			var id [16]byte
 			rand.Read(id[:])
 			n.ID = fmt.Sprintf("%x", id)
 		}
-		saved, err := b.store.saveDraft(b.key, n, false)
+		conflict := slices.ContainsFunc(b.titles[titleKey(n.Title)], func(record titleRecord) bool {
+			return record.id != n.ID && record.digest != digest
+		})
+		saved, err := b.store.submitLocked(b.ctx, b.key, n, false, b.policy, previous, conflict)
 		if err != nil {
 			return err
 		}
+		item.receipt(saved.Status, saved.ReviewInfo)
+		if previous != nil && saved.Status == "published" {
+			key := titleKey(previous.Title)
+			b.titles[key] = slices.DeleteFunc(b.titles[key], func(r titleRecord) bool { return r.id == n.ID })
+		}
+		b.trackTitle(n, digest)
 		// Only unchanged CLI imports qualify for interactive group approval.
-		if b.opt.cliImport {
+		if b.opt.cliImport && saved.Status == "draft" && saved.ReviewMode == "manual" {
 			if e = write(b.store.path("imports", b.key, n.ID), []byte(saved.Revision), true); e != nil {
 				return e
 			}
@@ -471,8 +515,12 @@ func (b *batch) file(file, name string) error {
 		b.report.Created++
 	}
 	item.ID = n.ID
-	b.sources[source] = sourceRecord{n.ID, "", digest, "draft"}
-	b.contents[digest] = n.ID
+	var info ReviewInfo
+	if item.ReviewInfo != nil {
+		info = *item.ReviewInfo
+	}
+	b.sources[source] = sourceRecord{n.ID, "", digest, item.Status, info}
+	b.contents[digest] = contentRecord{n.ID, item.Status, info}
 	b.report.Items = append(b.report.Items, item)
 	return nil
 }
@@ -492,4 +540,15 @@ func (s *Store) ReviewableImport(ctx context.Context, n Note) bool {
 		return errors.Is(e, ErrNotFound)
 	}
 	return e == nil && current.Revision == n.Base
+}
+
+// Include prior files in the same import without rescanning the entire library.
+// Both the published note and a pending draft may reserve the same title.
+type titleRecord struct{ id, digest string }
+
+func (b *batch) trackTitle(n Note, digest string) {
+	if b.policy.Mode == "smart" && b.policy.DetectConflict {
+		key := titleKey(n.Title)
+		b.titles[key] = append(b.titles[key], titleRecord{n.ID, digest})
+	}
 }

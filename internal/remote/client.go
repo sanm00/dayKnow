@@ -181,7 +181,7 @@ func Cosine(a, b []float64) (float64, bool) {
 		bb += b[i] * b[i]
 		ab += x * b[i]
 	}
-	if aa == 0 || bb == 0 || math.IsInf(aa*bb, 0) || aa*bb == 0 {
+	if math.IsNaN(aa*bb) || math.IsInf(aa*bb, 0) || aa*bb == 0 {
 		return 0, false
 	}
 	return ab / math.Sqrt(aa*bb), true

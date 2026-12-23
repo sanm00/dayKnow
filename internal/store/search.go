@@ -149,7 +149,8 @@ type SearchOptions struct {
 }
 type Hit struct {
 	Note
-	Snippet string `json:"snippet"`
+	Snippet    string `json:"snippet"`
+	ExampleFor string `json:"example_for,omitempty"`
 }
 
 func (s *Store) Strict(ctx context.Context, o SearchOptions) ([]Hit, error) {
@@ -171,14 +172,60 @@ func (s *Store) rankedKeyword(ctx context.Context, o SearchOptions, relax bool, 
 		o.Limit = s.Config.Limit
 	}
 	hits, err := s.match(ctx, o, keys, q, rank)
-	if !relax || err != nil || len(hits) > 0 {
+	if !relax || err != nil {
 		return hits, err
 	}
-	for _, query := range search.Relaxed(o.Query) {
+	broaden := rank != nil && rank.passage.Broad() && len(rank.terms) >= 5 && !strings.ContainsAny(o.Query, "\"\x60_")
+	if len(hits) > 0 && (!broaden || strings.Contains(strings.ToLower(hits[0].Snippet), strings.ToLower(o.Query))) {
+		return hits, err
+	}
+	strict := hits
+	queries := search.Relaxed(o.Query)
+	if rank != nil {
+		if alt := search.IdentifierAlternative(o.Query); alt != "" {
+			queries = append([]string{search.Terms(alt, true)}, queries...)
+		} else if strings.Contains(o.Query, "_") {
+			// A mixed question can contain a symbol plus unrelated prose.
+			var anchors []string
+			for _, a := range search.Anchors(o.Query) {
+				if strings.Contains(a, "_") {
+					anchors = append(anchors, search.Terms(a, true))
+				}
+			}
+			if len(anchors) > 0 {
+				queries = append(queries, strings.Join(anchors, " "))
+			}
+		}
+		if aliases := search.Expand(o.Query, s.Config.Search.Synonyms); len(aliases) > 0 {
+			// Only the fallback uses aliases. Keep the original ranker immutable.
+			expanded := *rank
+			expanded.aliases = aliases
+			rank = &expanded
+			var terms []string
+			for _, alias := range aliases {
+				terms = append(terms, search.Terms(alias, true))
+			}
+			expr := strings.Join(terms, " OR ")
+			if last := len(queries) - 1; last >= 0 && strings.Contains(queries[last], " OR ") {
+				queries[last] += " OR " + expr
+			} else {
+				queries = append(queries, expr)
+			}
+		}
+	}
+	// A conjunction across distant paragraphs can exclude a much
+	// stronger passage in another manual. Evaluate the combined expression.
+	if broaden && len(queries) > 1 && (len(strict) > 0 || strings.Contains(o.Query, ".") || !rank.chinese && rank.passage.BroadenPhrase(o.Query)) && strings.Contains(queries[len(queries)-1], " OR ") {
+		queries = queries[len(queries)-1:]
+	}
+	for _, query := range queries {
 		hits, err = s.match(ctx, o, keys, query, rank)
 		if err != nil || len(hits) > 0 {
 			break
 		}
+	}
+	if err == nil && len(hits) == 0 && len(strict) > 0 {
+		return strict, nil
 	}
 	return hits, err
 }
@@ -198,6 +245,8 @@ func (s *Store) match(ctx context.Context, o SearchOptions, keys []string, q str
 	out := []Hit{}
 	limit := o.Limit
 	var scores []int
+	var sizes [40]int
+	supported := rank == nil || !strings.Contains(q, " OR ")
 	seen := map[string]bool{}
 	if rank != nil {
 		limit = max(40, limit)
@@ -228,22 +277,39 @@ func (s *Store) match(ctx context.Context, o SearchOptions, keys []string, q str
 		snippet := search.Snippet(n.Content, o.Query, q)
 		if rank != nil && len(out) < 40 {
 			score, heading := rank.score(n)
+			sizes[len(scores)] = len(n.Content)
 			scores = append(scores, score)
 			if heading != "" {
 				snippet = heading
 			}
+			if !supported && rank.passage.Supported(n.Title+" "+strings.Join(n.Tags, " ")+" "+snippet, n.Content, rank.aliases) {
+				supported = true
+			}
 		}
 		n.Content = ""
-		out = append(out, Hit{n, snippet})
+		out = append(out, Hit{Note: n, Snippet: snippet})
 		if len(out) == limit {
 			break
 		}
+	}
+	if !supported {
+		return []Hit{}, rows.Err()
 	}
 	// Stable bounded insertion sort keeps BM25 order on ties and across pages.
 	for i := 1; i < len(scores); i++ {
 		for j := i; j > 0 && scores[j] > scores[j-1]; j-- {
 			scores[j], scores[j-1] = scores[j-1], scores[j]
+			sizes[j], sizes[j-1] = sizes[j-1], sizes[j]
 			out[j], out[j-1] = out[j-1], out[j]
+		}
+	}
+	// For identical leading excerpts, prefer the more focused document.
+	if rank != nil && rank.focused && len(scores) > 1 && out[0].Snippet != "" {
+		for i := 1; i < len(scores) && out[i].Snippet == out[0].Snippet; i++ {
+			if sizes[i] < sizes[0] && out[i].Freshness == out[0].Freshness {
+				out[i], out[0] = out[0], out[i]
+				sizes[i], sizes[0] = sizes[0], sizes[i]
+			}
 		}
 	}
 	return out[:min(len(out), o.Limit)], rows.Err()

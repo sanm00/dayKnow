@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/sanm00/dayKnow/internal/search"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -119,6 +120,10 @@ var guideHeading = regexp.MustCompile(`(?i)^#{1,6}\s+.*(上手|入门|快速开�
 
 // Guided is local only. Keep remote requests and benchmark queries untouched.
 func (s *Store) Guided(ctx context.Context, o SearchOptions, typo bool) ([]Hit, string, string, error) {
+	return s.guided(ctx, o, typo, false)
+}
+
+func (s *Store) guided(ctx context.Context, o SearchOptions, typo, focused bool) ([]Hit, string, string, error) {
 	original := o.Query
 	subject := howTo.FindStringSubmatch(strings.TrimSpace(original))
 	if o.Limit < 0 {
@@ -128,6 +133,14 @@ func (s *Store) Guided(ctx context.Context, o SearchOptions, typo bool) ([]Hit, 
 		o.Query = strings.TrimSpace(subject[1])
 	}
 	correction := ""
+	if alt := search.IdentifierAlternative(o.Query); typo && alt != "" && !strings.Contains(o.Query, "_") {
+		// A split symbol is already a valid match. Avoid scanning titles for a typo.
+		split := o
+		split.Query, split.Limit = alt, 1
+		if h, err := s.Strict(ctx, split); err == nil && len(h) > 0 {
+			typo = false
+		}
+	}
 	if typo {
 		correction = suggest(ctx, s, o)
 		if correction != "" {
@@ -141,6 +154,7 @@ func (s *Store) Guided(ctx context.Context, o SearchOptions, typo bool) ([]Hit, 
 		}
 	}
 	rank := newHeadingRank(o.Query, original, subject != nil)
+	rank.focused = focused
 	hits, e := s.rankedKeyword(ctx, o, true, &rank)
 	if e == nil && len(hits) == 0 && o.Query != original {
 		o.Query = original
@@ -150,19 +164,34 @@ func (s *Store) Guided(ctx context.Context, o SearchOptions, typo bool) ([]Hit, 
 	return hits, correction, o.Query, e
 }
 
-var phrases = strings.NewReplacer("查不到", "搜索", "搜不出来", "搜索", "搜索不到", "搜索", "找不着", "查找", "配置文件在哪", "配置文件", "导进来", "导入", "导进去", "导入", "导出到", "导出", "备份还原", "备份 恢复", "还原", "恢复", "重建索引", "索引 重建", "重新索引", "索引 重建", "初次运行", "初始化", "新手教程", "入门", "装好", "安装", "报错", "错误", "重排序", "重排", "如何", " ", "怎么", " ", "怎样", " ", "装上", "安装", "导进", "导入", "汇入", "导入", "向量化模型", "向量模型", "搜不到", "搜索", "检索不到", "搜索", "设定", "配置", "说明书", "手册", "命令行", "CLI")
+var phrases = strings.NewReplacer(
+	"是什么意思", " ", "有什么要求", " ", "会不会", " ",
+	"怎么回事", " ", "怎么做", " ", "查不到", "搜索",
+	"搜不出来", "搜索", "搜索不到", "搜索", "找不着", "查找",
+	"配置文件在哪", "配置文件", "导进来", "导入", "导进去", "导入",
+	"导出到", "导出", "备份还原", "备份 恢复", "还原", "恢复",
+	"重建索引", "索引 重建", "重新索引", "索引 重建", "初次运行", "初始化",
+	"新手教程", "入门", "装好", "安装", "报错", "错误",
+	"重排序", "重排", "如何", " ", "怎么", " ",
+	"怎样", " ", "装上", "安装", "导进", "导入",
+	"汇入", "导入", "向量化模型", "向量模型", "搜不到", "搜索",
+	"检索不到", "搜索", "设定", "配置", "说明书", "手册",
+	"命令行", "CLI",
+)
 
 type headingRank struct {
-	terms                   []string
-	guide, chinese, trouble bool
+	terms, aliases                   []string
+	passage                          search.PassageQuery
+	guide, chinese, trouble, focused bool
 }
 
 func newHeadingRank(q, original string, guide bool) headingRank {
 	terms := strings.Fields(strings.ToLower(strings.ReplaceAll(search.Terms(q, true), `"`, "")))
-	return headingRank{terms[:min(32, len(terms))], guide, hasHan(original), problem.MatchString(original)}
+	terms = terms[:min(32, len(terms))]
+	return headingRank{terms: terms, passage: search.NewPassageQuery(q, terms), guide: guide, chinese: hasHan(original), trouble: problem.MatchString(original)}
 }
 
-var problem = regexp.MustCompile(`(?i)为什么|为何|报错|失败|不到|不出来|无法|error|fail|troubleshoot`)
+var problem = regexp.MustCompile(`(?i)为什么|为何|报错|失败|不到|不出来|无法|errors?\b|fail(?:s|ed|ure|ing)?\b|troubleshoot`)
 var diagnostics = regexp.MustCompile(`(?i)诊断|排查|故障|常见问题|troubleshoot|diagnostic|doctor`)
 
 func hasHan(s string) bool {
@@ -179,10 +208,18 @@ func (r headingRank) weight(line string) int {
 			}
 		}
 	}
+	for _, alias := range r.aliases {
+		if !slices.Contains(r.terms, alias) && strings.Contains(text, alias) {
+			score += 2
+		}
+	}
 	return score
 }
 func (r headingRank) score(n Note) (int, string) {
 	title := r.weight(n.Title)
+	if title >= 4 && r.passage.Broad() {
+		title += 4
+	}
 	best := 0
 	heading := ""
 	fenced := false
@@ -210,13 +247,30 @@ func (r headingRank) score(n Note) (int, string) {
 				value += 2
 			}
 		}
-		if r.trouble && diagnostics.MatchString(name) {
+		if r.trouble && (value > 0 || title > 0 && len(r.aliases) == 0) && diagnostics.MatchString(name) {
 			value += 5
 		}
 		if value > best {
 			heading = line
 			best = value
 		}
+	}
+	if score, line := r.passage.Best(n.Content, r.aliases); score > 0 && !r.guide {
+		if score >= best || score >= 6 && r.passage.Broad() && len(n.Content) > 512 {
+			heading = line
+		}
+		if len(n.Content) > 512 && hasHan(heading) {
+			if r.chinese {
+				score += 2
+			} else if r.passage.Broad() {
+				score -= 4
+			}
+		}
+		// For long questions the best heading may be unrelated to the winning line.
+		if r.passage.Broad() && best < 8 {
+			best = min(best, 2)
+		}
+		return title + best + score, heading
 	}
 	return title + best, heading
 }

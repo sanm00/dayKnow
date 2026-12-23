@@ -19,6 +19,9 @@ func TestProjectDocs(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	if err := db.UpdateConfig(ctx, "review.mode", "manual"); err != nil {
+		t.Fatal(err)
+	}
 	paths, err := filepath.Glob("docs/*.md")
 	if err != nil {
 		t.Fatal(err)

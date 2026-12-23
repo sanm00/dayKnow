@@ -15,9 +15,16 @@ with tempfile.TemporaryDirectory() as home:
         return json.loads(out.stdout)["data"]
 
     run("init")
+    assert run("config", "review.mode") == "smart"
+    assert run("status")["review_mode"] == "smart"
+    assert run("config", "review.mode", "manual") == "manual"
     assert run("config", "limit", "17") == 17
+    aliases = [["编排", "orchestration"]]
+    assert run("config", "search.synonyms", json.dumps(aliases)) == aliases
     run("init")
     assert run("config")["limit"] == 17
+    assert run("config", "search.synonyms") == aliases
+    assert run("config", "search.synonyms", "[]") == []
     assert run("config", "limit", "10") == 10
     assert run("status")["totals"]["published"] == 0
     assert "FTS5" in run("doctor")
@@ -27,10 +34,34 @@ with tempfile.TemporaryDirectory() as home:
     assert run("config", "display.color", "never") == "never"
     assert run("config", "agent.tokens") == 2000
     assert run("stats", "--usage")["/embeddings"]["requests"] == 0
+    assert run("stats", "--usage")["/embeddings"]["token_status"] == "no_requests"
     assert run("search","test","--auto","--cache")==[]
     assert run("stats","--cache")["entries"]==0
     assert run("stats","--usage","--embed-price","1")["/embeddings"]["estimated_reported_cost"] is None
     run("cache","clear")
+    assert run("config", "search.mode") == "smart"
+    assert run("config", "search.smart.minimum_similarity") == 0.4
+    assert run("config", "search.smart.auto_rerank") is True
+    assert run("config", "search.smart.confidence_threshold") == 0.85
+    for flags in ([], ["--cache"], ["--mode", "smart"], ["--smart", "--cache"], ["--use-policy"],
+                  ["--keyword"], ["--mode", "keyword"], ["--exact"], ["--use-policy=false"]):
+        reply = json.loads(subprocess.check_output(
+            [binary, "search", "test", *flags, "--explain", "--json"], timeout=15))
+        meta = reply["meta"]
+        assert reply["mode"] == "keyword" and not meta["degraded"]
+        if flags not in (["--keyword"], ["--mode", "keyword"], ["--exact"], ["--use-policy=false"]):
+            assert meta["requested_mode"] == "smart"
+            assert meta["decision"]["reason"] == "remote_disabled"
+            assert meta["decision"]["embedding_requests"] == 0
+        else:
+            assert meta["requested_mode"] == "keyword" and "decision" not in meta
+    for mode in ("auto", "vector", "hybrid", "rerank"):
+        assert run("config", "search.mode", mode) == mode
+        for flags in ([], ["--mode", mode]):
+            reply = json.loads(subprocess.check_output(
+                [binary, "search", "test", *flags, "--json"], timeout=15))
+            assert reply["meta"]["requested_mode"] == ("reranked" if mode == "rerank" else mode)
+    assert run("config", "search.mode", "keyword") == "keyword"
     for invalid in (["cache","clear","--personal"],["search","q","--auto","--exact"],
                     ["search","q","--keyword","--cache"],["stats","--cache","--global"]):
         assert subprocess.run([binary,*invalid,"--json"],capture_output=True).returncode==2
@@ -41,6 +72,11 @@ with tempfile.TemporaryDirectory() as home:
     assert not Path(home, "preview").exists()
     for invalid in (["index", "--failed"], ["stats", "--usage", "--personal"],
                     ["search", "test", "--use-policy", "--exact"],
+                    ["search", "test", "--smart", "--exact"],
+                    ["search", "test", "--mode", "smart", "--auto"],
+                    ["config", "search.smart.minimum_similarity", "1.01"],
+                    ["config", "search.smart.confidence_threshold", "NaN"],
+                    ["config", "search.smart.auto_rerank", "maybe"],
                     ["config", "search.snippet_length", "0"]):
         assert subprocess.run([binary, *invalid, "--json"], capture_output=True).returncode == 2
     assert run("config", "remote.api_key_env", "DK_MISSING_TEST_KEY") == "DK_MISSING_TEST_KEY"
@@ -63,9 +99,11 @@ with tempfile.TemporaryDirectory() as home:
                                  text=True, timeout=15)
         assert failure.returncode and not json.loads(failure.stdout)["ok"]
     draft = run("new", "Test", "-space", "first", "--file", "-", body="test")
+    assert draft["review_required"] is True and draft["next_action"] == "await_human_review"
     run("-space", "first", "edit", draft["id"], "--draft", "--file", "-", body="updated")
     assert run("review", "--space", "first", draft["id"])["content"] == "updated"
-    assert run("config","agent.retrieval")=="keyword"
+    assert run("config", "agent.retrieval") == "smart"
+    assert run("context", "hidden", "--use-policy")["decision"]["reason"] == "remote_disabled"
     assert run("config","agent.retrieval","rerank")=="rerank"
     assert "warnings" not in run("context","hidden")
     assert run("context","hidden","--use-policy")["warnings"]==["vector_unavailable"]
@@ -88,6 +126,10 @@ with tempfile.TemporaryDirectory() as home:
             tools = send("tools/list", {}, 2)["tools"]
             names = {item["name"] for item in tools}
             reads = {"get_links", "get_context", "list_knowledge", "get_knowledge", "search_knowledge"}
+            for i, args in enumerate([dict(query=123),dict(query=" "),dict(tokens=1.5),
+                                      dict(budget="bad"),dict(files=["main.go",False])]):
+                invalid = send("tools/call", dict(name="get_context",arguments=args), 80+i)
+                assert invalid.get("isError"), invalid
             brief = send("tools/call", dict(name="get_context",
                          arguments=dict(files=["main.go"], tokens=80, budget=200)), 4)
             assert not brief.get("isError"), brief
@@ -139,6 +181,7 @@ with tempfile.TemporaryDirectory() as home:
         args = ["import", root, "--default", "--tags", "test"]
         preview = run(*args, "--dry-run")
         assert preview["created"] == 1 and preview["skipped"] == 1
+        assert all("review_required" not in i for i in preview["items"])
         assert not run("review", "--default")
         (source / "invalid.md").write_bytes(b"")
         result = subprocess.run([binary, *args, "--json"], text=True,
@@ -149,7 +192,9 @@ with tempfile.TemporaryDirectory() as home:
         assert response["data"]["failed"] == response["data"]["created"] == 1
         (source / "invalid.md").write_text("# Fixed", encoding="utf-8")
         assert run(*args)["created"] == 1
-        assert run(*args)["skipped"] == 3
+        retry = run(*args)
+        assert retry["skipped"] == 3
+        assert all(i["review_required"] and i["status"] == "draft" for i in retry["items"])
         assert len(run("review", "--default")) == 2
         assert not run("search", "Import", "--default")
     with tempfile.TemporaryDirectory(dir=".") as folder:
@@ -201,3 +246,47 @@ with tempfile.TemporaryDirectory() as home:
         assert run("stats", "--home", str(restored)) == run("stats")
         assert len(run("review", "--home", str(restored), "--personal")) == 1
     print("CLI, import, spaces, backup and MCP smoke tests passed")
+
+# Exercise default publication, protected writes, CLI-only recovery and
+# a live policy switch in a separate, disposable library.
+with tempfile.TemporaryDirectory() as home:
+    os.environ["DAYKNOW_HOME"] = home
+    run("init")
+    first = run("add", "-", "--default", body="# Orange\nsynthetic")
+    assert first["status"] == "published" and not first["review_required"]
+    assert first["review_mode"] == "smart" and first["review_reason"] == "low_risk"
+    assert run("add", "-", "--default", body="# Orange\nsynthetic")["id"] == first["id"]
+    second = run("edit", first["id"], "--file", "-", body="# Orange\nsecond")
+    assert second["status"] == "published"
+    versions = run("history", first["id"])
+    assert [r["revision"] for r in versions] == [second["revision"], first["revision"]]
+    restored = run("rollback", first["id"], first["revision"], "--revision", second["revision"])
+    assert restored["status"] == "published" and restored["revision"] != first["revision"]
+    assert run("show", first["id"])["content"] == "# Orange\nsynthetic"
+    proposed = run("edit", first["id"], "--agent", "--file", "-", body="# Orange\nagent change")
+    assert proposed["review_reason"] == "maintained_note" and proposed["review_required"]
+    assert run("show", first["id"])["revision"] == restored["revision"]
+    flagged = run("add", "-", "--tags", "critical", body="# Flagged\nsynthetic")
+    assert flagged["review_required"] and flagged["review_reason"] == "required_tag"
+    assert run("config", "review.mode", "auto") == "auto"
+    assert run("add", "-", "--tags", "critical", body="# New\nsynthetic")["status"] == "published"
+    assert run("review", flagged["id"])["review_required"]
+    assert len(run("review")) == 2
+    print("Review policy, history and rollback passed")
+
+# Exercise the documented Smart profile independently of installation defaults.
+with tempfile.TemporaryDirectory() as home:
+    os.environ["DAYKNOW_HOME"] = home
+    example = Path(__file__).resolve().parents[1] / "examples" / "config.yaml"
+    (Path(home) / "config.yaml").write_bytes(example.read_bytes())
+    run("init")
+    cfg = run("config")
+    assert all(cfg[key] == "smart" for key in ("review.mode", "search.mode", "agent.retrieval"))
+    assert cfg["search.smart.auto_rerank"] and not cfg["remote.enabled"]
+    assert cfg["display.color"] == "auto" and cfg["agent.tokens"] == 2000
+    note = run("add", "-", "-space", "fixture", "--agent", body="# Sample\n" + "文" * 800)
+    assert note["status"] == "published"
+    brief = run("context", "Sample", "-space", "fixture", "--use-policy", "--tokens", "80")
+    assert brief["truncated"] and brief["estimated_tokens"] == 80
+    assert brief["sources"][0]["id"] == note["id"]
+    print("Smart example and context token limit passed")

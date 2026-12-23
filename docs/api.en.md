@@ -19,7 +19,7 @@ draft, err := client.Propose(ctx, dk.Proposal{
     Content: "Keep transactions short.", Tags: []string{"db"},
 })
 if err != nil { return err }
-fmt.Println(draft.ID)
+fmt.Println(draft.ID, draft.Status, draft.ReviewRequired, draft.NextAction)
 ```
 
 The caller provides a context and handles errors. Empty Home uses ~/.dayknow.
@@ -30,27 +30,37 @@ Set Home explicitly to match a custom CLI home. Select spaces explicitly. `dk.Op
 | List(ctx) | Published notes in the selected sources, including content |
 | Get(ctx, id) | One visible approved revision |
 | Search(ctx, SearchOptions) | Local hits with metadata and snippets. Set Query, Scope and Limit |
+| Smart(ctx, SearchOptions, SmartPolicy) | Local by default. Inspect Results.Mode and Results.Decision for the selected route and request counts. |
 | Hybrid(ctx, SearchOptions, rerank) | Permits remote query processing. Check Mode, Items and Warnings |
 | BuildContext(ctx, ContextOptions) | Task keywords, Files, Budget in code points and Tokens as a local estimate |
-| Propose(ctx, Proposal) | Creates a new draft |
+| Propose(ctx, Proposal) | Submit a note under the library policy |
 | ProposeUpdate(ctx, id, revision, proposal) | Submit the complete replacement Proposal. Start from the published note's Proposal to retain its metadata |
-| Import(ctx, paths, opts) | Copy local Markdown into drafts. Check ImportReport.Failed even when err is nil |
+| Import(ctx, paths, opts) | Apply the library policy to local Markdown. Check ImportReport.Failed even when err is nil |
 | Close() | Release the database connection |
 
 Use errors.Is with ErrInvalid, ErrNotFound and ErrConflict. Re-read after
 a conflict. Never silently retry with an updated revision. The SDK has no
 approval, grant, or deletion methods.
 
-### Bulk import
+### Bulk import with the Go SDK
 
 Relative input paths resolve from the calling process. Spaces selects the destination. The zero value of ImportOptions enables recursion and deduplication. Set Shallow or AllowDuplicates to override these defaults. Remove DryRun after reviewing the plan. SDK imports reject personal scope. MCP has no filesystem import tool.
+
+#### Check import results
+
+An SDK import can succeed for some files and fail for others. Check `ImportReport.Failed` even when `err` is nil. For per-file failures, inspect `Path` and `Error` in `report.Items`. After a real import, use the receipt on each successful write to distinguish published notes from pending drafts.
 
 ```go
 report, err := client.Import(ctx, []string{"./docs", "./README.md"}, dk.ImportOptions{
     Scope: "project", Tags: []string{"guide"}, DryRun: true,
 })
 if err != nil { return err }
-if report.Failed > 0 { return fmt.Errorf("%d import errors", report.Failed) }
+if report.Failed > 0 {
+    for _, item := range report.Items {
+        if item.Error != "" { log.Printf("%s: %s", item.Path, item.Error) }
+    }
+    return fmt.Errorf("%d import errors", report.Failed)
+}
 ```
 
 `Client.Links(ctx, id)` returns references, backlinks and recommendations in the selected sources. `ImportOptions{Sync:true}` remembers sources. Pass nil paths to rescan. The `SpaceReferences` example builds a DevFlow task context across explicit spaces.
@@ -59,10 +69,14 @@ if report.Failed > 0 { return fmt.Errorf("%d import errors", report.Failed) }
 
 ## CLI and JSON
 
+`dk search` uses `search.mode` unless overridden. For Smart, `meta.requested_mode` is `smart`, `mode` records the actual route and `meta.decision` explains it. Use `--keyword` for local-only scripts.
+
+`dk stats --usage --json` returns an object keyed by endpoint under `data`. See the [CLI reference](cli.en.md#dk-stats) for `token_status` and billing limits.
+
 `dk search OAuth -space web -space api --default` combines both projects and default storage. In JSON v2, `scope: global` still identifies physical default storage. Use SDK `AllSpaces: true` for default storage plus active named spaces and `IncludePersonal: true` for explicit private reads.
 
 Run `dk COMMAND --help` for the available flags. Use `--json` for automation.
-Keep IDs as opaque strings. A successful search without hits returns the following shape.
+Keep IDs as opaque strings. A successful `--keyword` search without hits returns the following shape.
 
 ```json
 {"schema_version":2,"ok":true,"mode":"keyword","data":[],"warnings":[],"meta":{"query":"SQLite","requested_mode":"keyword","degraded":false,"returned":0,"suggestion":""}}
@@ -89,13 +103,13 @@ Empty search results are successful. Update scripts for CLI JSON v2.
 ### Markdown and recovery
 
 The YAML header stores id, title, type, optional tags, task, commit, files,
-review_after, pinned, updated_at, base_revision and rejection. Scope comes
+review_after, pinned, updated_at, base_revision, rejection, origin, review_mode and review_reason. Scope comes
 from the parent directory. Revision is the SHA-256 of the exact file bytes.
 Imports preserve the input as body text. They never interpret input front
 matter as policy. Review records under approvals bind the approved version.
 A draft can be rejected with a reason and edited for resubmission. When an
-update is approved the previous published body is replaced. Keep backups
-for historical versions. Trash preserves the note and receipt, clears remote
+update is approved the previous published body is replaced. By default `dk history ID` lists archived
+versions. Trash preserves the note and receipt, clears remote
 permissions and supports restoration. Rebuild the index after a disk error.
 A receipt mismatch excludes a note from search. Restore known-good files
 from backup or import a fresh draft rather than editing receipts.
@@ -108,10 +122,10 @@ Initialize first. Use one explicit space to enable draft proposals. With multipl
 {"mcpServers":{"dayknow":{"command":"dk","args":["mcp","-space","web"]}}}
 ```
 
-Tools are get_context(query?, tokens?, budget?, files?, hybrid?, rerank?), list_knowledge(), search_knowledge(query, limit?, hybrid?, rerank?),
+Tools are get_context(query?, tokens?, budget?, files?, use_policy?, hybrid?, rerank?), list_knowledge(), search_knowledge(query, limit?, use_policy?, hybrid?, rerank?),
 get_knowledge(id), get_links(id), propose_knowledge(content), and propose_update(id, revision,
-content). Writes are project drafts only. The service does not run a listener
-or allow arbitrary file reads. Review proposed content in a local terminal.
+content). Project writes follow the local review policy. The service does not run a listener
+or allow arbitrary file reads. Review pending content in a local terminal.
 Client applications remain responsible for any forwarding of tool results.
 
 ## Batch embedding in Go
@@ -136,7 +150,7 @@ Live terminal progress goes to stderr. JSON `data` includes eligible `total_chun
 
 MCP defaults to local retrieval. Only when the user permits sending task queries, start `dk mcp -space web --allow-hybrid` and pass `hybrid: true` to `get_context` or `search_knowledge`. Reranking additionally requires `--allow-rerank` at launch and `rerank: true` per request. Only authorized snippets qualify. The server rejects requests beyond its startup permissions.
 
-Hybrid `search_knowledge` returns `mode/items/warnings`. Local search retains its array response. SDK callers can use `Client.Hybrid` or these context options.
+`search_knowledge` returns an array for keyword searches. Hybrid returns `mode/items/warnings`. Smart also includes `decision`, even when the actual mode is `keyword`. SDK callers can use `Client.Hybrid` or these context options.
 
 ```go
 brief, err := client.BuildContext(ctx, dk.ContextOptions{
@@ -147,20 +161,24 @@ brief, err := client.BuildContext(ctx, dk.ContextOptions{
 
 ## Agent retrieval preference
 
-`agent.retrieval` accepts `keyword` (default), `hybrid` or `rerank`. Configuration alone sends nothing. Use `--use-policy` only with permission to send this task query. Reranking also requires separate snippet grants.
+For local Smart questions, a result marked `example_for` shows how to call an API mentioned in the first answer. It comes from another section of the same note and revision. At most one example appears after the other results if there is room within the limit. Quiet output and context citations list the note once.
+
+`Client.Smart(ctx, options, dk.SmartPolicy{})` is local. Set `AllowHybrid` only for an approved query and additionally `AllowRerank` for authorized excerpts. Pass a policy pointer in `ContextOptions.Smart` for the same limits. Inspect `Results.Decision` for request counts.
+
+`agent.retrieval` defaults to `smart` and also accepts `keyword`, `hybrid` or `rerank`. Configuration alone sends nothing. Use `--use-policy` only with permission to send this task query. Reranking also requires separate snippet grants.
 
 ```sh
-dk config agent.retrieval rerank
+dk config agent.retrieval smart
 dk context "SQLite" -space web --use-policy --json
 ```
 
 Policy selection excludes explicit `--hybrid` and `--rerank`. MCP `search_knowledge` and `get_context` accept `use_policy: true`. Restart after configuration changes. Hybrid requires `--allow-hybrid` at startup and reranking also requires `--allow-rerank`.
 
-In Go, inspect the preference with `Client.AgentModes()` and opt in per call with `ContextOptions{Task: "SQLite", UsePolicy: true}`.
+In Go, read the policy name with `Client.AgentRetrieval()`, check potential remote operations with `Client.AgentModes()` and opt in per call with `ContextOptions{Task: "SQLite", UsePolicy: true}`.
 
 ## DevFlow task permissions
 
-The sample adapter checks the configured mode against task permissions before retrieval. Excess permissions return `dk.ErrInvalid`. This example allows hybrid but excludes reranking.
+The sample adapter checks the configured mode against task permissions before retrieval. Fixed modes exceeding the task permissions return `dk.ErrInvalid`. Smart stays within the supplied limits. This example allows hybrid but excludes reranking.
 
 ```go
 brief, err := devflow.PolicyReferences(ctx, home, []string{"web", "api"}, "SQLite", nil, true, false)
@@ -172,7 +190,7 @@ go test ./examples/devflow -run TestPolicyReferences
 
 ## Citation verification
 
-MCP `get_context` and `search_knowledge` accept a task ID (`task`), a commit prefix (`commit`) and `limit` (1–10000). Filters apply before retrieval. Pass `id`, `revision` and `source` from a citation to `get_knowledge`. Refresh the context on conflicts. The SDK equivalents are `Client.LocalSearch`, `ContextOptions.Filter` and `Client.VerifyCitation`. A draft is visible to retrieval only after human approval.
+MCP `get_context` and `search_knowledge` accept a task ID (`task`), a commit prefix (`commit`) and `limit` (1–10000). Filters apply before retrieval. Pass `id`, `revision` and `source` from a citation to `get_knowledge`. Refresh the context on conflicts. The SDK equivalents are `Client.LocalSearch`, `ContextOptions.Filter` and `Client.VerifyCitation`. Only published revisions are searchable.
 
 ```json
 {"name":"get_context","arguments":{"task":"T42","limit":3,"tokens":600}}
@@ -184,10 +202,14 @@ MCP `get_context` and `search_knowledge` accept a task ID (`task`), a commit pre
 
 ## DevFlow task memory
 
-The [SDK adapter](../examples/devflow/memory.go) reads approved task references across explicit spaces and writes a draft to one selected destination. Run `go test ./examples/devflow -run TestTaskMemory -v` for the offline workflow.
+The [SDK adapter](../examples/devflow/memory.go) reads approved task references across explicit spaces and submits a note to one selected destination. Run `go test ./examples/devflow -run TestTaskMemory -v` for the offline workflow.
 
-`TaskMemory.Start` verifies citations. `Finish` uses `Client.ProposeTask` with a nonempty task ID. The same project, task ID and exact Markdown body share a receipt even across concurrent retries. MCP `propose_knowledge` uses this behavior when given a task. Existing metadata stays unchanged. Read the published version with `Get`. Rejected or stale matches return a conflict. Human review is still required.
+`TaskMemory.Start` verifies citations. `Finish` uses `Client.ProposeTask` with a nonempty task ID. The same project, task ID and exact Markdown body share a receipt even across concurrent retries. MCP `propose_knowledge` uses this behavior when given a task. Existing metadata stays unchanged. Read the published version with `Get`. Rejected or stale matches return a conflict. Pending drafts still require review.
 
 ## Agent acceptance checks
 
-`get_context` and `search_knowledge` accept `type` and `tags` alongside `task` and `commit`. All tags must match. Context gives pinned notes priority and prefers more matching file paths within each priority group. Task-filtered ties favor newer updates. The filter also applies to pinned notes. Submit a task ID and stable Markdown body for retries. Include evidence, affected files and a review date when relevant. Human review still gates publication.
+`get_context` and `search_knowledge` accept `type` and `tags` alongside `task` and `commit`. All tags must match. Context gives pinned notes priority and prefers more matching file paths within each priority group. Task-filtered ties favor newer updates. The filter also applies to pinned notes. Submit a task ID and stable Markdown body for retries. Include evidence, affected files and a review date when relevant. Check the receipt for any required review.
+
+## Review receipts
+
+Writes use the library’s `review.mode`. The default is `smart`. `auto` allows immediate publication. Only `status=published` confirms publication. When `review_required=true`, report `review_reason`, the space and ID to the user. Agents must never change policy or approve submissions. Storage assigns provenance and status. MCP exposes no policy changes, approval, rollback, deletion or grants.

@@ -1,5 +1,5 @@
 name: CI
-on: [push, pull_request]
+on: [push, pull_request, workflow_call]
 permissions:
   contents: read
 jobs:
@@ -10,10 +10,33 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - name: Locate pinned Cobra Markdown fixtures
+        run: |
+          go mod download github.com/spf13/cobra
+          docs="$(go list -m -f '{{.Dir}}' github.com/spf13/cobra)"
+          test -d "$docs"
+          echo "DK_COBRA_DOCS=$docs" >> "$GITHUB_ENV"
       - run: make check build
+        env:
+          DK_BENCHMARK_DIR: ${{ runner.temp }}/dayknow-benchmarks
+      - name: Check both Cobra suites ran
+        run: |
+          test -s "$RUNNER_TEMP/dayknow-benchmarks/cobra-original.json"
+          test -s "$RUNNER_TEMP/dayknow-benchmarks/cobra-unique.json"
+      - name: Upload offline retrieval reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: benchmarks-${{ matrix.os }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dayknow-benchmarks/*.json
+          if-no-files-found: error
+          retention-days: 14
       - run: python3 scripts/smoke.py bin/dk
+      - run: python3 scripts/agent-check.py
       - run: go test -race ./...
       - run: ./scripts/evaluate.sh quality

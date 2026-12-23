@@ -1,0 +1,87 @@
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version from dayknow.go without the v prefix (e.g. 1.1.0)
+        required: true
+        type: string
+      publish:
+        description: Publish a GitHub Release after acceptance (leave unchecked to rehearse)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: dayknow-release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Validate branch, version and release status
+        env:
+          VERSION: ${{ inputs.version }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "Select main"; exit 1; }
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          grep -Fxq "const Version = \"$VERSION\"" dayknow.go
+          if [[ "$PUBLISH" == true ]]; then
+            for file in CHANGELOG.md CHANGELOG.en.md; do
+              grep -Fxq "## $VERSION" "$file" || { echo "Finalize $file first"; exit 1; }
+            done
+          fi
+
+  test:
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+
+  distribution:
+    needs: validate
+    uses: ./.github/workflows/preflight.yml
+
+  publish:
+    needs: [test, distribution]
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: ${{ needs.distribution.outputs.artifact }}
+          path: dist
+      - name: Verify the tested files
+        working-directory: dist
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          printf '%s\n' dayknow_"${VERSION}"_{linux,darwin}_{amd64,arm64}.tar.gz | sort > "$RUNNER_TEMP/expected"
+          awk '{print $2}' SHA256SUMS | sort | diff -u "$RUNNER_TEMP/expected" -
+          shasum -a 256 -c SHA256SUMS
+      - name: Create a new tag and release at the tested commit
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          tag="v$VERSION"
+          # Creating a ref fails if the tag already exists. Never move a published tag.
+          gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"
+          base="$GITHUB_SERVER_URL/$GH_REPO/blob/$GITHUB_SHA"
+          gh release create "$tag" --verify-tag --title "DayKnow $tag" \
+            --notes "[更新记录]($base/CHANGELOG.md) · [Changelog]($base/CHANGELOG.en.md) · [安装与校验]($base/docs/distribution.md) · [Installation]($base/docs/distribution.en.md)" \
+            SHA256SUMS dayknow_"${VERSION}"_{linux,darwin}_{amd64,arm64}.tar.gz

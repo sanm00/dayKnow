@@ -25,7 +25,7 @@ var errStopReview = errors.New("review stopped")
 
 type object map[string]any
 type cli struct {
-	auto, cache, cacheStats                                          bool
+	auto, smart, cache, cacheStats                                   bool
 	embedPrice, rerankPrice                                          float64
 	quiet, verbose, noColor, highlight, plain, english               bool
 	statsTags, statsTypes, statsVectors, usage                       bool
@@ -48,7 +48,7 @@ type cli struct {
 	stale                                                            bool
 	hybrid, rerank, embed, revoke                                    bool
 	rev, file, task, commit, date                                    string
-	pin, draft, yes, restore, trash                                  bool
+	pin, draft, yes, restore, trash, agentWrite                      bool
 	tags, files                                                      []string
 
 	spaces                   []string
@@ -92,6 +92,11 @@ func main() {
 		response := object{"schema_version": 2, "ok": false, "error": object{"code": name, "message": err.Error()}}
 		if c.partial != nil {
 			response["data"] = c.partial
+		}
+		var setupFailure *agentFailure
+		if errors.As(err, &setupFailure) {
+			response["data"] = setupFailure.report
+			response["error"] = object{"code": "agent_setup_failed", "message": err.Error()}
 		}
 		var syncFailure *syncError
 		if errors.As(err, &syncFailure) {
@@ -144,7 +149,7 @@ func (c *cli) root() *cobra.Command {
 	r.PersistentFlags().BoolVar(&c.global, "global", false, "默认库和全部活动命名空间，不含私人知识")
 	r.PersistentFlags().BoolVar(&c.personal, "personal", false, "显式加入私人知识")
 	r.PersistentPreRunE = c.selectTarget
-	r.AddCommand(c.importCommand())
+	r.AddCommand(c.importCommand(), c.agentCommand())
 	syncCmd := add("sync", "从已保存的来源增量导入草稿", 0, 0)
 	syncCmd.Flags().BoolVar(&c.dryRun, "dry-run", false, "只预览来源和变更")
 	add("duplicates", "查找已发布正文完全相同的笔记", 0, 0)
@@ -169,21 +174,23 @@ func (c *cli) root() *cobra.Command {
 	add("init", "初始化知识库", 0, 0)
 	add("config [KEY [VALUE]]", "查看或修改本地配置", 0, 2)
 	add("status", "查看知识库、索引与向量状态", 0, 0)
-	a := add("add FILE|-", "提交 Markdown 草稿", 1, 1)
+	a := add("add FILE|-", "按审核策略写入 Markdown", 1, 1)
 	a.Flags().StringVar(&c.title, "title", "", "默认取首行")
 	c.writing(a)
-	newCmd := add("new TITLE", "创建草稿", 1, 1)
-	edit := add("edit ID", "提交修订稿", 1, 1)
+	newCmd := add("new TITLE", "按审核策略创建笔记", 1, 1)
+	edit := add("edit ID", "按审核策略提交修订", 1, 1)
 	edit.Flags().BoolVar(&c.draft, "draft", false, "修改待审或已驳回的草稿")
 	edit.Flags().StringVar(&c.title, "title", "", "修改标题")
 	for _, cmd := range []*cobra.Command{newCmd, edit} {
 		c.writing(cmd)
 		cmd.Flags().StringVar(&c.file, "file", "", "读取文件或 -，默认使用 EDITOR")
 	}
+	add("history ID", "查看当前版本和历史修订", 1, 1)
+	rollback := add("rollback ID REV", "按审核策略将历史版本提交为新修订，需 --revision 当前版本", 2, 2)
 	rm := add("rm ID", "移入回收站或恢复", 1, 1)
 	rm.Flags().BoolVar(&c.restore, "restore", false, "恢复")
 	rm.Flags().BoolVar(&c.yes, "yes", false, "指定版本后免确认")
-	for _, cmd := range []*cobra.Command{rm, edit} {
+	for _, cmd := range []*cobra.Command{rm, edit, rollback} {
 		cmd.Flags().StringVar(&c.rev, "revision", "", "预期版本")
 	}
 	reviewCmd := add("review [ID]", "列出草稿或在终端审核指定草稿", 0, 1)
@@ -219,9 +226,10 @@ func (c *cli) root() *cobra.Command {
 		f.StringSliceVar(&c.filter.Files, "files", nil, "包含任一关联文件")
 		f.StringVar(&c.filter.Lang, "lang", "", "zh | en（根据标题和正文估计）")
 	}
+	search.Flags().BoolVar(&c.smart, "smart", false, "优先本地检索，必要时允许外发查询及已授权的重排片段")
 	search.Flags().BoolVar(&c.auto, "auto", false, "允许远程向量查询，必要时重排已授权片段")
 	search.Flags().BoolVar(&c.cache, "cache", false, "复用并保存查询向量 24 小时，需远程检索模式")
-	search.Flags().BoolVar(&c.usePolicy, "use-policy", false, "使用 search.mode 配置，可能外发查询及已授权片段")
+	search.Flags().BoolVar(&c.usePolicy, "use-policy", false, "兼容旧命令，默认按 search.mode 检索，可能外发查询及已授权片段")
 	search.Flags().IntVar(&c.offset, "offset", 0, "跳过前 N 篇")
 	search.Flags().BoolVar(&c.filter.Stale, "stale", false, "仅待复核")
 	search.Flags().IntVar(&c.snippet, "snippet", 240, "摘要字符上限 1..4000")
@@ -229,8 +237,8 @@ func (c *cli) root() *cobra.Command {
 	search.Flags().BoolVar(&c.explain, "explain", false, "显示请求模式、实际模式和降级")
 	search.Flags().BoolVar(&c.noTypo, "no-typo", false, "禁用本地拼写纠正")
 	search.Flags().BoolVar(&c.exact, "exact", false, "严格关键词，禁用宽松匹配")
-	search.Flags().StringVar(&c.mode, "mode", "", "keyword | vector | hybrid | rerank")
-	search.Flags().BoolVar(&c.keyword, "keyword", false, "关键词检索")
+	search.Flags().StringVar(&c.mode, "mode", "", "keyword | vector | hybrid | rerank | auto | smart")
+	search.Flags().BoolVar(&c.keyword, "keyword", false, "本次仅本地检索，覆盖 search.mode")
 	search.Flags().BoolVar(&c.vector, "vector", false, "远程向量化查询并检索")
 	search.Flags().BoolVar(&c.fullID, "full-id", false, "完整 ID")
 	search.Flags().BoolVar(&c.hybrid, "hybrid", false, "允许远程向量化本次查询")
@@ -323,10 +331,12 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 		}
 		c.highlight = cfg.Highlight && !c.noColor
 		if c.usePolicy {
+			c.auto = cfg.Mode == "auto"
+			c.smart = cfg.Mode == "smart"
 			c.rerank = cfg.Mode == "rerank"
 			c.hybrid = c.rerank || cfg.Mode == "hybrid"
 			c.vector = cfg.Mode == "vector"
-			if cmd.Flags().Changed("rerank-candidates") && !c.rerank {
+			if cmd.Flags().Changed("rerank-candidates") && !c.rerank && !c.smart && !c.auto {
 				return store.ErrInvalid
 			}
 		}
@@ -337,7 +347,7 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 		arg = args[0]
 	}
 	switch cmd.Name() {
-	case "rm", "show", "edit", "review", "authorize":
+	case "rm", "show", "edit", "review", "authorize", "history", "rollback":
 		if arg != "" {
 			if c.yes && len(arg) != 32 {
 				return store.ErrInvalid
@@ -409,6 +419,32 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 		return nil
 	case "index":
 		return c.index(cmd, s)
+	case "history":
+		current, e := s.Get(ctx, arg, c.scope)
+		if e != nil {
+			return e
+		}
+		previous, e := s.History(ctx, arg, c.scope)
+		if e != nil {
+			return e
+		}
+		current.Content = ""
+		versions := append([]store.Note{current}, previous...)
+		if c.json {
+			return c.print(versions)
+		}
+		for _, n := range versions {
+			fmt.Printf("%s  %s  %s  %s\n", n.Revision, n.Updated, safe(n.Status), safe(n.Title))
+		}
+		return nil
+	case "rollback":
+		if c.rev == "" {
+			return fmt.Errorf("%w: rollback requires --revision CURRENT", store.ErrInvalid)
+		}
+		var n store.Note
+		n, err = s.Rollback(ctx, arg, c.scope, c.rev, args[1])
+		n.Content = ""
+		data = n
 	case "add", "new", "edit":
 		data, err = c.compose(cmd, s, arg)
 	case "rm":
@@ -549,6 +585,7 @@ func review(ctx context.Context, s *store.Store, n store.Note, in *bufio.Reader)
 	if n.Source != "" {
 		fmt.Printf("导入来源 %q\n", n.Source)
 	}
+	fmt.Println("审批原因", safe(n.ReviewReason))
 	fmt.Println("草稿", safe(n.Type), safe(strings.Join(n.Tags, ",")), safe(n.Task), safe(n.Commit), safe(strings.Join(n.Files, ",")), safe(n.ReviewAfter), "pin", n.Pinned)
 	fmt.Printf("%s [%s] %s\n%s\n\n输入 publish 确认发布，reject 理由 驳回，quit 退出，其他输入跳过 > ", n.ID, safe(n.Location()), safe(n.Title), safe(n.Content))
 	line, e := in.ReadString('\n')
@@ -559,16 +596,20 @@ func review(ctx context.Context, s *store.Store, n store.Note, in *bufio.Reader)
 		return errStopReview
 	}
 	if reason, ok := strings.CutPrefix(strings.TrimSpace(line), "reject "); ok {
-		return s.Reject(ctx, n, reason)
+		if err := s.Reject(ctx, n, reason); err != nil {
+			return err
+		}
+		fmt.Println("已驳回，需修改后重新送审", n.ID)
+		return nil
 	}
 	if strings.TrimSpace(line) != "publish" {
-		fmt.Println("已保留草稿")
+		fmt.Println("已保留草稿，仍需人工审批")
 		return nil
 	}
 	if e = s.Approve(ctx, n); e != nil {
 		return e
 	}
-	fmt.Println("已发布", n.ID)
+	fmt.Println("已发布，无需再次审批", n.ID)
 	return nil
 }
 func (c *cli) print(v any) error {
@@ -576,7 +617,7 @@ func (c *cli) print(v any) error {
 		return json.NewEncoder(os.Stdout).Encode(object{"schema_version": 2, "ok": true, "data": v, "warnings": []string{}})
 	}
 	show := func(n store.Note) {
-		fmt.Printf("%s  %-14s  %s  %s\n", c.noteID(n), safe(location(n)), safe(n.Title), safe(n.Status))
+		fmt.Printf("%s  %-14s  %s  %s\n", c.noteID(n), safe(location(n)), safe(n.Title), c.receiptLabel(n.Status, &n.ReviewInfo))
 	}
 	switch x := v.(type) {
 	case store.Relations:
@@ -595,6 +636,7 @@ func (c *cli) print(v any) error {
 		}
 	case store.Note:
 		show(x)
+		c.reviewHint(x)
 		if x.Content != "" {
 			fmt.Println(safe(x.Content))
 		}

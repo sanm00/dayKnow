@@ -23,6 +23,7 @@ func TestImportBatch(t *testing.T) {
 	s, e := Open(ctx, opt, true)
 	check(e)
 	defer s.Close()
+	check(s.UpdateConfig(ctx, "review.mode", "manual"))
 	writeFile := func(name, content string) string {
 		p := filepath.Join(root, name)
 		check(os.MkdirAll(filepath.Dir(p), 0700))

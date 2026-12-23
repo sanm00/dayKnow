@@ -1,68 +1,47 @@
 package main
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
-	"github.com/sanm00/dayKnow/internal/config"
+	"github.com/sanm00/dayKnow/internal/store"
 )
 
-func libraryDir(o options) (string, func(), error) {
-	if !o.keep {
-		d, e := os.MkdirTemp("", "dk-benchmark-*")
-		return d, func() { os.RemoveAll(d) }, e
-	}
-	base := o.dir
-	if base == "" {
-		base = ".benchmark"
-	}
-	raw, e := os.ReadFile(fixturePath)
-	if e != nil {
-		return "", nil, e
-	}
-	cfg := o.remote
-	if !cfg.Enabled {
-		cfg = config.Default().Remote
-	}
-	key := fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(raw, "\x00%#v/%t/%t", cfg, o.live, o.rerank)))
-	dir := filepath.Join(base, key)
-	marker := filepath.Join(dir, ".fixture")
-	if o.reuse {
-		b, err := os.ReadFile(marker)
-		if err != nil || string(b) != key {
-			return "", nil, errors.New("no matching retained library; run --keep with the same models and modes first")
-		}
-	} else {
-		if err := os.MkdirAll(base, 0700); err != nil {
-			return "", nil, err
-		}
-		if err := os.Mkdir(dir, 0700); err != nil {
-			return "", nil, fmt.Errorf("create benchmark library (use --reuse for existing data): %w", err)
-		}
-		if err := os.WriteFile(marker, []byte(key), 0600); err != nil {
-			return "", nil, err
-		}
-	}
-	return dir, func() {}, nil
+type score struct {
+	V7                                     *syntheticScore `json:",omitempty"`
+	QueryCacheHits, QueryRequests          int
+	QueryNetworkMs                         float64
+	Top1, Top3, Top5, MeanMs, P50ms, P99ms float64
+	Valid, Degraded                        int
+	Recall, MRR                            float64
+	P95ms                                  float64
+	// One-based case numbers and ranks. Zero means missed and -1 means unavailable.
+	Ranks    []int
+	Warnings map[string]int
 }
-
-func top(m score, k int) float64 {
-	n := 0
-	for _, rank := range m.Ranks {
-		if rank > 0 && rank <= k {
-			n++
-		}
-	}
-	return float64(n) / float64(m.Valid)
+type report struct {
+	RebuildMS           float64 `json:",omitempty"`
+	ReuseQuery          bool
+	DataDir             string           `json:",omitempty"`
+	Delta               map[string]delta `json:",omitempty"`
+	Baseline, Coverage  string
+	CachedChunks        int
+	Usage               *usage `json:",omitempty"`
+	Dataset             string
+	K, Questions, Notes int
+	Embedding, Reranker string
+	Dimensions          int
+	Batch               *store.EmbedReport `json:",omitempty"`
+	Modes               map[string]score
+	Passed              bool
 }
 
 type delta struct {
+	FalsePositiveRate        float64 `json:",omitempty"`
 	Recall, MRR, Top1, P95ms float64
 	Improved, Worse          []int
 	PreviousP95ms            float64
@@ -71,7 +50,7 @@ type delta struct {
 func (r report) checkRegression(quality bool, maxP95 int) error {
 	var failures []string
 	for name, d := range r.Delta {
-		if quality && (d.Recall < 0 || d.MRR < 0 || d.Top1 < 0) {
+		if quality && (d.Recall < 0 || d.MRR < 0 || d.Top1 < 0 || d.FalsePositiveRate > 0) {
 			failures = append(failures, name+" quality")
 		}
 		if maxP95 >= 0 && (d.PreviousP95ms <= 0 || d.P95ms > d.PreviousP95ms*float64(maxP95)/100) {
@@ -110,6 +89,12 @@ func (r *report) compare(path string) error {
 			return bad
 		}
 		change := delta{Recall: m.Recall - p.Recall, MRR: m.MRR - p.MRR, Top1: m.Top1 - top(p, 1), P95ms: m.P95ms - p.P95ms, PreviousP95ms: p.P95ms}
+		if r.Dataset == "v7" {
+			if m.V7 == nil || p.V7 == nil || m.V7.NegativeCases != p.V7.NegativeCases {
+				return bad
+			}
+			change.FalsePositiveRate = m.V7.FalsePositiveRate - p.V7.FalsePositiveRate
+		}
 		for i, rank := range m.Ranks {
 			oldRank := p.Ranks[i]
 			if oldRank < 0 || oldRank > r.K || rank < 0 || rank > r.K {
@@ -163,6 +148,20 @@ func saveReport(path string, v any) error {
 		for _, n := range names {
 			m := r.Modes[n]
 			fmt.Fprintf(&b, "|%s|%d|%d|%.4f|%.4f|%.4f|%.4f|%.4f|%.2f|%.2f|%.2f|%.2f|\n", n, m.Valid, m.Degraded, m.Recall, m.MRR, m.Top1, m.Top3, m.Top5, m.MeanMs, m.P50ms, m.P95ms, m.P99ms)
+		}
+		if r.Dataset == "v7" {
+			fmt.Fprintf(&b, "\n%d notes · rebuild %.2f ms\n\n|Mode|Group|Found|First|Total|\n|---|---|---:|---:|---:|\n", r.Notes, r.RebuildMS)
+			for _, name := range names {
+				v := r.Modes[name].V7
+				for _, group := range append([]string{"legacy"}, syntheticGroups...) {
+					g := v.Groups[group]
+					fmt.Fprintf(&b, "|%s|%s|%d|%d|%d|\n", name, group, g.Found, g.First, g.Count)
+				}
+			}
+			for _, name := range names {
+				v := r.Modes[name].V7
+				fmt.Fprintf(&b, "\n%s · false positives %d/%d · allocated %d bytes/query\n", name, len(v.FalsePositives), v.NegativeCases, v.AllocBytesPerQuery)
+			}
 		}
 		if len(r.Delta) > 0 {
 			if _, ok := r.Delta["guided"]; !ok {

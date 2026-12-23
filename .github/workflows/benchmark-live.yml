@@ -1,0 +1,35 @@
+name: Live synthetic benchmark
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Allow paid Moark requests for the 24 synthetic examples and fixed probes
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    if: inputs.confirm && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Evaluate fixed synthetic samples
+        env:
+          MOARK_API_KEY: ${{ secrets.MOARK_API_KEY }}
+        run: ./scripts/benchmark.sh --live --rerank --reuse-query --output "$RUNNER_TEMP/live.json" > /dev/null
+      - uses: actions/upload-artifact@v6
+        with:
+          name: live-synthetic-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/live.json
+          if-no-files-found: error
+          retention-days: 14

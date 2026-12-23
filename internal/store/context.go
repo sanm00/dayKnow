@@ -7,12 +7,15 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 type ContextOptions struct {
 	// Hybrid permits sending Task to the embedding endpoint. Rerank also
 	// permits sending Task and independently authorized snippets for ranking.
 	Hybrid, Rerank bool
+	// Smart selects local-first routing with explicit per-call limits.
+	Smart *SmartPolicy
 	// UsePolicy opts into the configured agent retrieval mode for this task.
 	UsePolicy bool
 	Filter    NoteFilter
@@ -28,6 +31,7 @@ type Citation struct {
 	Source   string `json:"source"`
 }
 type ContextResult struct {
+	Decision        *Decision  `json:"decision,omitempty"`
 	Mode            string     `json:"mode,omitempty"`
 	Warnings        []string   `json:"warnings,omitempty"`
 	Sources         []Citation `json:"sources,omitempty"`
@@ -39,13 +43,20 @@ type ContextResult struct {
 func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResult, error) {
 	var result ContextResult
 	if o.UsePolicy {
-		if o.Hybrid || o.Rerank {
+		if o.Hybrid || o.Rerank || o.Smart != nil {
 			return result, ErrInvalid
 		}
-		o.Hybrid, o.Rerank = s.Config.Agent.Modes()
+		if s.Config.Agent.Retrieval == "smart" {
+			o.Smart = &SmartPolicy{AllowHybrid: true, AllowRerank: true}
+		} else {
+			o.Hybrid, o.Rerank = s.Config.Agent.Modes()
+		}
 		if !o.Hybrid {
 			result.Mode = "keyword"
 		}
+	}
+	if o.Smart != nil && (o.Hybrid || o.Rerank || o.Smart.AllowRerank && !o.Smart.AllowHybrid) {
+		return result, ErrInvalid
 	}
 	if o.Limit < 0 || o.Limit > 10000 || o.Budget < 0 || o.Tokens < 0 || o.Rerank && !o.Hybrid || o.Hybrid && strings.TrimSpace(o.Task) == "" {
 		return ContextResult{}, ErrInvalid
@@ -56,6 +67,8 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 	if o.Budget == 0 {
 		o.Budget = s.Config.Budget
 	}
+	// Filter before ranking and truncation, including vector candidates.
+	o.Filter.CurrentOnly = true
 	all, e := s.List(ctx, "", false)
 	if e != nil {
 		return ContextResult{}, e
@@ -102,12 +115,20 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 		}
 	}
 	if o.Task == "" {
+		if o.Smart != nil {
+			result.Mode = "keyword"
+		}
 		for _, n := range all {
 			add(n)
 		}
 	} else {
 		var hits []Hit
-		if o.Hybrid {
+		if o.Smart != nil {
+			var ranked Results
+			ranked, e = s.Smart(ctx, SearchOptions{Query: o.Task, Filter: o.Filter, Limit: o.Limit}, *o.Smart)
+			result.Mode, result.Warnings, result.Decision = ranked.Mode, ranked.Warnings, ranked.Decision
+			hits = ranked.Items
+		} else if o.Hybrid {
 			var ranked Results
 			ranked, e = s.Hybrid(ctx, SearchOptions{Query: o.Task, Filter: o.Filter, Limit: o.Limit}, o.Rerank)
 			result.Mode, result.Warnings = ranked.Mode, ranked.Warnings
@@ -123,10 +144,13 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 			documents[all[i].identity()] = &all[i]
 		}
 		for _, h := range hits {
+			if h.ExampleFor != "" {
+				continue // Keep a single citation for the primary passage.
+			}
 			n := h.Note
 			n.Content = h.Snippet
-			if doc := documents[n.identity()]; !o.Hybrid && doc != nil && doc.Revision == n.Revision && strings.HasPrefix(h.Snippet, "#") {
-				n.Content = sectionSummary(doc.Content, h.Snippet)
+			if doc := documents[n.identity()]; !o.Hybrid && (o.Smart == nil || result.Mode == "keyword") && doc != nil && doc.Revision == n.Revision {
+				n.Content = passageSummary(doc.Content, h.Snippet)
 			}
 			add(n)
 		}
@@ -139,8 +163,12 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 			break
 		}
 		// Recheck pinned and file-linked notes after waiting for remote search.
-		if o.Hybrid {
-			current, err := s.Get(ctx, n.ID, n.Scope)
+		if o.Hybrid || o.Smart != nil {
+			one, err := s.Owner(n)
+			if err != nil {
+				continue
+			}
+			current, err := one.Get(ctx, n.ID, n.Scope)
 			if ctx.Err() != nil {
 				return ContextResult{}, ctx.Err()
 			}
@@ -193,4 +221,97 @@ func sectionSummary(body, heading string) string {
 		}
 	}
 	return heading
+}
+
+// Expand the matched line in the verified revision, preserving the actual hit.
+// A command signature often precedes its explanation in the next paragraph.
+func passageSummary(body, snippet string) string {
+	if strings.HasPrefix(snippet, "#") {
+		return sectionSummary(body, snippet)
+	}
+	needle := strings.Trim(snippet, "… \t\n")
+	if needle == "" || !strings.Contains(body, "\n") {
+		return snippet
+	}
+	pos := strings.Index(body, needle)
+	if pos < 0 {
+		return snippet
+	}
+	start := strings.LastIndexByte(body[:pos], '\n') + 1
+	line, rest, _ := strings.Cut(body[start:], "\n")
+	if utf8.RuneCountInString(line) > 640 {
+		return snippet
+	}
+	line = strings.TrimSpace(line)
+	// Keep the enclosing heading for examples, ignoring comments inside fences.
+	if heading := exampleHeading(body[:start]); heading != "" {
+		line = heading + "\n" + line
+	}
+	// Keep a short introductory sentence together with its complete
+	// fenced example. Never cross another heading to fill the budget.
+	if utf8.RuneCountInString(line) < 160 && (strings.HasSuffix(line, ":") || strings.HasSuffix(line, "：")) {
+		block := strings.TrimSpace(rest)
+		// Include the first few steps of a procedure together. A single
+		// prerequisite or warning can omit the action altogether.
+		if strings.HasPrefix(block, "1. ") {
+			steps := line
+			for i, step := range strings.SplitN(block, "\n", 4) {
+				if i == 3 || !strings.HasPrefix(step, fmt.Sprintf("%d. ", i+1)) || len(steps)+len(step) >= 600 {
+					break
+				}
+				steps += "\n" + step
+			}
+			if steps != line {
+				return steps
+			}
+		}
+		if strings.HasPrefix(block, "```") || strings.HasPrefix(block, "~~~") {
+			if end := strings.Index(block, "\n"+block[:3]); end >= 0 && end <= 600 {
+				return line + "\n" + block[:end+4]
+			}
+		}
+	}
+	if utf8.RuneCountInString(line) < 110 || strings.HasPrefix(line, "`") && strings.HasSuffix(line, "`") {
+		for next := range strings.SplitSeq(rest, "\n") {
+			next = strings.TrimSpace(next)
+			if next == "" {
+				continue
+			}
+			if strings.HasPrefix(next, "#") || strings.HasPrefix(next, "```") || strings.HasPrefix(next, "~~~") {
+				break
+			}
+			text := []rune(next)
+			line += "\n" + string(text[:min(len(text), 200)])
+			break
+		}
+	}
+	return line
+}
+
+// exampleHeading returns a short heading only for a hit inside a fenced block.
+func exampleHeading(before string) string {
+	heading, fence := "", ""
+	for raw := range strings.SplitSeq(before, "\n") {
+		line := strings.TrimSpace(raw)
+		if fence != "" {
+			if strings.HasPrefix(line, fence) && strings.Trim(line, fence[:1]) == "" {
+				fence = ""
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+			fence = line[:len(line)-len(strings.TrimLeft(line, line[:1]))]
+			continue
+		}
+		if strings.HasPrefix(line, "#") {
+			rest := strings.TrimLeft(line, "#")
+			if len(line)-len(rest) <= 6 && strings.HasPrefix(rest, " ") {
+				heading = line
+			}
+		}
+	}
+	if fence != "" && utf8.RuneCountInString(heading) <= 100 {
+		return heading
+	}
+	return ""
 }

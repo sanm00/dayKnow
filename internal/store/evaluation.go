@@ -13,6 +13,9 @@ func (s *Store) VectorSearch(ctx context.Context, o SearchOptions) (Results, err
 	if o.Limit < 1 || o.Limit > 10000 || o.Query == "" {
 		return Results{}, ErrInvalid
 	}
+	if reason := s.localQueryReason(o); reason != "" {
+		return s.localFallback(ctx, o, reason)
+	}
 	notes, err := s.List(ctx, o.Scope, false)
 	if err != nil {
 		return Results{}, err

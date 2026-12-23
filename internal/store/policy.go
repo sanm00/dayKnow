@@ -1,0 +1,96 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/sanm00/dayKnow/internal/config"
+	"github.com/sanm00/dayKnow/internal/search"
+)
+
+// Read once per write transaction so a long-running MCP server observes
+// policy changes without letting callers choose a policy in their proposal.
+func (s *Store) reviewPolicy() (config.Review, error) {
+	raw, err := os.ReadFile(filepath.Join(s.home, "config.yaml"))
+	if err != nil {
+		return config.Review{}, err
+	}
+	cfg, err := config.Parse(raw)
+	if err != nil {
+		return config.Review{}, fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	return cfg.Review, nil
+}
+
+func sameProposal(a, b Proposal) bool {
+	return a.Title == b.Title && a.Type == b.Type && a.Scope == b.Scope && a.Content == b.Content &&
+		a.Task == b.Task && a.Commit == b.Commit && a.ReviewAfter == b.ReviewAfter && a.Pinned == b.Pinned &&
+		slices.Equal(a.Tags, b.Tags) && slices.Equal(a.Files, b.Files)
+}
+
+func titleKey(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
+
+func risk(p config.Review, n Note) string {
+	for _, tag := range n.Tags {
+		for _, required := range p.RequiredTags {
+			if strings.EqualFold(strings.TrimPrefix(strings.TrimSpace(tag), "#"), strings.TrimPrefix(strings.TrimSpace(required), "#")) {
+				return "required_tag"
+			}
+		}
+	}
+	if search.ProtectedTags(n.Tags) {
+		return "protected_tag"
+	}
+	if p.DetectSensitive && (search.Sensitive(n.Title) || search.Sensitive(n.Content) || search.Sensitive(n.Task) || search.Sensitive(n.Type) || search.Sensitive(n.Commit) || slices.ContainsFunc(n.Tags, search.Sensitive) || slices.ContainsFunc(n.Files, search.Sensitive)) {
+		return "sensitive"
+	}
+	return ""
+}
+
+func reviewDecision(p config.Review, n Note, old *Note, conflict bool) string {
+	switch p.Mode {
+	case "auto":
+		return "auto"
+	case "smart":
+		if reason := risk(p, n); reason != "" {
+			return reason
+		}
+		if old != nil {
+			if old.Status == "rejected" {
+				return "resubmission"
+			}
+			if n.Origin != "cli" {
+				if reason := risk(p, *old); reason != "" {
+					return reason
+				}
+				if old.Origin != n.Origin || old.ReviewReason == "human_approved" {
+					return "maintained_note"
+				}
+			}
+		}
+		if p.DetectConflict && conflict {
+			return "title_conflict"
+		}
+		return "low_risk"
+	default:
+		return "manual"
+	}
+}
+
+func (s *Store) submitLocked(ctx context.Context, key string, n Note, replace bool, p config.Review, old *Note, conflict bool) (Note, error) {
+	n.ReviewMode = p.Mode
+	n.ReviewReason = reviewDecision(p, n, old, conflict)
+	saved, err := s.saveDraft(key, n, replace)
+	if err != nil || (saved.ReviewReason != "auto" && saved.ReviewReason != "low_risk") {
+		return saved, err
+	}
+	if err = s.publishLocked(ctx, saved, p.KeepHistory); err != nil {
+		return saved, err
+	}
+	saved.setStatus("published")
+	return saved, nil
+}

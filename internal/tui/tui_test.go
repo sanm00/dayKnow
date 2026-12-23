@@ -15,6 +15,9 @@ func TestBrowser(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	if err := db.UpdateConfig(ctx, "review.mode", "manual"); err != nil {
+		t.Fatal(err)
+	}
 	m := &model{ctx: ctx, db: db, opts: opts, plain: true}
 	defer func() { m.db.Close() }()
 	n, e := db.Propose(ctx, store.Proposal{Scope: "global", Content: "# DayKnow\n" + strings.Repeat("example\n", 50)})

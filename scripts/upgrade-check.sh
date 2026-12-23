@@ -2,6 +2,7 @@
 # Exercise the Homebrew-pinned source revision without touching user data.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+dk=${1:-bin/dk}
 revision=$(sed -n 's/.*revision: "\([0-9a-f]*\)".*/\1/p' Formula/dayknow.rb)
 [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
 tmp=$(mktemp -d)
@@ -14,13 +15,14 @@ git archive "$revision" | tar -xf - -C "$tmp/old"
 "$tmp/previous" init
 printf '# Upgrade\nSynthetic note\n' | "$tmp/previous" add - --scope global --json > "$tmp/draft.json"
 cp "$DAYKNOW_HOME/config.yaml" "$tmp/original"
-bin/dk init
+"$dk" init
 cmp "$DAYKNOW_HOME/config.yaml" "$tmp/original"
-bin/dk doctor
-bin/dk backup "$tmp/backup"
-bin/dk restore "$tmp/backup" "$tmp/restored"
+[[ "$("$dk" config review.mode)" == smart ]]
+"$dk" doctor
+"$dk" backup "$tmp/backup"
+"$dk" restore "$tmp/backup" "$tmp/restored"
 for home in "$DAYKNOW_HOME" "$tmp/restored"; do
-  bin/dk review --default --home "$home" --json > "$tmp/check.json"
+  "$dk" review --default --home "$home" --json > "$tmp/check.json"
   python3 - "$tmp" <<'PY'
 import json, sys
 from pathlib import Path
@@ -29,5 +31,5 @@ draft=json.loads((path/"draft.json").read_text())["data"]
 rows=json.loads((path/"check.json").read_text())["data"]
 assert len(rows)==1 and rows[0]["id"]==draft["id"]
 PY
-  bin/dk doctor --home "$home"
+  "$dk" doctor --home "$home"
 done

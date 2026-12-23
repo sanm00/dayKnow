@@ -1,0 +1,172 @@
+access 访问
+account 账户 帐号 账号
+alert alarm 告警 警报
+api 接口
+application 应用
+approve approval 批准 审批
+archive 归档
+artifact 产物
+audit 审计
+authentication 认证
+authorization 授权
+backlog 堵塞 积压
+backoff 退避
+backup 备份
+batch 批量 批次
+branch 分支
+buffer buffering 缓冲
+build 构建
+cache cached caching 缓存
+callback 回调
+cancel cancellation canceled cancelled 取消
+certificate 证书
+change changed 变更 更改
+checkout 检出
+chinese 中文 汉字
+client 客户端
+cluster 集群
+color colour 颜色
+column 列名
+combine combining combined 组合
+commit 提交
+common shared share 共享 共用
+compare comparison 对比 比较
+compress compression 压缩
+configuration config 配置
+conflict 冲突
+connect connection 连接 建连
+container 容器
+coordinate coordinated coordination 协调
+count counts 计数 篇数
+credential 凭证
+database 数据库
+deadline 期限
+deadlock 死锁
+delay lag latency 延迟
+delete deleted removed 删除 误删 删掉
+dependency 依赖
+deployment deploy 部署
+directory 目录
+disable disabled 禁止 禁用
+discovery 发现
+disk 磁盘
+domain 域名
+download 下载
+editor 编辑器
+encryption encrypted 加密
+endpoint 端点
+environment 环境
+error 错误 报错
+event 事件
+expiration expire expired expiry 过期 到期
+export 导出
+extract extraction 解压
+failover 故障转移
+failure failed 失败
+file 文件
+follow followed following 跟随
+health 健康
+healthcheck 健康检查
+history 历史
+host 主机
+idempotency 幂等性
+identifier id 标识符
+image 镜像
+import 导入
+index 索引
+installation install 安装
+invalidate invalidation stale 失效
+job task 任务
+key 密钥
+leak leaked 泄漏 泄露 外泄
+limit cap restrict 限制 上限 至多 最多
+lock 锁定 写锁
+log 日志
+login 登录
+memory 内存
+merge merging 合并
+message 消息
+metadata 元数据
+migration migrate 迁移
+mobile phone 移动端 手机
+model 模型
+monitor monitoring 监控
+network 网络
+node 节点
+note 笔记
+optimization optimize 优化
+order ordering 顺序 排序
+override overrides 覆盖 优先于
+package 软件包
+payment 支付
+permission permissions privilege 权限
+personal 个人 私人
+pin pinning 固定
+pipeline 流水线
+pool 连接池
+port 端口
+preview 预览
+private privately 私下 私密
+process 进程
+query 查询
+queue 队列
+quota 配额
+rate 速率
+readiness 就绪
+rebase 变基
+rebuild rebuilding 重建
+record 记录
+refresh 刷新
+registry 注册中心 仓库
+release 发布
+reload 重载
+rename renaming 重命名 改名
+renew renewal 续期
+repeat repeated repeating 重复
+replay 重放
+replication replicate 复制
+reply response 答复
+report 报告
+request 请求
+resolution resolve 解析
+resource 资源
+restart 重启
+restore recover recovery restoring 恢复 还原 找回
+retain 保留
+retry 重试
+revision 修订
+rollback 回滚 回退
+rotate rotation 轮转 轮换
+route routing 路由
+schedule scheduler scheduling 调度 定时
+schema 表结构
+search 搜索 检索
+security 安全
+send 发送 发出
+server 服务器
+service 服务
+session 会话
+shard sharding 分片
+shutdown 关闭 关机
+snapshot 快照
+space 空间
+storage 存储
+stream 流式
+subscription subscribe 订阅
+table 数据表
+throttle throttling 限流 429 速率上限
+timeout 超时
+token 令牌
+trace tracing 追踪 跟踪
+traffic 流量
+transaction 事务
+update 更新
+upload 上传
+validation validate 校验
+variable 变量
+vector 向量
+verify verification 验证
+version 版本
+warming 预热
+worker 工作进程
+worktree 工作树

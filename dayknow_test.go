@@ -25,10 +25,20 @@ func repo(t *testing.T) string {
 	check(t, exec.Command("git", "init", "-q", d).Run())
 	return d
 }
+func manualLibrary(t *testing.T, home string) {
+	t.Helper()
+	s, err := store.Open(t.Context(), dk.Options{Home: home}, false)
+	check(t, err)
+	defer s.Close()
+	check(t, s.UpdateConfig(t.Context(), "review.mode", "manual"))
+}
+
 func TestProjectMemory(t *testing.T) {
 	ctx := t.Context()
 	o := dk.Options{Home: t.TempDir(), WorkDir: repo(t)}
 	check(t, dk.Init(ctx, o))
+	manualLibrary(t, o.Home)
+
 	c, e := dk.Open(ctx, o)
 	check(t, e)
 	defer c.Close()
@@ -94,6 +104,7 @@ func TestScopesAndRebuild(t *testing.T) {
 	o := dk.Options{Home: t.TempDir(), WorkDir: t.TempDir()}
 	s, e := store.Open(ctx, o, true)
 	check(t, e)
+	check(t, s.UpdateConfig(ctx, "review.mode", "manual"))
 	if _, e = s.Propose(ctx, dk.Proposal{Content: "outside"}); !errors.Is(e, dk.ErrInvalid) {
 		t.Fatal(e)
 	}
@@ -132,6 +143,7 @@ func TestLifecycle(t *testing.T) {
 	o := dk.Options{Home: t.TempDir()}
 	s, e := store.Open(ctx, o, true)
 	check(t, e)
+	check(t, s.UpdateConfig(ctx, "review.mode", "manual"))
 	defer s.Close()
 	c, e := dk.Open(ctx, o)
 	check(t, e)
@@ -175,10 +187,29 @@ func TestLifecycle(t *testing.T) {
 	}
 }
 
+func TestPrivateUpdateWithImplicitScope(t *testing.T) {
+	ctx := t.Context()
+	o := dk.Options{Home: t.TempDir(), IncludePersonal: true}
+	s, e := store.Open(ctx, o, true)
+	check(t, e)
+	check(t, s.UpdateConfig(ctx, "review.mode", "manual"))
+	defer s.Close()
+	n, e := s.Propose(ctx, store.Proposal{Scope: "personal", Content: "fixture"})
+	check(t, e)
+	check(t, s.Approve(ctx, n))
+	c, e := dk.Open(ctx, o)
+	check(t, e)
+	defer c.Close()
+	if _, e = c.ProposeUpdate(ctx, n.ID, n.Revision, dk.Proposal{Content: "replacement"}); !errors.Is(e, dk.ErrInvalid) {
+		t.Fatal(e)
+	}
+}
+
 func TestContextBudget(t *testing.T) {
 	ctx := t.Context()
 	s, e := store.Open(ctx, store.Options{Home: t.TempDir()}, true)
 	check(t, e)
+	check(t, s.UpdateConfig(ctx, "review.mode", "manual"))
 	defer s.Close()
 	for _, date := range []string{"2001-01-01", ""} {
 		n, e := s.Propose(ctx, store.Proposal{Scope: "global", Title: "pinned " + date, Content: strings.Repeat("中文", 100), Pinned: true, ReviewAfter: date})
@@ -197,6 +228,7 @@ func TestConcurrentRevisions(t *testing.T) {
 	opts := dk.Options{Home: t.TempDir()}
 	s, e := store.Open(ctx, opts, true)
 	check(t, e)
+	check(t, s.UpdateConfig(ctx, "review.mode", "manual"))
 	defer s.Close()
 	n, e := s.Propose(ctx, dk.Proposal{Content: "hello", Scope: "global"})
 	check(t, e)
@@ -232,6 +264,9 @@ func BenchmarkKeyword(b *testing.B) {
 		b.Fatal(e)
 	}
 	defer s.Close()
+	if err := s.UpdateConfig(ctx, "review.mode", "manual"); err != nil {
+		b.Fatal(err)
+	}
 	for range 20 {
 		n, e := s.Propose(ctx, dk.Proposal{Content: "SQLite 中文检索", Scope: "global"})
 		if e != nil {
@@ -282,6 +317,8 @@ func TestExplicitSpaces(t *testing.T) {
 	home, repoA, repoB := t.TempDir(), repo(t), repo(t)
 	t.Chdir(repoA)
 	check(t, dk.Init(ctx, dk.Options{Home: home}))
+	manualLibrary(t, home)
+
 	open := func(global bool, spaces ...string) *store.Store {
 		s, err := store.Open(ctx, dk.Options{Home: home, Spaces: spaces, IncludeDefault: global}, false)
 		check(t, err)
@@ -376,6 +413,8 @@ func TestTaskMemoryAcrossSessions(t *testing.T) {
 	if e := dk.Init(ctx, opts); e != nil {
 		t.Fatal(e)
 	}
+
+	manualLibrary(t, opts.Home)
 	open := func() *dk.Client {
 		c, e := dk.Open(ctx, opts)
 		if e != nil {

@@ -16,6 +16,14 @@ type Usage struct {
 // must never cause a paid request to be retried.
 func (s *Store) TrackUsage(ctx context.Context) context.Context {
 	return remote.Observe(ctx, func(path string, tokens int, reported bool, elapsed time.Duration) {
+		if d, _ := ctx.Value(decisionKey{}).(*Decision); d != nil {
+			switch path {
+			case "/embeddings":
+				d.EmbeddingRequests++
+			case "/rerank":
+				d.RerankRequests++
+			}
+		}
 		_, _ = s.db.ExecContext(ctx, `INSERT INTO request_time VALUES(?,1,?) ON CONFLICT(endpoint) DO UPDATE SET calls=calls+1,elapsed_ms=elapsed_ms+excluded.elapsed_ms`, path, float64(elapsed)/1e6)
 		_, _ = s.db.ExecContext(ctx, `INSERT INTO usage_counts VALUES (?,1,?,?)
  ON CONFLICT(endpoint) DO UPDATE SET requests=requests+1,reported=reported+excluded.reported,tokens=tokens+excluded.tokens`, path, reported, tokens)
