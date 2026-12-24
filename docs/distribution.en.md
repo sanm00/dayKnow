@@ -24,7 +24,7 @@ export PATH="$HOME/.local/bin:$PATH"
 dk --version
 ```
 
-Add the `export` line to your shell startup file for new terminals. Install before running `dk agent install` because client registrations store the executable's absolute path.
+Add the `export` line to your shell startup file for new terminals. If the MCP client does not inherit your shell PATH, use the absolute path from `command -v dk` in its [configuration](agents.en.md#mcp-stdio).
 
 ## Homebrew
 
@@ -54,7 +54,7 @@ For example, on Linux x86-64 run the following from the download directory.
 
 ```sh
 stage=$(mktemp -d)
-tar -xzf dayknow_1.1.0_linux_amd64.tar.gz -C "$stage"
+tar -xzf dayknow_1.2.0_linux_amd64.tar.gz -C "$stage"
 mkdir -p "$HOME/.local/bin"
 install -m 755 "$stage/dk" "$HOME/.local/bin/dk"
 "$HOME/.local/bin/dk" --version
@@ -62,9 +62,9 @@ install -m 755 "$stage/dk" "$HOME/.local/bin/dk"
 
 ## Release with GitHub Actions
 
-1. Merge the candidate code and documentation into `main`. Open **Actions → Release → Run workflow**, select `main` and enter the `version` from `dayknow.go`, such as `1.1.0`, without a leading `v`.
+1. Merge the candidate code and documentation into `main`. Open **Actions → Release → Run workflow**, select `main` and enter the `version` from `dayknow.go`, such as `1.2.0`, without a leading `v`.
 2. Leave `publish` unchecked to rehearse. Review the test and distribution results. The archives and checksums are available under Artifacts for seven days. A rehearsal creates no tag or release.
-3. Complete the real project checks in the [roadmap](../ROADMAP.en.md). Remove the unreleased markers from both changelogs so the release heading reads `## 1.1.0`. Merge into `main`, run Release again, confirm the version and check `publish`. This run repeats the checks on its own commit. On success it creates the `v1.1.0` tag and a GitHub Release with all four archives and `SHA256SUMS`. No local packaging or advance tagging is needed.
+3. Complete the real project checks in the [roadmap](../ROADMAP.en.md). Remove the unreleased markers from both changelogs so the release heading reads `## 1.2.0`. Merge into `main`, run Release again, confirm the version and check `publish`. This run repeats the checks on its own commit. On success it creates the `v1.2.0` tag and a GitHub Release with all four archives and `SHA256SUMS`. No local packaging or advance tagging is needed.
 
 ### Distribution checks
 

@@ -30,3 +30,5 @@ MCP 的 `get_context` 和 `search_knowledge` 支持按 `task` 任务 ID、`commi
 ## 审核回执
 
 写入时读取库级 `review.mode`。未设置时使用 `smart`。`auto` 允许直接发布。只有 `status=published` 表示当前版本已生效。`review_required=true` 时报告 `review_reason`、空间和 ID，请用户处理。Agent 不得自行更改策略或审批。来源、审核状态由存储层确定，MCP 不开放策略修改、审批、回滚、删除或授权。
+
+可写 MCP 连接会在初始化时给出知识沉淀指引。任务结束时，在已获准的范围内保存用户要求记录的内容或已验证的可复用结论。先查重，报告回执的 `action`（新建、更新或重复）。同名冲突时核实版本，不强行覆盖。发布可能触发已获授权的自动向量化，发布回执不能证明向量已就绪。

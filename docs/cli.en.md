@@ -38,7 +38,13 @@ Global by default for `dk`, `ls`, `search`, `show`, `review`, `stats` and `statu
 
 `--home DIR` overrides `DAYKNOW_HOME` and the default path `~/.dayknow`. When trying a policy in an isolated library, select the same library on each call.
 
-Use `-h/--help` and `-v/--version` for help and version. `--json` keeps full IDs for automation. Unique hexadecimal prefixes of 8 to 32 characters work in the terminal. Extend ambiguous IDs. Use `--quiet` for compact lists, search results and hidden index progress. `--verbose` prints command and scope to stderr and explains searches. Choose one. `--no-color` and `NO_COLOR` disable styling.
+### Short ID conflicts and terminal output
+
+Use `-h/--help` and `-v/--version` for help and version. `--json` keeps full IDs for automation. For a short ID conflict, use `dk ls --json` to get the full ID. Unique hexadecimal prefixes of 8 to 32 characters work in the terminal. Extend ambiguous IDs. Use `--quiet` for compact lists, search results and hidden index progress. `--verbose` prints command and scope to stderr and explains searches. Choose one. `--no-color` and `NO_COLOR` disable styling.
+
+### JSON error fields and exit codes
+
+Scripts should check `ok` first. On a successful submission read `data.action` and `data.status`. Check `dk stats --vectors --json` separately for vector progress. A failed chunk leaves the publication intact.
 
 JSON envelopes contain `schema_version`, `ok`, `data` and `warnings`. Check `error.code` and `error.message` on failure. Exit codes are 0 success including empty or degraded results, 1 runtime or partial failure, 2 invalid arguments, 3 missing or invisible, 4 conflict. MCP uses stdio.
 
@@ -66,6 +72,7 @@ List, read or set configuration. Store only key variable names.
 dk config limit 10
 dk config budget 1500
 dk config review.mode smart
+dk config index.embedding.mode smart
 dk config search.mode smart
 dk config search.smart.auto_rerank true
 dk config agent.retrieval smart
@@ -87,6 +94,11 @@ dk config remote.enabled true
 These settings come from the [recommended example](../examples/config.yaml). Review, search and Agent retrieval default to `smart`. Explicit settings take priority. `display.language` selects zh or en for search summaries. Other prompts remain in Chinese. Color accepts auto or never. `search.mode` sets the default for `dk search` and accepts keyword, vector, hybrid, rerank, auto or smart. `dk search --use-policy` remains compatible. Explicit modes and `--exact` take priority.
 
 ```yaml
+index:
+  embedding:
+    mode: smart
+    async: true
+    retry: 3
 review:
   mode: smart
 search:
@@ -195,7 +207,7 @@ dk sync --global --dry-run
 dk duplicates --global --json
 ```
 
-Omitting selectors syncs default only. `--global` skips spaces without plans and excludes personal unless explicitly added. `missing` identifies tracked files absent since the last successful scan. Older plans start tracking on their next successful non-preview run. An inaccessible root is an error. Paths are stored locally and appear in reports. Sync never requests embeddings. Once approved, unchanged chunks of the same authorized note and model reuse vectors. Run `dk index -space web --embed` for pending chunks.
+Omitting selectors syncs default only. `--global` skips spaces without plans and excludes personal unless explicitly added. `missing` identifies tracked files absent since the last successful scan. Older plans start tracking on their next successful non-preview run. An inaccessible root is an error. Paths are stored locally and appear in reports. New publications on non-preview syncs follow the embedding policy. Once approved, unchanged chunks of the same authorized note and model reuse vectors. Run `dk index -space web --embed` for pending chunks.
 
 ## dk duplicates
 
@@ -204,6 +216,10 @@ Omitting selectors syncs default only. `--global` skips spaces without plans and
 Group published notes with byte-identical bodies across selected spaces. The default is global. This command returns IDs, titles and sources without merging or deleting anything.
 
 ## Publication policy
+
+Under `review.mode=smart`, ordinary submissions are matched within one space. Matching tasks and metadata reuse the receipt across changes to line endings, final newlines and tag or file order. Body case and indentation matter. Check `action` for `created`, `updated` or `duplicate` and `status` for actual publication.
+
+With conflict detection and history enabled, a unique, current, low-risk note with the same title, origin and metadata can be extended in place. Preserve the full text and append on a new line. Match the task ID or, for notes without tasks, retain a matching Markdown top-level heading and existing body. The new revision keeps the ID and records `base_revision`. Pinned, imported and human-approved notes are excluded from implicit extensions. Divergent submissions, ambiguous titles and conflicting values for simple configuration keys go to review. Rules cannot detect every semantic contradiction. To replace text, read the current note and submit its ID and revision explicitly.
 
 Use `dk config review.mode` or `dk status` to inspect the policy. The default is `smart` for all libraries. Use `dk config review.mode manual` to hold submissions, `dk config review.mode smart` for local checks or `dk config review.mode auto` for immediate publication. Changing the setting leaves pending drafts untouched. Retrieval settings are independent.
 
@@ -218,7 +234,7 @@ review:
 
 - Smart applies to new notes, revisions, imports and sync. `detect_sensitive` checks for likely credentials, email addresses and similar values. Detection can miss data or flag safe text. It performs no redaction. `detect_conflict` checks for different bodies under the same case-folded, whitespace-normalized title in one space. Semantic contradictions can go undetected.
 - `dk config review.required_tags '["review-required","critical"]'` replaces the review tag list. Matching ignores case and an initial `#`. Protected tags apply independently. Resubmissions after rejection and automated edits to human-maintained notes or notes from another source require review. Unknown legacy authorship counts as human-maintained.
-- Auto includes flagged content. Use it only with trusted writers. All modes enforce revision and pending draft checks. Outbound grants and sensitive data protection still apply. Ordinary writes stay offline. Authorized notes published by `import --embed` may be sent immediately.
+- Auto includes flagged content. Use it only with trusted writers. All modes enforce revision and pending draft checks. Outbound grants and sensitive data protection still apply. Publication follows the separate embedding policy. Authorized notes published by `import --embed` may be sent immediately.
 - Inspect `status`, `review_mode`, `review_reason`, `review_required` and `next_action`. Smart and auto reuse receipts for identical submissions. For imports and sync inspect individual `items`. Previews, failures and missing inputs have no publication receipt.
 - `--approve-all` is limited to unchanged, trusted CLI imports created in manual mode. Review flagged smart drafts individually.
 
@@ -274,6 +290,8 @@ Use `--tags sensitive` to keep a note out of remote embedding and reranking, eve
 
 New libraries start with keyword search. Shortcuts are `--keyword`, `--vector`, `--hybrid` and `--rerank`. Rerank includes hybrid. Remote modes allow sending the query and reranking uses separately authorized snippets only. Check actual mode and warnings.
 
+### Disabling spelling corrections and adjusting search results
+
 `--exact` limits matching to strict keywords. `--no-typo` disables local spelling corrections. `--snippet N` limits snippets (default 240), `--rerank-candidates N` controls rerank candidates (2–100, default 20) and `--explain` shows mode and fallback. Results display sources and sections. JSON v2 keeps full IDs. List and search support `--tags`, `--type`, `--task`, `--commit`, `--files`, `--lang` and `--offset N`. Match all tags, any file and a commit prefix. The zh/en heuristic detects Han characters in titles or text and can misclassify mixed-language documents.
 
 Local keyword searches correct a single unambiguous English word from visible titles or tags. “How to use DayKnow” prioritizes introductory sections. JSON preserves `meta.query` and `meta.effective_query`. `--exact` skips both changes. Highlighting only affects terminal output. Remote modes may send the original query and authorized excerpts even without `--use-policy`.
@@ -304,9 +322,15 @@ For `dk context` and the SDK, `agent.tokens` defaults to 2000 estimated tokens. 
 
 ## dk index
 
+Publication immediately updates local full-text search. With remote access and a space grant, newly published revisions can be embedded automatically and incur charges. The default `index.embedding.mode` is `smart`. Set `manual` to turn off automatic work. See [modes, retries and asynchronous processing](remote.en.md#space-grants-and-automatic-embedding).
+
+In `dk stats --vectors --json`, `pending_chunks` includes all authorized missing chunks. The subset with recorded failures is `failed_chunks`.
+
 `dk index [--dry-run] [--rebuild] [--embed [--failed]] [--workers N] [--batch-size N] [--rate N] [--retry=N]`
 
-Refresh or rebuild FTS. Reuse authorized vectors with --embed. Workers, batch, rate and retries default to 2, 8, 4 and 2. `dk index --global` processes default and active named spaces sequentially, without a cross-space transaction. `--dry-run` reports current progress only. `dk index --embed --failed` retries only attempted failures still authorized for the current model and revision. It excludes unsent work. Use `--embed` alone to resume everything. Cannot combine `--failed` with `--dry-run` or `--rebuild`.
+### Resuming embedding and retrying failed chunks
+
+Refresh or rebuild FTS. Reuse authorized vectors with --embed. Workers, batch, rate and retries default to 2, 8, 4 and 2. `dk index --global` processes default and active named spaces sequentially, without a cross-space transaction. `--dry-run` reports current progress only. `dk index --embed --failed` retries only attempted failures still authorized for the current model and revision. It excludes unsent work. Use `--embed` alone to resume everything. After an interruption, run `dk index -space web --embed` to reuse saved vectors and process the remaining chunks. Cannot combine `--failed` with `--dry-run` or `--rebuild`.
 
 ## dk authorize
 
@@ -340,21 +364,11 @@ Full backups include private data. Protect the destination.
 
 Restore a trusted backup into a new directory.
 
-## dk agent
-
-```sh
-dk agent list [CLIENT...] --json
-dk agent install [CLIENT...] [--space NAME | --default] [--read-only] [--dry-run]
-dk agent doctor [CLIENT...] [--space NAME | --default] [--read-only] [--json]
-```
-
-Use `codex`, `claude`, `cursor`, `vscode` (alias `copilot`) or `gemini`. Omit the names for discovery. Install and doctor default to the named space `dayknow`. Use the same flags for both commands. The unnamed library (`--default`) is read-only. User configuration applies across projects. See [batch setup](agents.en.md#batch-setup).
-
-All commands support `--json`. A partial failure returns a nonzero exit status with per-client `status` and `next_action` in `data.clients`. A successful handshake checks the local tool list. Client approvals remain `unverified`.
-
 ## dk mcp
 
-`dk mcp [SPACE...] [--read-only] [--allow-hybrid] [--allow-rerank] [--allow-personal]`
+Configure your [MCP stdio client](agents.en.md#mcp-stdio) to launch `dk mcp`. Only a single named space permits submissions.
+
+`dk mcp [--space NAME ... | --default | --global] [--personal] [--read-only] [--allow-hybrid] [--allow-rerank] [--allow-personal]`
 
 Default storage only unless selected. Multi-space and private sessions are read-only. Private access requires both --personal and --allow-personal. Rerank also needs --allow-hybrid. Each tool call must opt in to remote modes. No approval, deletion or permission tools.
 

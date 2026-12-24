@@ -255,8 +255,13 @@ func (s *Store) Import(ctx context.Context, paths []string, o ImportOptions) (Im
 	}
 	if o.DryRun {
 		e = run()
-	} else {
+	} else if o.Embed {
 		e = s.mutate(ctx, run)
+	} else {
+		e = s.publishing(ctx, func(view *Store) error {
+			b.store = view
+			return run()
+		})
 	}
 	if e == nil {
 		for _, n := range b.published {

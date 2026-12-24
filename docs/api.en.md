@@ -204,7 +204,7 @@ MCP `get_context` and `search_knowledge` accept a task ID (`task`), a commit pre
 
 The [SDK adapter](../examples/devflow/memory.go) reads approved task references across explicit spaces and submits a note to one selected destination. Run `go test ./examples/devflow -run TestTaskMemory -v` for the offline workflow.
 
-`TaskMemory.Start` verifies citations. `Finish` uses `Client.ProposeTask` with a nonempty task ID. The same project, task ID and exact Markdown body share a receipt even across concurrent retries. MCP `propose_knowledge` uses this behavior when given a task. Existing metadata stays unchanged. Read the published version with `Get`. Rejected or stale matches return a conflict. Pending drafts still require review.
+`TaskMemory.Start` verifies citations. `Finish` uses `Client.ProposeTask` with a nonempty task ID. Keep the same project, task ID, metadata and exact Markdown body to reuse a receipt across concurrent retries. MCP `propose_knowledge` uses this behavior when given a task. Existing metadata stays unchanged. Read the published version with `Get`. Rejected or stale matches return a conflict. Pending drafts still require review.
 
 ## Agent acceptance checks
 
@@ -213,3 +213,5 @@ The [SDK adapter](../examples/devflow/memory.go) reads approved task references 
 ## Review receipts
 
 Writes use the library’s `review.mode`. The default is `smart`. `auto` allows immediate publication. Only `status=published` confirms publication. When `review_required=true`, report `review_reason`, the space and ID to the user. Agents must never change policy or approve submissions. Storage assigns provenance and status. MCP exposes no policy changes, approval, rollback, deletion or grants.
+
+Submission receipts distinguish `created`, `updated` and `duplicate` via `action`. Publication and vector completion are independent. Authorized spaces can embed automatically on publication. `Close()` waits for in-process jobs.

@@ -10,6 +10,7 @@
 | 0.4.0 | Terminal browsing and review |
 | 1.0.0 | API contracts, cross-platform builds, installation and release verification |
 | 1.1.0 | Space management, sync, review, retrieval validation, links and backups |
+| 1.2.0 | Incremental embedding, duplicate and conflict detection, standard MCP setup and tool guidance |
 
 See the [changelog](CHANGELOG.en.md) for delivered features and limitations.
 

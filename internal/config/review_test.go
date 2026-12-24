@@ -46,3 +46,20 @@ func TestReviewConfig(t *testing.T) {
 		t.Fatal("invalid mode was accepted")
 	}
 }
+
+func TestIndexConfig(t *testing.T) {
+	c, e := Parse([]byte("version: 1\n"))
+	if e != nil || c.Index.Embedding != (Embedding{Mode: "smart", Async: true, Retry: 3}) {
+		t.Fatal(c, e)
+	}
+	for k, v := range map[string]string{"index.embedding.mode": "invalid", "index.embedding.retry": "6", "index.embedding.async": "maybe"} {
+		if c.Set(k, v) == nil {
+			t.Fatal(k, v)
+		}
+	}
+	for _, mode := range []string{"manual", "auto", "smart"} {
+		if c.Set("index.embedding.mode", mode) != nil || c.Values()["index.embedding.mode"] != mode {
+			t.Fatal(mode)
+		}
+	}
+}

@@ -38,7 +38,13 @@ dk search "SQLite" --global --personal
 
 临时切换知识库时，`--home DIR` 优先于 `DAYKNOW_HOME` 环境变量和默认路径 `~/.dayknow`。在独立库试用审核策略时，每条命令都要选择同一个库。
 
-`-h/--help` 查看帮助，`-v/--version` 查看版本。`--json` 给自动化使用，保留完整 ID。终端可用唯一的 8 到 32 位十六进制前缀，冲突时补充字符。`--quiet` 精简列表和搜索输出并隐藏索引进度。`--verbose` 将命令和范围写到标准错误并解释搜索模式。两者互斥。`--no-color` 或 `NO_COLOR` 关闭终端样式。
+### 短 ID 冲突与终端输出
+
+`-h/--help` 查看帮助，`-v/--version` 查看版本。`--json` 给自动化使用，保留完整 ID。短 ID 冲突时，可用 `dk ls --json` 获取完整 ID。终端可用唯一的 8 到 32 位十六进制前缀，冲突时补充字符。`--quiet` 精简列表和搜索输出并隐藏索引进度。`--verbose` 将命令和范围写到标准错误并解释搜索模式。两者互斥。`--no-color` 或 `NO_COLOR` 关闭终端样式。
+
+### JSON 信封、错误字段与退出码
+
+脚本先检查 `ok`。写入成功后读取 `data.action` 与 `data.status`。向量化进度需另查 `dk stats --vectors --json`，其中的失败分块不影响已发布状态。
 
 JSON 信封包含 `schema_version`、`ok`、`data` 和 `warnings`，失败检查 `error.code`、`error.message`。退出码 0 成功（含空结果或已提示的降级），1 运行错误或部分失败，2 参数错误，3 不存在或不可见，4 版本冲突。MCP 使用 stdio 协议。
 
@@ -66,6 +72,7 @@ JSON 信封包含 `schema_version`、`ok`、`data` 和 `warnings`，失败检查
 dk config limit 10
 dk config budget 1500
 dk config review.mode smart
+dk config index.embedding.mode smart
 dk config search.mode smart
 dk config search.smart.auto_rerank true
 dk config agent.retrieval smart
@@ -87,6 +94,11 @@ dk config remote.enabled true
 以下是[推荐示例](../examples/config.yaml)的部分设置。审核、搜索和 Agent 检索默认使用 `smart`，显式设置优先。`display.language` 控制搜索摘要提示（zh、en），其余交互提示仍为中文。颜色支持 auto、never。`search.mode` 决定 `dk search` 的默认模式，可选 keyword、vector、hybrid、rerank、auto、smart。兼容 `dk search --use-policy`。显式模式或 `--exact` 优先。
 
 ```yaml
+index:
+  embedding:
+    mode: smart
+    async: true
+    retry: 3
 review:
   mode: smart
 search:
@@ -195,7 +207,7 @@ dk sync --global --dry-run
 dk duplicates --global --json
 ```
 
-省略范围只同步默认空间。`--global` 跳过无计划的空间，私人空间需显式加入。`missing` 表示上次成功扫描后消失的已跟踪文件，旧计划从下一次成功的非预览同步开始跟踪。根路径不可访问时报错。路径存于本地计划且出现在报告中。同步不会请求向量化。审核后，同一模型和获授权笔记中未变的分块可复用向量，用 `dk index -space web --embed` 处理剩余分块。
+省略范围只同步默认空间。`--global` 跳过无计划的空间，私人空间需显式加入。`missing` 表示上次成功扫描后消失的已跟踪文件，旧计划从下一次成功的非预览同步开始跟踪。根路径不可访问时报错。路径存于本地计划且出现在报告中。非预览同步中发布的新版本遵守自动向量化策略。审核后，同一模型和获授权笔记中未变的分块可复用向量，用 `dk index -space web --embed` 处理剩余分块。
 
 ## dk duplicates
 
@@ -204,6 +216,10 @@ dk duplicates --global --json
 在所选范围内按正文原始字节分组，默认检查全局已发布笔记。仅列出 ID、标题和来源，不合并或删除。
 
 ## 写入审核策略
+
+`review.mode=smart` 下，普通提交在同一空间内查重。相同任务和元数据的正文即使换行格式、末尾换行或标签与文件顺序不同，也复用原回执。正文缩进和大小写保留。新建、修订和重复分别返回 `action=created`、`updated`、`duplicate`。仍以 `status` 判断是否已发布。
+
+开启冲突检查与历史记录时，唯一同名、同来源、元数据一致、时效有效的低风险笔记可以自动追加。提交须保留原文并另起一行补充，有任务时须匹配任务 ID，无任务时须有相同的 Markdown 一级标题和原正文。新版本沿用 ID 并记录 `base_revision`。置顶、导入、人工审批过的笔记不做这种自动追加。不同结论、多项同名、追加内容中同一配置键出现不同值等情况转人工审核。规则无法识别所有语义冲突。需要改写原文时先读取当前版本，再按 ID 和版本提交修订。
 
 `dk config review.mode` 和 `dk status` 显示当前策略。未设置时统一使用 `smart`。`dk config review.mode manual` 要求逐项审核，`dk config review.mode smart` 启用本地规则，`dk config review.mode auto` 自动发布所有有效写入。切换不补发既有草稿。审核与 `search.mode`、`agent.retrieval` 相互独立。
 
@@ -218,7 +234,7 @@ review:
 
 - `smart` 检查新建、修订、导入和同步。`detect_sensitive` 检测疑似密钥、邮箱等，可能漏报或误报，不做脱敏。`detect_conflict` 在同一空间比较忽略大小写、合并空白后的标题，正文不同则送审。此规则无法识别所有语义矛盾。
 - `dk config review.required_tags '["review-required","critical"]'` 替换需审核的标签列表。标签忽略大小写和前导 `#`。受保护标签独立生效。驳回后重提、Agent 或导入过程修改人工维护及其他来源的版本也需审核。历史版本缺少来源时按人工维护处理。
-- `auto` 包括敏感内容，只用于可信写入。任何模式下版本过期、已存在待审修订等写入冲突仍会报错。外发始终遵守授权及敏感保护。普通写入不调用模型。通过 `import --embed` 导入时，已获授权的自动发布内容可在本次发送。
+- `auto` 包括敏感内容，只用于可信写入。任何模式下版本过期、已存在待审修订等写入冲突仍会报错。外发始终遵守授权及敏感保护。普通发布遵循独立的向量化策略。通过 `import --embed` 导入时，已获授权的自动发布内容可在本次发送。
 - 终端显示审核结果和原因。JSON 提供 `status`、`review_mode`、`review_reason`、`review_required` 和 `next_action`。同内容及元数据的重复提交在 smart 和 auto 下复用回执。导入与同步看 `items` 中每条记录，预览、失败和缺失项没有发布回执。
 - `--approve-all` 仅适用于 manual 模式创建且未修改的可信 CLI 导入草稿。smart 判定需要审核的项目必须逐篇处理。
 
@@ -274,6 +290,8 @@ review:
 
 新库初始模式为本地关键词。快捷参数 `--keyword`、`--vector`、`--hybrid`、`--rerank`。重排包含混合检索。远程模式允许发送本次查询，重排仅发送单独授权的片段。检查实际模式及降级提示。
 
+### 关闭拼写纠正与调整搜索结果
+
 `--exact` 只使用严格关键词匹配；`--no-typo` 关闭本地拼写纠正。`--snippet N` 限制摘要长度（默认 240），`--rerank-candidates N` 控制重排候选数（2–100，默认 20），`--explain` 显示实际模式与降级。搜索终端展示文件和章节，JSON v2 保留完整 ID。ls 和 search 支持 `--tags`、`--type`、`--task`、`--commit`、`--files`、`--lang` 筛选与 `--offset N` 分页。标签需全部匹配，文件匹配任一项，提交按前缀筛选。语言根据标题或正文有无汉字粗分为 zh / en，混合语言可能误判。
 
 本地关键词检索可依据可见标题和标签纠正单个英文词的拼写，候选不唯一时保留原词。“如何使用 DayKnow”优先展示入门章节。JSON 在 `meta.query` 和 `meta.effective_query` 保留原查询和实际检索词。`--exact` 跳过两种改写。仅终端高亮。配置远程检索模式后，即使省略 `--use-policy` 也可能外发原始查询和已授权片段。
@@ -304,9 +322,15 @@ dk search SQLite --default --keyword --json
 
 ## dk index
 
+发布即更新本地全文索引。已开启远程服务且已授权的空间会自动向量化新发布版本，可能计费。`index.embedding.mode` 默认 `smart`，改用 `manual` 可关闭自动处理。详见[三种策略、重试与异步处理](remote.md#空间授权和自动向量化)。
+
+在 `dk stats --vectors --json` 中，`pending_chunks` 包含仍未就绪的全部授权分块，其中已尝试失败的数量为 `failed_chunks`。
+
 `dk index [--dry-run] [--rebuild] [--embed [--failed]] [--workers N] [--batch-size N] [--rate N] [--retry=N]`
 
-增量更新或重建全文索引。--embed 复用授权向量。并发、批量、每秒请求、重试默认 2、8、4、2。`dk index --global` 依次更新默认库与活动命名空间，跨空间操作不具备整体事务性。`--dry-run` 仅汇总当前进度。`dk index --embed --failed` 只重试当前模型和版本下仍获授权且曾请求失败的分块。未发送的分块需用 `--embed` 继续。`--failed` 与 `--dry-run`、`--rebuild` 互斥。
+### 恢复向量化与重试失败分块
+
+增量更新或重建全文索引。--embed 复用授权向量。并发、批量、每秒请求、重试默认 2、8、4、2。`dk index --global` 依次更新默认库与活动命名空间，跨空间操作不具备整体事务性。`--dry-run` 仅汇总当前进度。`dk index --embed --failed` 只重试当前模型和版本下仍获授权且曾请求失败的分块。未发送的分块需用 `--embed` 继续。若批量任务中断，直接运行 `dk index -space web --embed` 即可继续向量化，已有向量会复用。`--failed` 与 `--dry-run`、`--rebuild` 互斥。
 
 ## dk authorize
 
@@ -340,21 +364,11 @@ dk authorize -space dayknow --rerank --revoke
 
 从可信备份恢复到新目录。
 
-## dk agent
-
-```sh
-dk agent list [CLIENT...] --json
-dk agent install [CLIENT...] [--space NAME | --default] [--read-only] [--dry-run]
-dk agent doctor [CLIENT...] [--space NAME | --default] [--read-only] [--json]
-```
-
-客户端名称可选 `codex`、`claude`、`cursor`、`vscode`（别名 `copilot`）、`gemini`。省略名称时自动发现。安装和诊断默认选择命名空间 `dayknow`，两条命令请传相同参数。`--default` 选择未命名的默认库，只开放读取。用户配置对不同项目生效。详见[批量接入](agents.md#批量接入)。
-
-三个命令都支持 `--json`。部分失败时返回非零退出码，`data.clients` 保留各项 `status` 和 `next_action`。握手成功表示本地服务工具清单符合预期。客户端实际授权仍标为 `unverified`。
-
 ## dk mcp
 
-`dk mcp [SPACE...] [--read-only] [--allow-hybrid] [--allow-rerank] [--allow-personal]`
+在 [MCP stdio 客户端](agents.md#mcp-stdio)中配置启动命令 `dk mcp`。仅指定单个命名空间时允许提交。
+
+`dk mcp [--space NAME ... | --default | --global] [--personal] [--read-only] [--allow-hybrid] [--allow-rerank] [--allow-personal]`
 
 默认单库，跨空间和私人范围强制只读。私人库必须同时指定 --personal 与 --allow-personal。重排需同时允许混合检索。工具调用还要逐次选择远程模式。禁止审核、删除和授权。
 

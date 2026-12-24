@@ -43,7 +43,14 @@ type Review struct {
 	RequiredTags    []string `yaml:"required_tags"`
 	KeepHistory     bool     `yaml:"keep_history"`
 }
+type Embedding struct {
+	Mode  string
+	Async bool
+	Retry int
+}
+type Index struct{ Embedding Embedding }
 type Config struct {
+	Index   Index
 	Review  Review
 	Search  Search
 	Display Display
@@ -56,6 +63,7 @@ type Config struct {
 
 func Default() Config {
 	return Config{
+		Index:   Index{Embedding: Embedding{Mode: "smart", Async: true, Retry: 3}},
 		Review:  Review{Mode: "smart", DetectSensitive: true, DetectConflict: true, RequiredTags: []string{"review-required", "critical"}, KeepHistory: true},
 		Search:  Search{Smart: Smart{ConfidenceThreshold: .85, MinimumSimilarity: .4, AutoRerank: true}, Mode: "smart", Typo: true, Highlight: true, SnippetLength: 240, Candidates: 20},
 		Display: Display{"zh", "auto", true, true},

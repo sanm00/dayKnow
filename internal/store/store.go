@@ -36,11 +36,13 @@ type Options struct {
 	IncludeDefault, IncludePersonal, AllSpaces bool
 }
 type Store struct {
-	Config  config.Config
-	home    string
-	keys    []string
-	targets map[string]target
-	db      *sql.DB
+	background  *indexQueue
+	publication *indexPlan
+	Config      config.Config
+	home        string
+	keys        []string
+	targets     map[string]target
+	db          *sql.DB
 }
 type Proposal struct {
 	Tags        []string `yaml:"tags,omitempty" json:"tags,omitempty"`
@@ -89,6 +91,7 @@ func (n *Note) setStatus(status string) {
 }
 
 type Note struct {
+	Action     string `yaml:"-" json:"action,omitempty"`
 	ReviewInfo `yaml:",inline"`
 	Origin     string `yaml:"origin,omitempty" json:"origin,omitempty"`
 	Space      string `yaml:"-" json:"space,omitempty"`
@@ -125,7 +128,7 @@ func openLibrary(ctx context.Context, o Options, init bool) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{home: home}
+	s := &Store{home: home, background: newIndexQueue()}
 	if err := s.selectSpaces(ctx, o); err != nil {
 		return nil, err
 	}
@@ -149,16 +152,6 @@ func openLibrary(ctx context.Context, o Options, init bool) (*Store, error) {
 	}
 	s.Config = cfgData
 	return s, nil
-}
-
-// InspectLibrary validates the selection and reads configuration without
-// creating files, registering spaces or opening the search index.
-func InspectLibrary(ctx context.Context, opts Options) (string, config.Config, error) {
-	s, err := openLibrary(ctx, opts, false)
-	if err != nil {
-		return "", config.Config{}, err
-	}
-	return s.Home(), s.Config, nil
 }
 
 // Open loads the library and its derived search index.
@@ -186,7 +179,10 @@ func Open(ctx context.Context, o Options, init bool) (*Store, error) {
 	}
 	return s, nil
 }
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	s.background.wait.Wait()
+	return s.db.Close()
+}
 
 // Link a complete temporary file without replacing another writer's version.
 func writeNew(path string, b []byte) error { return write(path, b, false) }
@@ -269,70 +265,40 @@ func (s *Store) propose(ctx context.Context, p Proposal, once bool, origin strin
 		return Note{}, err
 	}
 	n := Note{Proposal: p, ID: fmt.Sprintf("%x", id), Origin: origin}
-	err = s.mutate(ctx, func() error {
+	err = s.publishing(ctx, func(s *Store) error {
 		policy, e := s.reviewPolicy()
 		if e != nil {
 			return e
 		}
-		var conflict bool
+		var matches proposalMatches
 		if once || policy.Mode != "manual" {
-			prior, clash, err := s.reviewMatches(ctx, keys[0], n, once)
-			if err != nil {
-				return err
+			matches, e = s.reviewMatches(ctx, keys[0], n, once, policy.Mode == "smart")
+			if e != nil {
+				return e
 			}
-			if prior != nil {
-				// Return only submitted fields and the original receipt.
+			if prior := matches.duplicate; prior != nil {
+				// Never echo unrelated fields or the stored body of a pending draft.
 				n.ID, n.Revision, n.Status, n.Space = prior.ID, prior.Revision, prior.Status, prior.Space
-				n.ReviewInfo, n.Origin = prior.ReviewInfo, prior.Origin
+				n.ReviewInfo, n.Origin, n.Action = prior.ReviewInfo, prior.Origin, "duplicate"
 				return nil
 			}
-			conflict = clash
 		}
-		n, e = s.submitLocked(ctx, keys[0], n, false, policy, nil, conflict)
+		var previous *Note
+		if policy.Mode == "smart" && policy.DetectConflict && policy.KeepHistory && matches.unique != nil {
+			candidate := matches.unique
+			if canExtend(*candidate, n) {
+				s.fresh(ctx, candidate)
+				if candidate.Freshness == "current" {
+					n.ID, n.Base = candidate.ID, candidate.Revision
+					previous = candidate
+					matches.conflict = false
+				}
+			}
+		}
+		n, e = s.submitLocked(ctx, keys[0], n, false, policy, previous, matches.conflict)
 		return e
 	})
 	return n, err
-}
-
-// Check exact retries and title collisions inside the destination only.
-// Check Git freshness only on a matching retry, never on unrelated notes.
-func (s *Store) reviewMatches(ctx context.Context, key string, n Note, once bool) (*Note, bool, error) {
-	p := n.Proposal
-	title := titleKey(p.Title)
-	conflict := false
-	for _, dir := range []string{"notes", "drafts"} {
-		var match *Note
-		err := s.visitNotes(ctx, key, dir, func(existing Note) bool {
-			if existing.ID == n.ID {
-				return true
-			}
-			if existing.Content != p.Content {
-				if titleKey(existing.Title) == title {
-					conflict = true
-				}
-				return true
-			}
-			// Only new submissions may reuse an existing receipt.
-			if n.Revision == "" && existing.Task == p.Task && (once || sameProposal(existing.Proposal, p)) {
-				match = &existing
-				return false
-			}
-			return true
-		})
-		if err != nil {
-			return nil, false, err
-		}
-		if match != nil {
-			if dir == "notes" {
-				s.fresh(ctx, match)
-			}
-			if match.Status == "rejected" || dir == "notes" && match.Freshness != "current" {
-				return nil, false, ErrConflict
-			}
-			return match, false, nil
-		}
-	}
-	return nil, conflict, nil
 }
 
 func (s *Store) load(key, id string, draft bool) (Note, error) {

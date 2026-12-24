@@ -44,8 +44,20 @@ dk authorize ID -space web --embed --revoke
 dk authorize -space web --embed --revoke
 ```
 
-- 授权时输入 `authorize`。只有 `import --embed` 安排自动处理，普通审核不会主动外发。任务绑定草稿版本和授权批次，编辑草稿、撤销后重新授权都不会自动延续旧任务。可重新执行带 `--embed` 的同步，或发布后手动执行 `dk index -space web --embed`。
-- `import --embed` 可能立即发送已获授权且自动发布的笔记。来源未经核实时，先选 `manual`，省略 `--embed`。
+**升级提示**　默认启用 `index.embedding.mode=smart`。若已开启远程服务并授予空间向量化权限，后续发布可能外发正文并产生费用。若要保留手动流程，升级后先执行 `dk config index.embedding.mode manual`，再写入或同步。
+
+发布即更新本地 SQLite FTS5 全文索引。自动向量化只处理已启用远程服务、已获空间授权的新发布版本，包括 CLI、SDK、MCP 写入、审核发布、导入和同步。只发送缺失分块，同一笔记和模型下内容未变的分块复用缓存。草稿、单篇排除、受保护标签和检测到敏感正文或标题的笔记不会发送。
+
+| 向量化策略 | 发布后的行为 |
+| --- | --- |
+| `smart`（默认） | 处理通过风险检查且时效为 `current` 的笔记。跳过要求审核的标签、已到复核日期和时效不明的笔记 |
+| `auto` | 处理全部符合外发权限及敏感保护要求的新版本，包括已人工确认的复核标签笔记 |
+| `manual` | 仅响应显式向量化请求，例如 `dk index --embed` 和 `dk import --embed` |
+
+`index.embedding.async=true` 在进程内排队。MCP 可先返回发布回执，命令行和 SDK 在正常关闭时等待处理结束。设为 `false` 时提交会等待向量化。临时错误最多额外重试 `index.embedding.retry` 次，默认 3，可设置 0 到 5。失败不撤销发布。进程异常退出后用 `dk index -space web --embed` 补齐，可能产生费用。
+
+- 明确指定 `import --embed` 时使用独立流程，已发布的匹配项立即处理，草稿任务绑定版本和授权批次，发布后只执行一次。
+- 来源未经核实时，将 `review.mode` 和 `index.embedding.mode` 都设为 `manual`，省略 `--embed`。
 - 单篇撤销输入 `revoke`，即使已有空间授权，排除仍跨修订生效。恢复回收站笔记后也需要重新逐篇授权才能参与向量化。
 - 空间撤销清除该空间的所有模型向量缓存，保留独立的单篇授权。已发送的请求无法撤回。整库备份包含授权，恢复后请先检查。
 

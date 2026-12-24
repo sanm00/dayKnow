@@ -44,8 +44,20 @@ dk authorize ID -space web --embed --revoke
 dk authorize -space web --embed --revoke
 ```
 
-- Type `authorize` to grant access. Only `import --embed` schedules automatic processing. Ordinary review stays offline. A request is bound to the draft revision and grant generation. Editing the draft or revoking and granting again invalidates the old request. Resync with `--embed` or run `dk index -space web --embed` after publication.
-- With `import --embed`, authorized auto-published notes may leave the device immediately. For untrusted imports, select `manual` and omit `--embed`.
+**Upgrade notice**  The new default is `index.embedding.mode=smart`. With remote access and existing space embedding grants, future publications may send content and incur charges. To keep manual indexing, run `dk config index.embedding.mode manual` after upgrading and before writing or syncing.
+
+Publication updates the local SQLite FTS5 index immediately. Automatic embedding processes newly published revisions from CLI, SDK, MCP, human review, import and sync only when remote access and a space embedding grant are active. Only missing chunks are sent. Unchanged chunks reuse vectors for the same note and model. Drafts, individual exclusions, protected tags and detected sensitive titles or bodies stay local.
+
+| Embedding policy | Behavior after publication |
+| --- | --- |
+| `smart` (default) | Process low-risk notes with `current` freshness. Skip review tags, due dates already reached and uncertain freshness. |
+| `auto` | Process all new revisions eligible under grants and sensitive-data protections, including approved review-tagged notes. |
+| `manual` | Only process explicit requests such as `dk index --embed` and `dk import --embed`. |
+
+`index.embedding.async=true` queues work inside the process. MCP can return a publication receipt early. The CLI and SDK wait for completion on normal close. Set it to `false` to wait during submission. Transient errors allow `index.embedding.retry` extra attempts, default 3, range 0 to 5. Failures leave the publication intact. After an interrupted process use `dk index -space web --embed` to resume. Charges may apply.
+
+- Explicit `import --embed` uses its own path. Published matches run immediately. Draft requests bind to a revision and grant generation and run once on publication.
+- For untrusted sources set both `review.mode` and `index.embedding.mode` to `manual` and omit `--embed`.
 - Type `revoke` for individual exclusions. They override the space grant across revisions. A restored note needs a fresh individual grant to rejoin embedding.
 - Revoking a space clears its cached vectors across models, preserving independent note grants. Sent requests cannot be retracted. Library backups contain grants. Check them after restore.
 

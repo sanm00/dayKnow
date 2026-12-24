@@ -2,6 +2,12 @@ version: 1
 limit: 10
 budget: 1500
 
+index:
+  embedding:
+    mode: smart
+    async: true
+    retry: 3
+
 review:
   mode: smart
   detect_sensitive: true

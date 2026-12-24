@@ -24,6 +24,9 @@ func (a Agent) Modes() (hybrid, rerank bool) {
 func (c Config) Values() map[string]any {
 	r := c.Remote
 	return map[string]any{
+		"index.embedding.mode":              c.Index.Embedding.Mode,
+		"index.embedding.async":             c.Index.Embedding.Async,
+		"index.embedding.retry":             c.Index.Embedding.Retry,
 		"review.mode":                       c.Review.Mode,
 		"review.detect_sensitive":           c.Review.DetectSensitive,
 		"review.detect_conflict":            c.Review.DetectConflict,
@@ -49,6 +52,14 @@ func (c Config) Values() map[string]any {
 var synonymTerm = regexp.MustCompile(`^(?:[a-zA-Z][a-zA-Z0-9]{1,47}|[\p{Han}]{2,48})$`)
 
 func (c Config) validateDisplaySearch() error {
+	switch c.Index.Embedding.Mode {
+	case "manual", "smart", "auto":
+	default:
+		return errors.New("index.embedding.mode must be manual, smart or auto")
+	}
+	if c.Index.Embedding.Retry < 0 || c.Index.Embedding.Retry > 5 {
+		return errors.New("index.embedding.retry must be 0..5")
+	}
 	if len(c.Search.Synonyms) > 128 {
 		return errors.New("search.synonyms accepts up to 128 groups")
 	}
@@ -129,6 +140,12 @@ func (c *Config) Set(key, value string) error {
 	next := *c
 	var err error
 	switch key {
+	case "index.embedding.mode":
+		next.Index.Embedding.Mode = value
+	case "index.embedding.async":
+		next.Index.Embedding.Async, err = strconv.ParseBool(value)
+	case "index.embedding.retry":
+		next.Index.Embedding.Retry, err = strconv.Atoi(value)
 	case "review.mode":
 		next.Review.Mode = value
 	case "review.detect_sensitive":

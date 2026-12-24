@@ -115,6 +115,7 @@ type EmbeddingStats struct {
 	Total            int    `json:"total_chunks"`
 	Ready            int    `json:"ready_chunks"`
 	Pending          int    `json:"pending_chunks"`
+	Failed           int    `json:"failed_chunks"`
 }
 
 // Count unique cache keys of current permitted revisions, not old model rows.
@@ -138,7 +139,7 @@ func (s *Store) progress(ctx context.Context) (EmbeddingStats, error) {
 		return r, e
 	}
 	for _, n := range drafts {
-		if s.Queued(n) {
+		if s.WillEmbed(n) {
 			r.Queued++
 		}
 	}
@@ -157,18 +158,25 @@ func (s *Store) progress(ctx context.Context) (EmbeddingStats, error) {
 			hashes[hash([]byte(chunk))] = true
 		}
 		r.Total += len(hashes)
-		rows, err := s.db.QueryContext(ctx, "SELECT chunk FROM vectors WHERE owner=? AND space=? AND id=? AND revision=?", k, s.space("embed"), n.ID, n.Revision)
+		rows, err := s.db.QueryContext(ctx, `SELECT chunk,0 FROM vectors WHERE owner=?1 AND space=?2 AND id=?3 AND revision=?4
+ UNION ALL SELECT chunk,1 FROM failed_chunks WHERE owner=?1 AND space=?2 AND id=?3 AND revision=?4`, k, s.space("embed"), n.ID, n.Revision)
 		if err != nil {
 			return r, err
 		}
 		for rows.Next() {
 			var key string
-			if err = rows.Scan(&key); err != nil {
+			var failed bool
+			if err = rows.Scan(&key, &failed); err != nil {
 				rows.Close()
 				return r, err
 			}
 			if hashes[key] {
-				r.Ready++
+				delete(hashes, key)
+				if failed {
+					r.Failed++
+				} else {
+					r.Ready++
+				}
 			}
 		}
 		if err = rows.Err(); err != nil {

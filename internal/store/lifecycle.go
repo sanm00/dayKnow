@@ -99,7 +99,7 @@ func (s *Store) ReviseAgent(ctx context.Context, id, rev string, p Proposal) (No
 }
 
 func (s *Store) revise(ctx context.Context, id, rev string, p Proposal, draft bool, origin string) (out Note, err error) {
-	err = s.mutate(ctx, func() error {
+	err = s.publishing(ctx, func(s *Store) error {
 		dir := "notes"
 		if draft {
 			dir = "drafts"
@@ -130,8 +130,14 @@ func (s *Store) revise(ctx context.Context, id, rev string, p Proposal, draft bo
 			return e
 		}
 		conflict := false
+		if policy.Mode == "smart" && !draft && equivalent(previous.Proposal, p) {
+			out = previous
+			out.Action = "duplicate"
+			return nil
+		}
 		if policy.Mode == "smart" && policy.DetectConflict {
-			_, conflict, e = s.reviewMatches(ctx, n.owner, n, false)
+			matches, err := s.reviewMatches(ctx, n.owner, n, false, true)
+			conflict, e = matches.conflict, err
 			if e != nil {
 				return e
 			}
@@ -163,7 +169,7 @@ func (s *Store) Reject(ctx context.Context, n Note, reason string) error {
 
 func (s *Store) Approve(ctx context.Context, n Note) error {
 	var queued Note
-	err := s.mutate(ctx, func() error {
+	err := s.publishing(ctx, func(s *Store) error {
 		policy, e := s.reviewPolicy()
 		if e != nil {
 			return e
@@ -172,6 +178,7 @@ func (s *Store) Approve(ctx context.Context, n Note) error {
 			return e
 		}
 		if s.Queued(n) {
+			s.publication = nil
 			queued = n
 		}
 		return nil
@@ -298,6 +305,9 @@ func (s *Store) publishLocked(ctx context.Context, n Note, keepHistory bool) err
 	}
 	if e = os.Remove(src); e != nil {
 		return e
+	}
+	if p := s.publication; p != nil {
+		p.refs = append(p.refs, indexRef{d.ID, d.Revision})
 	}
 
 	return nil

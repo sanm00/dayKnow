@@ -38,3 +38,5 @@ Pass task, type, tags, files and optional review_after with propose_knowledge. R
 ## Review receipts
 
 Writes use the library’s `review.mode`. The default is `smart`. `auto` allows immediate publication. Only `status=published` confirms publication. When `review_required=true`, report `review_reason`, the space and ID to the user. Agents must never change policy or approve submissions. Storage assigns provenance and status. MCP exposes no policy changes, approval, rollback, deletion or grants.
+
+Writable MCP connections provide guidance during initialization. At task completion save explicitly requested knowledge or verified reusable findings within the authorized scope. Check for duplicates first and report the receipt's `action` (created, updated or duplicate). Resolve conflicts by verifying the current revision. Publication can trigger authorized automatic embedding. Check vector readiness separately.

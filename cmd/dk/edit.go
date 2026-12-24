@@ -232,7 +232,7 @@ func (c *cli) authorizeSpace(ctx context.Context, s *store.Store, purpose string
 	} else if purpose == "rerank" {
 		fmt.Println("允许将此空间全部现有和未来发布的候选片段发送至该服务重排。单篇排除仍生效。不授予向量化权限。")
 	} else {
-		fmt.Println("允许将此空间全部现有和未来发布的正文（含文件头、代码和敏感内容）发送到该服务生成向量。单篇排除仍生效。使用 import --embed 的草稿将在发布后自动发送。不授予重排权限。")
+		fmt.Println("允许此空间现有和未来发布的正文发送到该服务生成向量，可能计费。smart/auto 会自动处理新发布内容，包括 Agent 写入和同步。单篇排除和敏感保护仍生效，检测可能漏报。不授予重排权限。")
 	}
 	fmt.Printf("输入 %s 确认 > ", action)
 	line, e := bufio.NewReader(os.Stdin).ReadString('\n')

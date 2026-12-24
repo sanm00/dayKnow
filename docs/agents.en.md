@@ -2,42 +2,43 @@
 
 [简体中文](agents.md) | **English**
 
-## Batch setup
+## MCP stdio
 
-Use a stable installation of `dk` and run `dk init` first. Preview the clients and shared scope. These commands connect multiple clients to the named space `dayknow`.
+MCP returns permission-aware `instructions` at initialization. Read-only sessions start with `get_context` and citation checks. Writable sessions also receive guidance to save verified, reusable findings or explicitly requested knowledge at task completion. Check `search_knowledge` first, use `propose_knowledge` for new findings and `propose_update` for corrections. Clients decide whether to follow this guidance. Publication may trigger authorized embedding independently of query permissions.
 
-```sh
-dk agent list
-dk agent install --dry-run
-dk agent install
-dk agent doctor
+Run `dk init`, then add a local server in any MCP stdio client. The client starts `dk` and exchanges JSON-RPC messages over standard input and output. DayKnow does not scan for clients or edit their settings. Existing entries that launch `dk mcp` continue to work.
+
+| Client field | Example |
+| --- | --- |
+| Server name | `dayknow` (display name) |
+| Transport | `stdio` |
+| Command | `dk` or the absolute path from `command -v dk` |
+| Arguments | `["mcp", "--space", "web"]` |
+
+Replace `web` with your space. To share notes, point clients at the same library and space. For a custom library, append `"--home", "/absolute/path/to/library"` to the arguments. A single named space permits reading and submitting notes. Append `"--read-only"` to restrict access to queries.
+
+Configuration formats vary by client. See the [JSON example](../README.en.md#connect-an-agent-over-mcp) or add this entry to a TOML configuration that uses `mcp_servers`.
+
+```toml
+[mcp_servers.dayknow]
+command = "dk"
+args = ["mcp", "--space", "web"]
 ```
 
-| Client | Name | User configuration | Server key |
-| --- | --- | --- | --- |
-| Codex | `codex` | `~/.codex/config.toml` | `mcp_servers` |
-| Claude Code | `claude` | `~/.claude.json` | `mcpServers` |
-| Cursor | `cursor` | `~/.cursor/mcp.json` | `mcpServers` |
-| VS Code (Copilot) | `vscode`, `copilot` | `Code/User/mcp.json` | `servers` |
-| Gemini CLI | `gemini` | `~/.gemini/settings.json` | `mcpServers` |
+### Register a local MCP server in Codex or Claude Code
 
-Discovery checks PATH, macOS applications and existing configuration files. A directory alone is skipped unless you specify the client. Configuration files can outlive uninstalled clients. `CODEX_HOME` and `CLAUDE_CONFIG_DIR` override their respective directories. VS Code uses the default profile under `~/Library/Application Support/` on macOS or `$XDG_CONFIG_HOME/` (normally `~/.config/`) on Linux. Extension sign-in is unverified.
-
-- User-level settings pin the absolute executable and library paths across workspaces. To limit access, select clients and a space, for example `dk agent install codex cursor --space web --read-only`. Use the same home, space and read-only options for the diagnostic. Git paths resolve to absolute repository roots.
-- The default permits reading and submitting notes. Use `--read-only` for reads only. The unnamed library (`--default`) is read-only. Personal, global and multi-space registrations are rejected. Setup leaves client approval, trust, skills and project instructions unchanged. Retrieval stays local. Sharing results with a remote model requires permission.
-- `--dry-run` previews without writing. Installation adds a missing `dayknow` server, preserves other settings and skips identical registrations. For `conflict`, check the existing command, paths, space and custom options manually. Disabled, malformed and symlinked configuration files are left untouched. Successful registrations survive partial failures.
-- Restart the clients and review their permissions. For matching registrations, `doctor` performs one handshake with the current `dk` and verifies the tool list without executing commands from configuration files or calling note tools. Client restart, authorization and model access remain unverified. See the session checks below.
-
-## Manual setup
-
-Initialize the library and publish approved material locally. Ensure the client can find `dk` on PATH. Choose the command for your client and replace `web` with the intended space.
+If you have not added the stdio server manually, choose the first command for Codex or the second for the current project in Claude Code.
 
 ```sh
-codex mcp add dayknow -- dk mcp -space web
-claude mcp add --transport stdio --scope local dayknow -- dk mcp -space web
+codex mcp add dayknow -- dk mcp --space web
+claude mcp add --transport stdio --scope local dayknow -- dk mcp --space web
 ```
 
-Restart the client. Multi-space MCP access remains read-only in every review mode. `dk mcp -space web -space api --default` reads both projects and default storage. `dk mcp --global` reads all active named spaces and default storage. Both are read-only. Add `--personal --allow-personal` only if the client may read private notes.
+### Check tools and permissions
+
+Restart the client and review its permission prompts. Look for `get_context` and `search_knowledge` in the tool list. When submissions are enabled, expect `propose_knowledge` and `propose_update` as well. The server expects protocol messages. Typing plain text into its terminal causes a parse error.
+
+Multi-space MCP access remains read-only in every review mode. `dk mcp -space web -space api --default` reads both projects and default storage. `dk mcp --global` reads all active named spaces and default storage. Both are read-only. Add `--personal --allow-personal` only if the client may read private notes.
 
 Start with `get_context` using arguments like these. File paths match note associations. Both the character budget and estimated token cap apply.
 
@@ -52,6 +53,8 @@ Report the space, full ID, `review_mode`, `review_reason` and approval state. Fo
 Alternatively, copy the [Skill directory](../skills/dayknow) into your client’s skills directory. For DevFlow see the [Go example](../examples/devflow/context.go) and [API contract](api.en.md). Repository tests cover the SDK example and MCP stdio protocol. Registration depends on the installed client version.
 
 ## Opt-in hybrid retrieval
+
+### Local file hints and remote query permissions
 
 For local [CLI searches](cli.en.md#dk-search), pass `--keyword` to override any remote preference. For `dk context` and MCP, explicitly request the agent policy when authorized.
 
@@ -130,7 +133,7 @@ python3 scripts/agent-check.py --clients codex claude
 go test ./examples/devflow -run TestTaskMemory -count=1 -v
 ```
 
-The first Python check uses the standard library and a temporary home. It checks discovery, preview, registration, conflicts and tool lists for all five formats. It then creates a synthetic MCP draft, retries, simulates a human reviewing only that fixture via a terminal, restarts read-only and verifies citations, stale revisions and scope. The optional client check requires the selected executables on PATH. Use only `--clients codex` or `--clients claude` if appropriate. It checks Codex app-server tool discovery and Claude Code MCP connection without starting a model turn. It does not configure your normal account.
+The first Python check uses MCP stdio and a temporary library to verify tool lists, cross-process reads and writes, read-only access and space isolation. It creates a synthetic draft, retries, simulates a human review and checks citations and revisions. The optional `--clients` check uses each selected client's own commands to register the server in a temporary home. It requires the corresponding executables on PATH. You can select just `codex` or `claude`. No model turn is started.
 
 For a live client check, select a disposable project and authorize only synthetic content. Submit a synthetic note for task T42. If pending, use `dk review -space web` and inspect it before approval. Otherwise verify the published ID. Open a new conversation, ask for the finding with its ID and revision, then confirm T43 does not return it. Replace web with your selected space.
 

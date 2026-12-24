@@ -176,7 +176,7 @@ MCP 的 `get_context` 和 `search_knowledge` 支持按 `task` 任务 ID、`commi
 
 [SDK 适配示例](../examples/devflow/memory.go)跨指定空间读取已发布的任务引用，向选定的单个空间提交笔记。执行 `go test ./examples/devflow -run TestTaskMemory -v` 离线验证。
 
-`TaskMemory.Start` 核验引用，`Finish` 使用 `Client.ProposeTask` 并要求非空任务 ID。同一项目、任务 ID 与完全一致的 Markdown 正文共用回执，并发重试也生效。MCP 的 `propose_knowledge` 带任务时同样处理。重试不修改原有元数据，已发布内容用 `Get` 读取。已驳回或过期的匹配项返回冲突。草稿仍需人工审核。
+`TaskMemory.Start` 核验引用，`Finish` 使用 `Client.ProposeTask` 并要求非空任务 ID。重试时应发送同一项目和任务 ID、相同的元数据与完全一致的 Markdown 正文，以复用回执，并发重试也生效。MCP 的 `propose_knowledge` 带任务时同样处理。重试不修改原有元数据，已发布内容用 `Get` 读取。已驳回或过期的匹配项返回冲突。草稿仍需人工审核。
 
 ## Agent 接入验收
 
@@ -185,3 +185,5 @@ MCP 的 `get_context` 和 `search_knowledge` 支持按 `task` 任务 ID、`commi
 ## 审核回执
 
 写入时读取库级 `review.mode`。未设置时使用 `smart`。`auto` 允许直接发布。只有 `status=published` 表示当前版本已生效。`review_required=true` 时报告 `review_reason`、空间和 ID，请用户处理。Agent 不得自行更改策略或审批。来源、审核状态由存储层确定，MCP 不开放策略修改、审批、回滚、删除或授权。
+
+提交回执的 `action` 区分 `created`、`updated` 和 `duplicate`。发布与向量化分别完成。已授权空间可在发布后自动生成向量，`Close()` 会等待进程内任务结束。

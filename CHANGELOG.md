@@ -2,6 +2,14 @@
 
 **简体中文** | [English](CHANGELOG.en.md)
 
+## 未发布
+
+**升级提示**　默认启用 `index.embedding.mode=smart`。若已开启远程服务并授予空间向量化权限，后续发布可能外发正文并产生费用。若要保留手动流程，升级后先执行 `dk config index.embedding.mode manual`，再写入或同步。
+
+- 新增发布后增量向量化、失败分块统计、按权限下发的 MCP 指引以及 Smart 查重、追加修订和冲突送审。
+
+- 移除 `dk agent` 命令组、客户端自动发现和批量注册。请在各客户端配置 [MCP stdio](docs/agents.md#mcp-stdio)。已有的 `dk mcp` 配置可继续使用。
+
 ## 1.1.0
 
 **已知限制**　本版尚未核对真实模型账单，也未在真实 Agent 的两次独立会话中完成写入后再读取的端到端验证。已验证本地 MCP 进程间的合成笔记读写和 Codex 工具发现。客户端可能仍需单独批准工具调用。

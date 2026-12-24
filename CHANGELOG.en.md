@@ -2,6 +2,14 @@
 
 [简体中文](CHANGELOG.md) | **English**
 
+## Unreleased
+
+**Upgrade notice**  The new default is `index.embedding.mode=smart`. With remote access and existing space embedding grants, future publications may send content and incur charges. To keep manual indexing, run `dk config index.embedding.mode manual` after upgrading and before writing or syncing.
+
+- Add incremental embedding on publication, failure counts, permission-aware MCP guidance, Smart duplicate detection, in-place additions and conflict review.
+
+- Removed the `dk agent` command group, client discovery and automatic registration. Configure [MCP stdio](docs/agents.en.md#mcp-stdio) in each client. Existing `dk mcp` entries remain valid.
+
 ## 1.1.0
 
 **Known limitations**  Live provider billing and an end-to-end write and read across two real agent sessions remain unverified in this release. Tests covered synthetic notes across local MCP processes and Codex tool discovery. Clients may still require separate tool approvals.

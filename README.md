@@ -91,16 +91,19 @@ make install
 
 正式版本由 [GitHub Actions](docs/distribution.md#通过-github-actions-发版) 发布。Homebrew 配方锁定的 1.0.0 尚无批量导入功能。需要 `dk import` 时，请安装上面的 v1.1.0。使用 Git 路径选择空间时需要支持 `--path-format=absolute` 的 Git。详见[安装与发布](docs/distribution.md)。
 
+**升级提示**　默认启用 `index.embedding.mode=smart`。若已开启远程服务并授予空间向量化权限，后续发布可能外发正文并产生费用。若要保留手动流程，升级后先执行 `dk config index.embedding.mode manual`，再写入或同步。
+
 ## 五分钟上手
 
 `dk init` 默认在 `~/.dayknow/` 创建 `config.yaml` 和 `index.sqlite`。重复运行保留已有配置与笔记。初始化不会导入文件或调用远程模型。
 
-推荐使用[智能配置示例](examples/config.yaml)。以下命令将审核、搜索和 Agent 检索设为 `smart`。已有库按需执行，保留其他配置。如果已启用远程服务，智能搜索可能发送查询和获授权的片段。
+推荐使用[智能配置示例](examples/config.yaml)。以下命令将审核、向量化、搜索和 Agent 检索设为 `smart`。已有库按需执行，保留其他配置。如果已启用远程服务，智能搜索可能发送查询和获授权的片段。
 
 ```sh
 dk init
 dk doctor
 dk config review.mode smart
+dk config index.embedding.mode smart
 dk config search.mode smart
 dk config agent.retrieval smart
 printf '# SQLite 写锁\n写事务内避免远程请求。\n' | dk add - --default --type solution --json
@@ -216,10 +219,12 @@ dk space frontend
 | 模式 | 发布行为 |
 | --- | --- |
 | `manual` | 新笔记和修订保存为草稿，人工确认后发布 |
-| `smart` | 普通内容自动发布，受保护标签、疑似敏感值、同标题不同正文及 Agent 修改人工笔记等情况转人工 |
+| `smart` | 普通内容自动发布，受保护标签、疑似敏感值、同标题冲突及 Agent 修改人工笔记等情况转人工 |
 | `auto` | 合法写入直接发布，包括带风险标签的内容。仍校验版本、未处理草稿和回收站状态 |
 
 先确认导入目录可信。自动发布的内容可立即用于常规搜索和 Agent 上下文。只有待审项需要 `dk review`。审核策略不授予外发权限，已有空间授权仍适用于新发布内容。详见[审核配置、历史版本与回滚](docs/cli.md#写入审核策略)。
+
+Smart 会复用重复提交的回执。符合条件的追加内容沿用原 ID，存在冲突时保留原文并送审。详见[查重与修订规则](docs/cli.md#写入审核策略)。
 
 ## 批量导入 Markdown
 
@@ -276,7 +281,9 @@ dk stats -space web --json
 dk import -space web --sync --embed
 ```
 
-导入时仅处理本次匹配的已发布内容。自动发布的内容可当次向量化，待审草稿在人工输入 `publish` 后处理。每次同步都要显式加 `--embed` 才会安排新任务。失败时用 `dk index -space web --embed` 补齐。用 `dk authorize -space web --embed --revoke` 撤销空间授权。独立单篇授权仍然有效。
+发布即更新本地 SQLite FTS5 全文索引。自动向量化只处理已启用远程服务、已获空间授权的新发布版本，包括 CLI、SDK、MCP 写入、审核发布、导入和同步。只发送缺失分块，同一笔记和模型下内容未变的分块复用缓存。草稿、单篇排除、受保护标签和检测到敏感正文或标题的笔记不会发送。
+
+用 `dk stats -space web --vectors` 查看进度，`dk stats --usage` 查看用量。显式 `import --embed` 还会处理匹配的既有笔记。用 `dk authorize -space web --embed --revoke` 撤销空间授权，独立单篇授权仍然有效。详见[自动向量化](docs/remote.md#空间授权和自动向量化)。
 
 **逐篇授权**适合混有敏感资料的知识库。
 
@@ -405,18 +412,26 @@ go mod download
 
 MCP 默认仅本地检索。只有用户允许外发任务查询时，才用 `dk mcp -space web --allow-hybrid` 启动，并在 `get_context` 或 `search_knowledge` 中传 `hybrid: true`。重排还需启动时加 `--allow-rerank` 且调用时传 `rerank: true`。仅已授权片段可参与重排。服务端拒绝超出启动权限的请求。
 
-初始化知识库后，运行以下命令接入本机的 Codex、Claude Code、Cursor、VS Code（Copilot）和 Gemini CLI。
+### 通过 MCP 接入 Agent
 
-```sh
-dk agent list
-dk agent install --dry-run
-dk agent install
-dk agent doctor
+MCP 初始化响应中的 `instructions` 会随连接权限变化。只读连接提示先调用 `get_context` 并核验引用。可写连接还会提示在任务结束时保存已验证、可复用的结论或用户明确要求记住的内容。先用 `search_knowledge` 查重，新增用 `propose_knowledge`，纠正已有结论用 `propose_update`。客户端决定是否遵循指引。发布可能触发已授权的向量化，查询权限与写入后的索引策略分别控制。
+
+执行 `dk init` 后，在任意支持 MCP stdio 的客户端添加本地服务。将命令设为 `dk`，参数设为 `mcp --space dayknow`。客户端负责启动服务，无需在终端单独运行。使用 `mcpServers` 的客户端可合并以下配置。
+
+```json
+{
+  "mcpServers": {
+    "dayknow": {
+      "command": "dk",
+      "args": ["mcp", "--space", "dayknow"]
+    }
+  }
+}
 ```
 
-用户级配置在不同项目中共用同一命名空间 `dayknow`，默认可读取和提交。需要限定客户端或只读访问时，可改用 `dk agent install codex cursor --space web --read-only`，诊断时使用相同参数。重启客户端后按提示授权。[接入与排错](docs/agents.md#批量接入)
+示例允许读取与提交。将 `dayknow` 参数换成目标空间名，仅读取时在参数列表末尾添加 `"--read-only"`。如果客户端找不到 `dk`，将 `command` 换成 `command -v dk` 输出的绝对路径。重启客户端后检查工具列表中的 `get_context`。[其他配置格式与排错](docs/agents.md#mcp-stdio)
 
-启动 `dk mcp -space web` 访问单个空间，或用 `dk mcp -space web -space api --default` 只读访问多个来源，通过 stdio 接入。可参考[中文说明](skills/dayknow/SKILL.zh.md)，将 [Skill](skills/dayknow/SKILL.md) 复制到 Agent 的技能目录。Go 1.25+ 项目可导入 `github.com/sanm00/dayKnow`，参考 [DevFlow 示例](examples/devflow/context.go) 和 [SDK、CLI、MCP 契约](docs/api.md)。SDK 不包含人工审批接口。
+可参考[中文说明](skills/dayknow/SKILL.zh.md)，将 [Skill](skills/dayknow/SKILL.md) 复制到 Agent 的技能目录。Go 1.25+ 项目可导入 `github.com/sanm00/dayKnow`，参考 [DevFlow 示例](examples/devflow/context.go) 和 [SDK、CLI、MCP 契约](docs/api.md)。SDK 不包含人工审批接口。
 
 [更新记录](CHANGELOG.md) · [开发计划](ROADMAP.md) · [源码研究](docs/research.md) · [产品草案](docs/product.md) · [架构草案](docs/architecture.md)
 

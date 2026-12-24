@@ -8,10 +8,8 @@ require (
 	github.com/charmbracelet/lipgloss v1.1.1-0.20250404203927-76690c660834
 	github.com/mark3labs/mcp-go v0.41.1
 	github.com/ncruces/go-sqlite3 v0.28.0
-	github.com/pelletier/go-toml/v2 v2.2.4
 	github.com/spf13/cobra v1.10.2
 	github.com/tetratelabs/wazero v1.9.0
-	github.com/tidwall/pretty v1.2.1
 	golang.org/x/sys v0.36.0
 	golang.org/x/term v0.34.0
 	gopkg.in/yaml.v3 v3.0.1

@@ -72,7 +72,7 @@ func Init(ctx context.Context, o Options) error {
 	return s.Close()
 }
 
-const Version = "1.1.0"
+const Version = "1.2.0"
 
 // ProposeUpdate takes the current revision and the complete replacement proposal.
 // Fetch the existing note and edit its Proposal to preserve metadata.
@@ -181,7 +181,7 @@ func (c *Client) VerifyCitation(ctx context.Context, ref Citation) (Note, error)
 	return n, nil
 }
 
-// ProposeTask returns a receipt keyed by project, task ID and exact body.
+// ProposeTask matches retries by project, task and body. Smart also checks metadata.
 // Retries leave existing metadata unchanged. Read published fields via Get.
 func (c *Client) ProposeTask(ctx context.Context, p Proposal) (Note, error) {
 	return c.s.ProposeTask(ctx, p)

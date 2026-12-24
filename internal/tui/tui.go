@@ -104,7 +104,7 @@ func (m *model) render() {
 				text = "已发布 · " + old.Title + "\n" + old.Content + "\n──── 修订稿 ────\n" + text
 			}
 		}
-		if m.db.Queued(n) {
+		if m.db.WillEmbed(n) {
 			text = fmt.Sprintf("发布后自动向量化至 %q · %q\n%s", m.db.Config.Remote.BaseURL, m.db.Config.Remote.Embedding, text)
 		}
 		state := "待人工审批 · 本次内容尚未发布 · " + n.ReviewReason

@@ -15,15 +15,20 @@ import (
 // Read once per write transaction so a long-running MCP server observes
 // policy changes without letting callers choose a policy in their proposal.
 func (s *Store) reviewPolicy() (config.Review, error) {
+	cfg, err := s.currentConfig()
+	return cfg.Review, err
+}
+
+func (s *Store) currentConfig() (config.Config, error) {
 	raw, err := os.ReadFile(filepath.Join(s.home, "config.yaml"))
 	if err != nil {
-		return config.Review{}, err
+		return config.Config{}, err
 	}
 	cfg, err := config.Parse(raw)
 	if err != nil {
-		return config.Review{}, fmt.Errorf("%w: %v", ErrInvalid, err)
+		return config.Config{}, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
-	return cfg.Review, nil
+	return cfg, nil
 }
 
 func sameProposal(a, b Proposal) bool {
@@ -85,6 +90,10 @@ func (s *Store) submitLocked(ctx context.Context, key string, n Note, replace bo
 	n.ReviewMode = p.Mode
 	n.ReviewReason = reviewDecision(p, n, old, conflict)
 	saved, err := s.saveDraft(key, n, replace)
+	saved.Action = "created"
+	if n.Base != "" {
+		saved.Action = "updated"
+	}
 	if err != nil || (saved.ReviewReason != "auto" && saved.ReviewReason != "low_risk") {
 		return saved, err
 	}

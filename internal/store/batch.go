@@ -93,11 +93,9 @@ func (s *Store) sendBatch(ctx context.Context, jobs []chunkJob, o EmbedOptions, 
 			return result
 		}
 		// Consent and revisions can change while waiting for a retry.
-		for _, j := range jobs {
-			if !s.allowed(*j.note, "embed") {
-				result.err = ErrConflict
-				return result
-			}
+		if !s.batchAllowed(jobs) {
+			result.err = ErrConflict
+			return result
 		}
 		result.requests++
 		vectors, tokens, e := client.Batch(s.TrackUsage(ctx), input)
@@ -115,8 +113,33 @@ func (s *Store) sendBatch(ctx context.Context, jobs []chunkJob, o EmbedOptions, 
 	}
 }
 
+// A revoked and renewed grant must not accept a result from a previous
+// generation, even if the note and the remote model are still the same.
+func (s *Store) batchAllowed(jobs []chunkJob) bool {
+	if s.publication != nil {
+		cfg, err := s.currentConfig()
+		if err != nil {
+			return false
+		}
+		for _, j := range jobs {
+			if !s.automaticAllowed(*j.note, cfg) {
+				return false
+			}
+		}
+	}
+	for _, j := range jobs {
+		if !s.allowed(*j.note, "embed") {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Store) saveVectors(ctx context.Context, jobs []chunkJob, vectors [][]float64) error {
 	return s.mutate(ctx, func() error {
+		if !s.batchAllowed(jobs) {
+			return ErrConflict
+		}
 		tx, e := s.db.BeginTx(ctx, nil)
 		if e != nil {
 			return e
@@ -124,9 +147,6 @@ func (s *Store) saveVectors(ctx context.Context, jobs []chunkJob, vectors [][]fl
 		defer tx.Rollback()
 		for i, j := range jobs {
 			n := j.note
-			if !s.allowed(*n, "embed") {
-				return ErrConflict
-			}
 			b, e := json.Marshal(vectors[i])
 			if e != nil {
 				return e
@@ -205,6 +225,9 @@ func (s *Store) runEmbeddings(ctx context.Context, notes []Note, o EmbedOptions)
 	runCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	gate := &limiter{interval: time.Second / time.Duration(o.Rate)}
+	if s.publication != nil {
+		gate = &s.background.gate
+	}
 	work := make(chan []chunkJob)
 	results := make(chan batchResult)
 	var workers sync.WaitGroup
@@ -214,7 +237,7 @@ func (s *Store) runEmbeddings(ctx context.Context, notes []Note, o EmbedOptions)
 				result := s.sendBatch(runCtx, batch, o, gate)
 				if result.err != nil {
 					cancel(result.err)
-					if result.requests > 0 && ctx.Err() == nil {
+					if result.requests > 0 && ctx.Err() == nil && !errors.Is(result.err, ErrConflict) {
 						if err := s.recordFailure(ctx, batch); err != nil {
 							result.recordErr = err
 						}

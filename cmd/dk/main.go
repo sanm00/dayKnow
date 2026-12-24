@@ -93,11 +93,6 @@ func main() {
 		if c.partial != nil {
 			response["data"] = c.partial
 		}
-		var setupFailure *agentFailure
-		if errors.As(err, &setupFailure) {
-			response["data"] = setupFailure.report
-			response["error"] = object{"code": "agent_setup_failed", "message": err.Error()}
-		}
 		var syncFailure *syncError
 		if errors.As(err, &syncFailure) {
 			response["data"] = syncFailure.reports
@@ -149,7 +144,7 @@ func (c *cli) root() *cobra.Command {
 	r.PersistentFlags().BoolVar(&c.global, "global", false, "默认库和全部活动命名空间，不含私人知识")
 	r.PersistentFlags().BoolVar(&c.personal, "personal", false, "显式加入私人知识")
 	r.PersistentPreRunE = c.selectTarget
-	r.AddCommand(c.importCommand(), c.agentCommand())
+	r.AddCommand(c.importCommand())
 	syncCmd := add("sync", "从已保存的来源增量导入草稿", 0, 0)
 	syncCmd.Flags().BoolVar(&c.dryRun, "dry-run", false, "只预览来源和变更")
 	add("duplicates", "查找已发布正文完全相同的笔记", 0, 0)
@@ -245,6 +240,8 @@ func (c *cli) root() *cobra.Command {
 	search.Flags().BoolVar(&c.rerank, "rerank", false, "允许重排查询和已授权片段，包含混合检索")
 	search.Flags().IntVar(&c.limit, "limit", 0, "最大结果数")
 	mcp := add("mcp", "启动 MCP stdio 服务", 0, 0)
+	mcp.Long = "由 MCP 客户端通过 stdio 启动。将命令设为 dk，参数设为 mcp --space 空间名。仅需查询时追加 --read-only。"
+	mcp.Example = "  dk mcp --space dayknow\n  dk mcp --space dayknow --read-only"
 	mcp.Flags().BoolVar(&c.readOnly, "read-only", false, "仅开放读取工具")
 	mcp.Flags().BoolVar(&c.allowPersonal, "allow-personal", false, "配合 --personal 开放私人知识，只读")
 	mcp.Flags().BoolVar(&c.hybrid, "allow-hybrid", false, "允许工具显式选择远程查询向量化")
@@ -579,7 +576,7 @@ func review(ctx context.Context, s *store.Store, n store.Note, in *bufio.Reader)
 		fmt.Println("已驳回", safe(n.Reason), "请用 edit --draft 修改")
 		return nil
 	}
-	if s.Queued(n) {
+	if s.WillEmbed(n) {
 		fmt.Printf("发布后将自动向量化至 %q，模型 %q\n", s.Config.Remote.BaseURL, s.Config.Remote.Embedding)
 	}
 	if n.Source != "" {
@@ -635,6 +632,12 @@ func (c *cli) print(v any) error {
 			show(n)
 		}
 	case store.Note:
+		switch x.Action {
+		case "duplicate":
+			fmt.Println(c.label("重复提交，沿用已有版本。", "Duplicate submission, existing revision retained."))
+		case "updated":
+			fmt.Println(c.label("已提交原笔记的修订。", "Submitted a revision of the existing note."))
+		}
 		show(x)
 		c.reviewHint(x)
 		if x.Content != "" {

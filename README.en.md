@@ -91,16 +91,19 @@ Use the same installation method to replace the executable at the same path. Kee
 
 Releases are published through [GitHub Actions](docs/distribution.en.md#release-with-github-actions). The pinned Homebrew 1.0.0 formula predates bulk import. Install v1.1.0 above to use `dk import`. Selecting a Git path requires Git with `--path-format=absolute` support. See [installation and distribution](docs/distribution.en.md).
 
+**Upgrade notice**  The new default is `index.embedding.mode=smart`. With remote access and existing space embedding grants, future publications may send content and incur charges. To keep manual indexing, run `dk config index.embedding.mode manual` after upgrading and before writing or syncing.
+
 ## Quick start
 
 `dk init` creates `config.yaml` and `index.sqlite` in `~/.dayknow/` by default. Running it again preserves existing settings and notes. Initialization imports no files and makes no model requests.
 
-For the [recommended configuration](examples/config.yaml), use `smart` for review, search and Agent retrieval. Apply the settings below to an existing library only if you want to change its policies. If remote access is already enabled, Smart search may send queries and authorized excerpts.
+For the [recommended configuration](examples/config.yaml), use `smart` for review, embedding, search and Agent retrieval. Apply the settings below to an existing library only if you want to change its policies. If remote access is already enabled, Smart search may send queries and authorized excerpts.
 
 ```sh
 dk init
 dk doctor
 dk config review.mode smart
+dk config index.embedding.mode smart
 dk config search.mode smart
 dk config agent.retrieval smart
 printf '# SQLite write locks\nAvoid remote requests during write transactions.\n' | dk add - --default --type solution --json
@@ -221,6 +224,8 @@ If `review.mode` is absent, new and upgraded libraries use `smart`. Check `dk co
 
 Import only trusted directories. Published notes become eligible for search and agent context immediately. Use `dk review` for pending items. Publication grants no outbound access. Existing space grants still apply to newly published notes. See [configuration, history and rollback](docs/cli.en.md#publication-policy).
 
+Smart reuses duplicate receipts and keeps the original ID for eligible additions. Conflicting submissions leave the original visible and go to review. See [matching rules](docs/cli.en.md#publication-policy).
+
 ## Import Markdown in bulk
 
 Import Markdown from Obsidian, project documentation or other trusted folders. Import preserves source files, runs offline by default and applies the publication policy. Run `dk init` first and replace the sample folder with your own.
@@ -276,7 +281,9 @@ dk stats -space web --json
 dk import -space web --sync --embed
 ```
 
-Import processes only matching published notes. Auto-published notes may be embedded immediately. Queued drafts wait until a human types `publish`. Pass `--embed` on each sync to schedule new work. Retry with `dk index -space web --embed`. Revoke space access with `dk authorize -space web --embed --revoke`. Independent note grants remain active.
+Publication updates the local SQLite FTS5 index immediately. Automatic embedding processes newly published revisions from CLI, SDK, MCP, human review, import and sync only when remote access and a space embedding grant are active. Only missing chunks are sent. Unchanged chunks reuse vectors for the same note and model. Drafts, individual exclusions, protected tags and detected sensitive titles or bodies stay local.
+
+Use `dk stats -space web --vectors` for progress and `dk stats --usage` for usage. Explicit `import --embed` also handles matching existing notes. Revoke space access with `dk authorize -space web --embed --revoke`. Independent grants remain active. See [automatic embedding](docs/remote.en.md#space-grants-and-automatic-embedding).
 
 **Per-note authorization** is suitable for libraries containing sensitive material.
 
@@ -405,18 +412,26 @@ The first command tests local keywords only. The second sends questions and auth
 
 MCP defaults to local retrieval. Only when the user permits sending task queries, start `dk mcp -space web --allow-hybrid` and pass `hybrid: true` to `get_context` or `search_knowledge`. Reranking additionally requires `--allow-rerank` at launch and `rerank: true` per request. Only authorized snippets qualify. The server rejects requests beyond its startup permissions.
 
-After initializing the library, connect local Codex, Claude Code, Cursor, VS Code (Copilot) and Gemini CLI clients.
+### Connect an agent over MCP
 
-```sh
-dk agent list
-dk agent install --dry-run
-dk agent install
-dk agent doctor
+MCP returns permission-aware `instructions` at initialization. Read-only sessions start with `get_context` and citation checks. Writable sessions also receive guidance to save verified, reusable findings or explicitly requested knowledge at task completion. Check `search_knowledge` first, use `propose_knowledge` for new findings and `propose_update` for corrections. Clients decide whether to follow this guidance. Publication may trigger authorized embedding independently of query permissions.
+
+Run `dk init`, then add a local server in any MCP stdio client. Set the command to `dk` and the arguments to `mcp --space dayknow`. The client starts the server on demand. For clients that use `mcpServers`, merge this entry into the existing configuration.
+
+```json
+{
+  "mcpServers": {
+    "dayknow": {
+      "command": "dk",
+      "args": ["mcp", "--space", "dayknow"]
+    }
+  }
+}
 ```
 
-User-level registrations share the `dayknow` space across projects. Reading and submitting notes are enabled by default. To limit access, use `dk agent install codex cursor --space web --read-only` instead and pass the same options to `doctor`. Restart clients and review their permission prompts. [Setup and troubleshooting](docs/agents.en.md#batch-setup)
+This example permits reads and submissions. Replace the `dayknow` argument with your space name. For read-only access, append `"--read-only"` to the arguments. If the client cannot find `dk`, set `command` to the absolute path printed by `command -v dk`. Restart the client and check its tool list for `get_context`. [Other formats and troubleshooting](docs/agents.en.md#mcp-stdio)
 
-Use `dk mcp -space web` for one space or `dk mcp -space web -space api --default` for read-only access across sources over stdio. Copy the [skill](skills/dayknow/SKILL.md) into your agent's skills directory. Go 1.25+ applications can import `github.com/sanm00/dayKnow`. See the [DevFlow example](examples/devflow/context.go) and [SDK, CLI and MCP contracts](docs/api.en.md). The SDK has no approval API.
+Copy the [skill](skills/dayknow/SKILL.md) into your agent's skills directory. Go 1.25+ applications can import `github.com/sanm00/dayKnow`. See the [DevFlow example](examples/devflow/context.go) and [SDK, CLI and MCP contracts](docs/api.en.md). The SDK has no approval API.
 
 [Changelog](CHANGELOG.en.md) · [Roadmap](ROADMAP.en.md) · [Research](docs/research.en.md) · [Product draft](docs/product.en.md) · [Architecture draft](docs/architecture.en.md).
 

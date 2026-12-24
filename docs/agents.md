@@ -2,42 +2,43 @@
 
 **简体中文** | [English](agents.en.md)
 
-## 批量接入
+## MCP stdio
 
-先用固定位置的 `dk` 执行 `dk init`。在安装前核对目标客户端和共享范围。以下命令适合让多个客户端共用命名空间 `dayknow`。
+MCP 初始化响应中的 `instructions` 会随连接权限变化。只读连接提示先调用 `get_context` 并核验引用。可写连接还会提示在任务结束时保存已验证、可复用的结论或用户明确要求记住的内容。先用 `search_knowledge` 查重，新增用 `propose_knowledge`，纠正已有结论用 `propose_update`。客户端决定是否遵循指引。发布可能触发已授权的向量化，查询权限与写入后的索引策略分别控制。
 
-```sh
-dk agent list
-dk agent install --dry-run
-dk agent install
-dk agent doctor
+先执行 `dk init`。在支持 MCP stdio 的客户端添加本地服务，由客户端启动 `dk` 并通过标准输入输出交换 JSON-RPC 消息。DayKnow 不扫描本机客户端，也不修改其配置。原有配置若已启动 `dk mcp`，可继续使用。
+
+| 客户端字段 | 示例值 |
+| --- | --- |
+| 服务名 | `dayknow`（客户端显示名称） |
+| 传输方式 | `stdio` |
+| 命令 | `dk` 或 `command -v dk` 返回的绝对路径 |
+| 参数 | `["mcp", "--space", "web"]` |
+
+将 `web` 换成目标空间名。多个客户端要共享笔记，需指定同一个知识库和空间。使用非默认知识库时，在参数列表追加 `"--home", "/absolute/path/to/library"`。单个命名空间允许读取和提交，只需查询时追加 `"--read-only"`。
+
+客户端配置文件格式各异。可参考 [JSON 示例](../README.md#通过-mcp-接入-agent)，或在使用 `mcp_servers` 的 TOML 配置中添加以下条目。
+
+```toml
+[mcp_servers.dayknow]
+command = "dk"
+args = ["mcp", "--space", "web"]
 ```
 
-| 客户端 | 名称 | 用户配置 | 服务字段 |
-| --- | --- | --- | --- |
-| Codex | `codex` | `~/.codex/config.toml` | `mcp_servers` |
-| Claude Code | `claude` | `~/.claude.json` | `mcpServers` |
-| Cursor | `cursor` | `~/.cursor/mcp.json` | `mcpServers` |
-| VS Code (Copilot) | `vscode`, `copilot` | `Code/User/mcp.json` | `servers` |
-| Gemini CLI | `gemini` | `~/.gemini/settings.json` | `mcpServers` |
+### 用 Codex 或 Claude Code 注册本地 MCP 服务
 
-自动发现根据 PATH、macOS 应用和现有配置文件判断。仅发现目录时跳过，指定名称仍可写入配置。已有配置文件可能来自已卸载的客户端。`CODEX_HOME` 和 `CLAUDE_CONFIG_DIR` 可覆盖对应目录。VS Code 使用默认用户配置，macOS 路径从 `~/Library/Application Support/` 开始，Linux 从 `$XDG_CONFIG_HOME/` 或 `~/.config/` 开始。未检测扩展登录状态。
-
-- 接入会写入当前 `dk` 和知识库的绝对路径，客户端从任何工作区启动都使用同一空间。只需特定项目时，先选定客户端和空间，例如 `dk agent install codex cursor --space web --read-only`。安装和诊断使用相同的 `--home`、`--space` 与只读选项。Git 路径会固定为仓库绝对路径。
-- 默认允许读取与提交。仅需查询时使用 `--read-only`。`--default` 指未命名默认库，只读。不允许批量接入私人库、全局或多个空间。安装不会修改客户端审批、信任、Skill 或项目指令。DayKnow 默认只在本地检索。向外部模型提供检索结果仍需授权。
-- `--dry-run` 预览不写文件。安装只添加缺失的 `dayknow` 服务，保留其他设置。相同配置重复执行无变化。出现 `conflict` 时核对原命令、路径、空间和额外选项，按需手动调整。损坏、禁用或符号链接配置不覆盖。批量操作逐个处理，失败项不撤销其他成功项。
-- 重启客户端并确认必要授权。`doctor` 比对注册并用当前 `dk` 对同一目标执行一次本地握手，核对读取和提交工具，不执行配置文件中的命令，不调用笔记工具。它无法确认客户端是否已重启、授权或能接收模型响应。完整验收见下文。
-
-## 手动接入
-
-需要自行选择配置范围时，在本地初始化并发布可供 Agent 使用的资料，确认客户端能在 PATH 找到 `dk`。以下示例选择 `web`，按所用客户端执行其中一条。
+如果还没有手动添加服务，可以用客户端命令注册 stdio 工具。第一条用于 Codex，第二条用于 Claude Code 的当前项目。按所用客户端选择一条。
 
 ```sh
-codex mcp add dayknow -- dk mcp -space web
-claude mcp add --transport stdio --scope local dayknow -- dk mcp -space web
+codex mcp add dayknow -- dk mcp --space web
+claude mcp add --transport stdio --scope local dayknow -- dk mcp --space web
 ```
 
-重启客户端。MCP 同时读取多个空间时禁止写入，审核模式不能改变此限制。`dk mcp -space web -space api --default` 只读访问两个项目和默认库。`dk mcp --global` 只读访问全部活动命名空间和默认库。仅在明确允许客户端读取私人内容时同时指定 `--personal --allow-personal`。
+### 检查工具与权限
+
+保存后重启客户端并按提示授权。检查工具列表是否包含 `get_context` 和 `search_knowledge`。允许提交时还应有 `propose_knowledge` 和 `propose_update`。服务只接受协议消息，在终端直接输入自然语言会触发解析错误。
+
+MCP 同时读取多个空间时禁止写入，审核模式不能改变此限制。`dk mcp -space web -space api --default` 只读访问两个项目和默认库。`dk mcp --global` 只读访问全部活动命名空间和默认库。仅在明确允许客户端读取私人内容时同时指定 `--personal --allow-personal`。
 
 先调用 `get_context`，以下是参数示例。文件路径用于匹配笔记关联。字符预算与估算 token 上限同时生效。
 
@@ -52,6 +53,8 @@ claude mcp add --transport stdio --scope local dayknow -- dk mcp -space web
 也可复制 [Skill 目录](../skills/dayknow) 到客户端的技能目录。DevFlow 可参考 [Go 示例](../examples/devflow/context.go) 和 [接口契约](api.md)。仓库测试覆盖 SDK 示例和 MCP stdio 协议。实际客户端注册取决于本机版本。
 
 ## 按需混合检索
+
+### MCP 启动参数与混合检索权限
 
 Agent 调用 [CLI 搜索](cli.md#dk-search) 时加 `--keyword` 可强制本地检索。`dk context` 和 MCP 仅在获准时显式选择 Agent 检索策略。
 
@@ -130,7 +133,7 @@ python3 scripts/agent-check.py --clients codex claude
 go test ./examples/devflow -run TestTaskMemory -count=1 -v
 ```
 
-第一条 Python 命令在临时用户目录验证五个客户端的发现、预览、批量注册、冲突保护和工具清单。随后创建合成 MCP 草稿，重试，在终端模拟人工审核这份测试草稿，再以只读方式重启并检查引用、过期版本与隔离。可选客户端检查要求对应程序在 PATH 中，也可单独指定 `--clients codex` 或 `--clients claude`。检查 Codex app-server 工具发现与 Claude Code MCP 连接，不发起模型对话，不改日常账号配置。
+第一条 Python 命令在临时库通过标准 MCP stdio 验证工具清单、跨进程读写、只读权限和空间隔离。它还会创建合成草稿、重试提交、模拟人工审核并核对引用与版本。可选的 `--clients` 检查通过指定客户端自己的命令在临时用户目录注册服务，要求对应程序在 PATH 中。可单独指定 `codex` 或 `claude`，不发起模型对话。
 
 实际对话验收时，选一个临时项目，只允许客户端接收合成内容。请客户端为 T42 提交一条合成笔记。若待审，用 `dk review -space web` 查看并人工处理。若已发布，核对 ID 和版本即可。开启新会话，请客户端取回结论并列出 ID 与版本，再确认按 T43 查询不会返回该笔记。将 web 替换为实际选择的测试空间。
 

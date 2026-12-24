@@ -105,6 +105,7 @@ type Summary struct {
 	Chunks   int `json:"total_chunks"`
 	Embedded int `json:"ready_chunks"`
 	Pending  int `json:"pending_chunks"`
+	Failed   int `json:"failed_chunks"`
 }
 
 func (s *Store) Summary(ctx context.Context, all bool) (Summary, error) {
@@ -153,6 +154,7 @@ func (s *Store) Summary(ctx context.Context, all bool) (Summary, error) {
 		r.Chunks += p.Total
 		r.Embedded += p.Ready
 		r.Pending += p.Pending
+		r.Failed += p.Failed
 		drafts, e := one.List(ctx, "", true)
 		if e != nil {
 			return r, e

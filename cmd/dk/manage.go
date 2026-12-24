@@ -163,7 +163,7 @@ func approveImports(ctx context.Context, s *store.Store, notes []store.Note) err
 			continue
 		}
 		fmt.Printf("%s · %q · %q · %s\n", n.ID, n.Location(), n.Source, safe(n.Title))
-		if s.Queued(n) {
+		if s.WillEmbed(n) {
 			fmt.Printf("发布后将向量化至 %q，模型 %q\n", s.Config.Remote.BaseURL, s.Config.Remote.Embedding)
 		}
 		ready = append(ready, n)

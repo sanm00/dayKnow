@@ -55,10 +55,10 @@ func (c *cli) status(ctx context.Context, s *store.Store) error {
 	}
 	cfg := s.Config.Remote
 	if c.json {
-		return c.print(object{"home": s.Home(), "totals": r, "review_mode": s.Config.Review.Mode, "remote_enabled": cfg.Enabled, "embedding": cfg.Embedding, "rerank": cfg.Rerank})
+		return c.print(object{"home": s.Home(), "totals": r, "review_mode": s.Config.Review.Mode, "embedding_mode": s.Config.Index.Embedding.Mode, "remote_enabled": cfg.Enabled, "embedding": cfg.Embedding, "rerank": cfg.Rerank})
 	}
-	fmt.Printf("范围  %s · 审核策略 %s\n", c.selection(), s.Config.Review.Mode)
-	fmt.Printf("DayKnow  %q\n空间 %d · 已发布 %d · 草稿 %d · 全文索引 %d\n授权分块 %d · 向量就绪 %d · 待处理 %d\n远程启用 %t · Embedding %q · Rerank %q\n", s.Home(), r.Spaces, r.Notes, r.Drafts, r.Indexed, r.Chunks, r.Embedded, r.Pending, cfg.Enabled, cfg.Embedding, cfg.Rerank)
+	fmt.Printf("范围  %s · 审核策略 %s · 向量化策略 %s\n", c.selection(), s.Config.Review.Mode, s.Config.Index.Embedding.Mode)
+	fmt.Printf("DayKnow  %q\n空间 %d · 已发布 %d · 草稿 %d · 全文索引 %d\n授权分块 %d · 向量就绪 %d · 待处理 %d（其中失败 %d）\n远程启用 %t · Embedding %q · Rerank %q\n", s.Home(), r.Spaces, r.Notes, r.Drafts, r.Indexed, r.Chunks, r.Embedded, r.Pending, r.Failed, cfg.Enabled, cfg.Embedding, cfg.Rerank)
 	return nil
 }
 
@@ -175,7 +175,7 @@ func (c *cli) statistics(ctx context.Context, s *store.Store) error {
 		if c.json {
 			return c.print(v)
 		}
-		fmt.Printf("授权分块 %d · 向量就绪 %d · 待处理 %d\n", v.Chunks, v.Embedded, v.Pending)
+		fmt.Printf("授权分块 %d · 向量就绪 %d · 待处理 %d（其中失败 %d）\n", v.Chunks, v.Embedded, v.Pending, v.Failed)
 		return nil
 	}
 	notes, e := s.List(ctx, c.scope, false)

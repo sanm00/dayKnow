@@ -17,6 +17,12 @@ with tempfile.TemporaryDirectory() as home:
     run("init")
     assert run("config", "review.mode") == "smart"
     assert run("status")["review_mode"] == "smart"
+    assert run("status")["embedding_mode"] == "smart"
+    assert run("config", "index.embedding.async") is True
+    assert run("config", "index.embedding.retry") == 3
+    assert run("config", "index.embedding.mode", "manual") == "manual"
+    assert run("config", "index.embedding.mode", "smart") == "smart"
+    assert run("stats", "--vectors")["failed_chunks"] == 0
     assert run("config", "review.mode", "manual") == "manual"
     assert run("config", "limit", "17") == 17
     aliases = [["编排", "orchestration"]]

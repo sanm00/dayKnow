@@ -15,7 +15,7 @@ type SyncResult struct {
 	ImportReport
 }
 
-// SyncFiles replays existing plans only. It cannot opt into model calls.
+// SyncFiles replays existing plans only. Only new publications follow the library indexing policy.
 func SyncFiles(ctx context.Context, opts Options, dry bool) ([]SyncResult, error) {
 	open := Open
 	if dry {
