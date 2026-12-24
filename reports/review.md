@@ -20,7 +20,7 @@
 
 - 使用模拟 Embedding 响应验证分块复用、审核发布、导入同步、失败重试与用量记录。取消空间授权后重新授权，旧任务不再发送，旧请求的返回结果也不会写回。
 - 模拟持续失败时仍能命中全文索引，`stats --vectors` 区分失败与未完成分块。补齐后失败数归零。异步任务在进程内运行，异常退出需用 `dk index -space NAME --embed` 恢复。
-- MCP 握手按读写权限提供 `instructions`。验证重复提交、追加修订、过期版本和冲突草稿，已发布版本可跨进程检索。客户端是否按指引主动提交、真实模型账单及真实 Agent 双会话对话未验证。
+- MCP 握手按读写权限提供 `instructions`。验证重复提交、追加修订、过期版本和冲突草稿，已发布版本可跨进程检索。下方的真实会话验收覆盖用户明确要求保存的情况。客户端能否主动判断何时保存仍未验证。
 - 复测命令为 `go test -count=1 ./internal/store -run 'Automatic|SmartProposal|SmartMatch|ConflictingAppend'` 和 `python3 scripts/agent-check.py --clients codex`。
 
 ## 离线检索复验
@@ -51,6 +51,14 @@
 | 标准 MCP stdio | 分别按中英文 README 的 JSON 示例和接入指南的 TOML 示例启动服务，均完成握手并列出工具 |
 | 工具权限 | 单个命名空间开放五个查询工具和两个提交工具。指定 `--read-only`、仅用默认库或跨空间读取时只开放五个查询工具 |
 | 跨进程共享 | 在命名空间 `dayknow` 提交合成笔记，用相同知识库和空间重启只读进程，核对 ID、版本与正文。其他空间查不到该任务 |
-| 客户端 | 在临时目录用 `codex mcp add` 注册服务，Codex CLI 0.179.0 的 app-server 成功列出 `get_context`。未执行真实模型对话 |
+| 客户端 | 在临时目录用 `codex mcp add` 注册服务，Codex CLI 0.179.0 的 app-server 成功列出 `get_context` |
 
 在仓库根目录执行 `make build`、`python3 scripts/agent-check.py`。本机有 Codex 时可追加 `--clients codex` 检查工具发现。详见[接入指南](../docs/agents.md#mcp-stdio)。
+
+### 1.2.0 候选版真实 Codex 跨会话验收
+
+在[演练提交](https://github.com/sanm00/dayKnow/commit/ea3961af95bae5c63b750f83725b5a834121523a)上，使用 Codex CLI 0.179.0 启动两次独立的临时会话，各用一个空工作目录。两个会话通过 MCP stdio 访问同一个临时知识库和命名空间。DayKnow 关闭远程检索与向量化，仅向 Codex 提供合成测试数据。
+
+1. 第一次会话先调用 `search_knowledge` 确认无重复，再调用 `propose_knowledge` 保存带随机标记的笔记。客户端只为本次测试开放这一项写工具。`smart` 返回 `created`、`published`、`review_required=false`。
+2. 第二次会话以 `--read-only` 启动新的 MCP 进程。问题仅给出标题和待查字段，未提供标记、ID 或修订号。会话调用 `get_context` 定位引用，再用 `get_knowledge` 核实原文，正确返回标记和完整 ID。
+3. 写入回执、引用及读取结果的 ID 和修订号一致，读回正文与写入内容一致。临时库的 Embedding 和 Rerank 请求数均为零。此项验证与服务商账单核对分开执行。
