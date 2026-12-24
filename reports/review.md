@@ -25,15 +25,15 @@
 
 ## 离线检索复验
 
-使用原有题组和门槛。Benchmark v7 合成题、检索路由与下表八组文档检索共十份报告全部通过。章节命中按 Section@10 统计。
+按 [v1.2.0 正式版](https://github.com/sanm00/dayKnow/releases/tag/v1.2.0)的文档复测，使用原有题组和门槛。Benchmark v7 合成题、检索路由与下表八组文档检索共十份报告全部通过。章节命中按 Section@10 统计。[发布流水线](https://github.com/sanm00/dayKnow/actions/runs/51520953337)同时验证了 Linux 和 macOS 安装包及旧版升级。
 
 | 题组 | Top1 | Recall@10 | Section@10 |
 | --- | ---: | ---: | ---: |
 | guided-dev | 89.29% | 100.00% | 94.64% |
-| guided-accept | 91.25% | 100.00% | 97.50% |
+| guided-accept | 90.00% | 100.00% | 98.75% |
 | guided-verify | 90.00% | 100.00% | 100.00% |
 | smart-dev | 91.07% | 100.00% | 94.64% |
-| smart-accept | 97.50% | 100.00% | 97.50% |
+| smart-accept | 96.25% | 100.00% | 98.75% |
 | smart-verify | 92.50% | 100.00% | 100.00% |
 | cobra-original | 95.00% | 100.00% | 90.00% |
 | cobra-unique | 100.00% | 100.00% | 100.00% |
