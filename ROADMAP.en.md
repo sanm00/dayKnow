@@ -14,4 +14,4 @@
 
 See the [changelog](CHANGELOG.en.md) for delivered features and limitations.
 
-Version 1.1.0 passed offline retrieval checks on public DayKnow and Cobra documentation. Two checks are deferred for this release only. They cover live provider billing and writing and reading across real agent sessions. See [known limitations](CHANGELOG.en.md#110). Future releases still require real project acceptance.
+Version 1.2.0 passed retrieval checks on DayKnow and Cobra documentation, live Codex cross-session write and read checks, and a live Moark probe. Provider billing verification is deferred for this release only. See the [known limitation](CHANGELOG.en.md#120). Future releases still require real project acceptance.

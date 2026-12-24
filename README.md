@@ -12,14 +12,14 @@ DayKnow 是面向人和 AI Agent 的本地优先知识库。用 Markdown 保存�
 
 ## 安装
 
-### 下载 [v1.1.0](https://github.com/sanm00/dayKnow/releases/tag/v1.1.0)（推荐）
+### 下载 [v1.2.0](https://github.com/sanm00/dayKnow/releases/tag/v1.2.0)（推荐）
 
-无需 Go。按系统和处理器选择安装包，使用 [SHA256SUMS](https://github.com/sanm00/dayKnow/releases/download/v1.1.0/SHA256SUMS) 校验下载内容。解压后将 `dk` 放入 PATH 中的目录，或展开下方命令直接安装。
+无需 Go。按系统和处理器选择安装包，使用 [SHA256SUMS](https://github.com/sanm00/dayKnow/releases/download/v1.2.0/SHA256SUMS) 校验下载内容。解压后将 `dk` 放入 PATH 中的目录，或展开下方命令直接安装。
 
 | | Apple Silicon / ARM64 | Intel / AMD64 |
 | --- | --- | --- |
-| macOS | [darwin-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.1.0/dayknow_1.1.0_darwin_arm64.tar.gz) | [darwin-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.1.0/dayknow_1.1.0_darwin_amd64.tar.gz) |
-| Linux | [linux-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.1.0/dayknow_1.1.0_linux_arm64.tar.gz) | [linux-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.1.0/dayknow_1.1.0_linux_amd64.tar.gz) |
+| macOS | [darwin-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.2.0/dayknow_1.2.0_darwin_arm64.tar.gz) | [darwin-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.2.0/dayknow_1.2.0_darwin_amd64.tar.gz) |
+| Linux | [linux-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.2.0/dayknow_1.2.0_linux_arm64.tar.gz) | [linux-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.2.0/dayknow_1.2.0_linux_amd64.tar.gz) |
 
 <details>
 <summary>自动选择平台、校验并安装到 ~/.local/bin</summary>
@@ -37,8 +37,8 @@ DayKnow 是面向人和 AI Agent 的本地优先知识库。用 Markdown 保存�
     x86_64|amd64)  arch=amd64 ;;
     *) echo "Unsupported CPU" >&2; exit 1 ;;
   esac
-  base=https://github.com/sanm00/dayKnow/releases/download/v1.1.0
-  file="dayknow_1.1.0_${os}_${arch}.tar.gz"
+  base=https://github.com/sanm00/dayKnow/releases/download/v1.2.0
+  file="dayknow_1.2.0_${os}_${arch}.tar.gz"
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   cd "$tmp"
@@ -72,7 +72,7 @@ dk --version
 使用 Go 1.25+ 安装指定版本，无需克隆仓库。
 
 ```sh
-CGO_ENABLED=0 go install -trimpath github.com/sanm00/dayKnow/cmd/dk@v1.1.0
+CGO_ENABLED=0 go install -trimpath github.com/sanm00/dayKnow/cmd/dk@v1.2.0
 ```
 
 开发时可从当前工作区安装，已有仓库只需在根目录运行 `make install`。
@@ -89,9 +89,11 @@ make install
 
 沿用原安装方式更新同一路径下的程序，保留 `~/.dayknow`。用 `command -v dk` 确认路径，运行 `dk --version` 和 `dk doctor`。已接入 MCP 的客户端需要重启。升级后普通写入默认自动发布，需逐条审核请设置 `dk config review.mode manual`。详见[更新记录](CHANGELOG.md)。
 
-正式版本由 [GitHub Actions](docs/distribution.md#通过-github-actions-发版) 发布。Homebrew 配方锁定的 1.0.0 尚无批量导入功能。需要 `dk import` 时，请安装上面的 v1.1.0。使用 Git 路径选择空间时需要支持 `--path-format=absolute` 的 Git。详见[安装与发布](docs/distribution.md)。
+正式版本由 [GitHub Actions](docs/distribution.md#通过-github-actions-发版) 发布。Homebrew 配方锁定的 1.0.0 尚无批量导入功能。需要 `dk import` 时，请安装上面的 v1.2.0。使用 Git 路径选择空间时需要支持 `--path-format=absolute` 的 Git。详见[安装与发布](docs/distribution.md)。
 
 **升级提示**　默认启用 `index.embedding.mode=smart`。若已开启远程服务并授予空间向量化权限，后续发布可能外发正文并产生费用。若要保留手动流程，升级后先执行 `dk config index.embedding.mode manual`，再写入或同步。
+
+v1.2.0 移除了 `dk agent`。已有的 `dk mcp` 配置可继续使用，新客户端请按[标准 MCP 指南](docs/agents.md#mcp-stdio)接入。Moark 测试中 Embedding 接口报告了 0 token，实际扣费尚未核对。详见[本版更新记录](CHANGELOG.md#120)。
 
 ## 五分钟上手
 

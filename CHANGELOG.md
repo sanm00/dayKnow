@@ -2,10 +2,13 @@
 
 **简体中文** | [English](CHANGELOG.en.md)
 
-## 未发布
+## 1.2.0
 
 **升级提示**　默认启用 `index.embedding.mode=smart`。若已开启远程服务并授予空间向量化权限，后续发布可能外发正文并产生费用。若要保留手动流程，升级后先执行 `dk config index.embedding.mode manual`，再写入或同步。
 
+**已知限制**　Moark 接口实测成功。Qwen3-Embedding-4B 返回 1024 维向量，用量报 0 token，Qwen3-Reranker-4B 报 150 token。尚未与服务商账单核对，报零不代表免费。
+
+- 已验证两个独立的真实 Codex 会话通过 MCP 写入和只读检索同一条合成笔记。详见[验收报告](reports/review.md)。
 - 新增发布后增量向量化、失败分块统计、按权限下发的 MCP 指引以及 Smart 查重、追加修订和冲突送审。
 
 - 移除 `dk agent` 命令组、客户端自动发现和批量注册。请在各客户端配置 [MCP stdio](docs/agents.md#mcp-stdio)。已有的 `dk mcp` 配置可继续使用。

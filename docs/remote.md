@@ -27,7 +27,7 @@ dk authorize ID --default --rerank --revoke
 
 - `index --embed` 将已授权的 Markdown 正文分块发送到服务端，其中可能包含代码和敏感信息。缓存按服务地址、模型 ID、分块器版本、范围、笔记 ID、修订版本和分块摘要区分。模型出现不兼容变更时请换用新模型 ID。检索会跳过维度不兼容的向量。逐篇授权在正文版本或模型变化后需重新确认。从回收站恢复不会恢复授权。
 - `search --hybrid` 允许外发本次查询以生成向量。`--rerank` 还允许将查询和获授权片段发给重排服务。CLI 搜索读取 `search.mode`，初始值为 `smart`。context、TUI 和 MCP 默认本地检索。撤销无法收回已发送的数据。请保护 SQLite 和 grants 的备份。
-- 使用 HTTPS POST /embeddings 发送 model、input，读取 data[0].embedding。POST /rerank 发送 model、query、documents 和 top_n，读取 results 中的 index、relevance_score。客户端不跟随重定向。协议已通过模拟响应测试，尚未验证 Moark 真实端点和模型可用性。
+- 使用 HTTPS POST /embeddings 发送 model、input，读取 data[0].embedding。POST /rerank 发送 model、query、documents 和 top_n，读取 results 中的 index、relevance_score。客户端不跟随重定向。1.2.0 已使用固定测试文本验证上述 Moark 模型，实际扣费尚未核对。
 - 向量服务失败或缺少可用授权时返回关键词结果和 `vector_unavailable`。重排失败时保留 RRF 顺序并返回 `rerank_unavailable`。授权候选不足时返回 `insufficient_rerank_grants`。撤销两种用途需分别运行上述两条撤销命令，并按提示输入 revoke。
 
 ## 空间授权和自动向量化

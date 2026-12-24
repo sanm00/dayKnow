@@ -12,14 +12,14 @@ DayKnow is a local-first knowledge base for people and AI agents. Markdown store
 
 ## Install
 
-### Download [v1.1.0](https://github.com/sanm00/dayKnow/releases/tag/v1.1.0) (recommended)
+### Download [v1.2.0](https://github.com/sanm00/dayKnow/releases/tag/v1.2.0) (recommended)
 
-No Go toolchain is required. Choose the archive for your platform and verify it with [SHA256SUMS](https://github.com/sanm00/dayKnow/releases/download/v1.1.0/SHA256SUMS). Extract `dk` into a directory on PATH, or expand the commands below to install it automatically.
+No Go toolchain is required. Choose the archive for your platform and verify it with [SHA256SUMS](https://github.com/sanm00/dayKnow/releases/download/v1.2.0/SHA256SUMS). Extract `dk` into a directory on PATH, or expand the commands below to install it automatically.
 
 | | Apple Silicon / ARM64 | Intel / AMD64 |
 | --- | --- | --- |
-| macOS | [darwin-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.1.0/dayknow_1.1.0_darwin_arm64.tar.gz) | [darwin-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.1.0/dayknow_1.1.0_darwin_amd64.tar.gz) |
-| Linux | [linux-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.1.0/dayknow_1.1.0_linux_arm64.tar.gz) | [linux-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.1.0/dayknow_1.1.0_linux_amd64.tar.gz) |
+| macOS | [darwin-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.2.0/dayknow_1.2.0_darwin_arm64.tar.gz) | [darwin-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.2.0/dayknow_1.2.0_darwin_amd64.tar.gz) |
+| Linux | [linux-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.2.0/dayknow_1.2.0_linux_arm64.tar.gz) | [linux-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.2.0/dayknow_1.2.0_linux_amd64.tar.gz) |
 
 <details>
 <summary>Detect the platform, verify the archive and install to ~/.local/bin</summary>
@@ -37,8 +37,8 @@ No Go toolchain is required. Choose the archive for your platform and verify it 
     x86_64|amd64)  arch=amd64 ;;
     *) echo "Unsupported CPU" >&2; exit 1 ;;
   esac
-  base=https://github.com/sanm00/dayKnow/releases/download/v1.1.0
-  file="dayknow_1.1.0_${os}_${arch}.tar.gz"
+  base=https://github.com/sanm00/dayKnow/releases/download/v1.2.0
+  file="dayknow_1.2.0_${os}_${arch}.tar.gz"
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   cd "$tmp"
@@ -72,7 +72,7 @@ dk --version
 With Go 1.25+, install a specific release without cloning the repository.
 
 ```sh
-CGO_ENABLED=0 go install -trimpath github.com/sanm00/dayKnow/cmd/dk@v1.1.0
+CGO_ENABLED=0 go install -trimpath github.com/sanm00/dayKnow/cmd/dk@v1.2.0
 ```
 
 For development, install the current checkout. If you already have the repository, run `make install` from its root.
@@ -89,9 +89,11 @@ Both methods use `go install`. Add `GOBIN` to PATH, or use the `bin` directory u
 
 Use the same installation method to replace the executable at the same path. Keep `~/.dayknow`. Check the path with `command -v dk`, then run `dk --version` and `dk doctor`. Restart connected MCP clients. Ordinary writes publish automatically by default after an upgrade. Run `dk config review.mode manual` to require individual approval. See the [changelog](CHANGELOG.en.md).
 
-Releases are published through [GitHub Actions](docs/distribution.en.md#release-with-github-actions). The pinned Homebrew 1.0.0 formula predates bulk import. Install v1.1.0 above to use `dk import`. Selecting a Git path requires Git with `--path-format=absolute` support. See [installation and distribution](docs/distribution.en.md).
+Releases are published through [GitHub Actions](docs/distribution.en.md#release-with-github-actions). The pinned Homebrew 1.0.0 formula predates bulk import. Install v1.2.0 above to use `dk import`. Selecting a Git path requires Git with `--path-format=absolute` support. See [installation and distribution](docs/distribution.en.md).
 
 **Upgrade notice**  The new default is `index.embedding.mode=smart`. With remote access and existing space embedding grants, future publications may send content and incur charges. To keep manual indexing, run `dk config index.embedding.mode manual` after upgrading and before writing or syncing.
+
+Version 1.2.0 removes `dk agent`. Existing `dk mcp` entries still work. For new clients, follow the [standard MCP guide](docs/agents.en.md#mcp-stdio). The Moark embedding test reported zero tokens. Actual charges remain unverified. See the [release notes](CHANGELOG.en.md#120).
 
 ## Quick start
 

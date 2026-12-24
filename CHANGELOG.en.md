@@ -2,10 +2,13 @@
 
 [简体中文](CHANGELOG.md) | **English**
 
-## Unreleased
+## 1.2.0
 
 **Upgrade notice**  The new default is `index.embedding.mode=smart`. With remote access and existing space embedding grants, future publications may send content and incur charges. To keep manual indexing, run `dk config index.embedding.mode manual` after upgrading and before writing or syncing.
 
+**Known limitation**  The live Moark probe succeeded. Qwen3-Embedding-4B returned a 1,024-dimensional vector and reported zero tokens. Qwen3-Reranker-4B reported 150 tokens. Provider billing remains unverified. Zero reported tokens do not establish that the request was free.
+
+- Verified a synthetic note write and a read-only lookup across two independent Codex sessions via MCP. See the [acceptance report](reports/review.md).
 - Add incremental embedding on publication, failure counts, permission-aware MCP guidance, Smart duplicate detection, in-place additions and conflict review.
 
 - Removed the `dk agent` command group, client discovery and automatic registration. Configure [MCP stdio](docs/agents.en.md#mcp-stdio) in each client. Existing `dk mcp` entries remain valid.
