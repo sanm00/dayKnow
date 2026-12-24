@@ -43,12 +43,15 @@ func (s *Store) selectSpaces(ctx context.Context, o Options) error {
 		if len(o.Spaces) > 0 || o.WorkDir != "" || o.IncludeDefault {
 			return ErrInvalid
 		}
-		for _, v := range c {
+		for key, v := range c {
 			if !v.Archived {
-				o.Spaces = append(o.Spaces, v.Name)
+				s.keys = append(s.keys, key)
+				s.targets[key] = target{name: v.Name}
 			}
 		}
-		slices.Sort(o.Spaces)
+		slices.SortFunc(s.keys, func(a, b string) int {
+			return strings.Compare(s.targets[a].name, s.targets[b].name)
+		})
 	}
 	for _, name := range o.Spaces {
 		if !validSelector(name) {
@@ -66,6 +69,9 @@ func (s *Store) selectSpaces(ctx context.Context, o Options) error {
 			key, e = c.key(name)
 			if e != nil {
 				return e
+			}
+			if o.RequireRegistered && c[key].Name != name {
+				return fmt.Errorf("%w: select an existing named space", ErrInvalid)
 			}
 		}
 		if _, ok := s.targets[key]; !ok {
@@ -89,7 +95,7 @@ func (s *Store) scopes(scope string) ([]string, error) {
 	if scope == "" {
 		return s.keys, nil
 	}
-	if scope == "personal" && len(s.targets) == 0 {
+	if scope == "personal" && len(s.targets) == 0 && !s.catalogOnly {
 		return []string{scope}, nil
 	}
 	var out []string
@@ -105,7 +111,7 @@ func (s *Store) scopes(scope string) ([]string, error) {
 }
 
 func (s *Store) singleTarget() error {
-	if len(s.keys) > 1 {
+	if s.merged || len(s.keys) > 1 {
 		return fmt.Errorf("%w: select one destination for writes", ErrInvalid)
 	}
 	return nil

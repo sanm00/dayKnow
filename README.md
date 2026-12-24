@@ -12,14 +12,14 @@ DayKnow 是面向人和 AI Agent 的本地优先知识库。用 Markdown 保存�
 
 ## 安装
 
-### 下载 [v1.2.0](https://github.com/sanm00/dayKnow/releases/tag/v1.2.0)（推荐）
+### 下载 [v1.3.0](https://github.com/sanm00/dayKnow/releases/tag/v1.3.0)（推荐）
 
-无需 Go。按系统和处理器选择安装包，使用 [SHA256SUMS](https://github.com/sanm00/dayKnow/releases/download/v1.2.0/SHA256SUMS) 校验下载内容。解压后将 `dk` 放入 PATH 中的目录，或展开下方命令直接安装。
+无需 Go。按系统和处理器选择安装包，使用 [SHA256SUMS](https://github.com/sanm00/dayKnow/releases/download/v1.3.0/SHA256SUMS) 校验下载内容。解压后将 `dk` 放入 PATH 中的目录，或展开下方命令直接安装。
 
 | | Apple Silicon / ARM64 | Intel / AMD64 |
 | --- | --- | --- |
-| macOS | [darwin-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.2.0/dayknow_1.2.0_darwin_arm64.tar.gz) | [darwin-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.2.0/dayknow_1.2.0_darwin_amd64.tar.gz) |
-| Linux | [linux-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.2.0/dayknow_1.2.0_linux_arm64.tar.gz) | [linux-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.2.0/dayknow_1.2.0_linux_amd64.tar.gz) |
+| macOS | [darwin-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.3.0/dayknow_1.3.0_darwin_arm64.tar.gz) | [darwin-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.3.0/dayknow_1.3.0_darwin_amd64.tar.gz) |
+| Linux | [linux-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.3.0/dayknow_1.3.0_linux_arm64.tar.gz) | [linux-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.3.0/dayknow_1.3.0_linux_amd64.tar.gz) |
 
 <details>
 <summary>自动选择平台、校验并安装到 ~/.local/bin</summary>
@@ -37,8 +37,8 @@ DayKnow 是面向人和 AI Agent 的本地优先知识库。用 Markdown 保存�
     x86_64|amd64)  arch=amd64 ;;
     *) echo "Unsupported CPU" >&2; exit 1 ;;
   esac
-  base=https://github.com/sanm00/dayKnow/releases/download/v1.2.0
-  file="dayknow_1.2.0_${os}_${arch}.tar.gz"
+  base=https://github.com/sanm00/dayKnow/releases/download/v1.3.0
+  file="dayknow_1.3.0_${os}_${arch}.tar.gz"
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   cd "$tmp"
@@ -72,7 +72,7 @@ dk --version
 使用 Go 1.25+ 安装指定版本，无需克隆仓库。
 
 ```sh
-CGO_ENABLED=0 go install -trimpath github.com/sanm00/dayKnow/cmd/dk@v1.2.0
+CGO_ENABLED=0 go install -trimpath github.com/sanm00/dayKnow/cmd/dk@v1.3.0
 ```
 
 开发时可从当前工作区安装，已有仓库只需在根目录运行 `make install`。
@@ -89,11 +89,11 @@ make install
 
 沿用原安装方式更新同一路径下的程序，保留 `~/.dayknow`。用 `command -v dk` 确认路径，运行 `dk --version` 和 `dk doctor`。已接入 MCP 的客户端需要重启。升级后普通写入默认自动发布，需逐条审核请设置 `dk config review.mode manual`。详见[更新记录](CHANGELOG.md)。
 
-正式版本由 [GitHub Actions](docs/distribution.md#通过-github-actions-发版) 发布。Homebrew 配方锁定的 1.0.0 尚无批量导入功能。需要 `dk import` 时，请安装上面的 v1.2.0。使用 Git 路径选择空间时需要支持 `--path-format=absolute` 的 Git。详见[安装与发布](docs/distribution.md)。
+正式版本由 [GitHub Actions](docs/distribution.md#通过-github-actions-发版) 发布。Homebrew 配方锁定的 1.0.0 尚无批量导入功能。需要 `dk import` 时，请安装上面的 v1.3.0。使用 Git 路径选择空间时需要支持 `--path-format=absolute` 的 Git。详见[安装与发布](docs/distribution.md)。
 
 **升级提示**　默认启用 `index.embedding.mode=smart`。若已开启远程服务并授予空间向量化权限，后续发布可能外发正文并产生费用。若要保留手动流程，升级后先执行 `dk config index.embedding.mode manual`，再写入或同步。
 
-v1.2.0 移除了 `dk agent`。已有的 `dk mcp` 配置可继续使用，新客户端请按[标准 MCP 指南](docs/agents.md#mcp-stdio)接入。Moark 测试中 Embedding 接口报告了 0 token，实际扣费尚未核对。详见[本版更新记录](CHANGELOG.md#120)。
+**MCP 升级提示**　v1.3.0 的 `dk mcp` 默认读写全部活动命名空间与默认库，并支持管理命名空间。若要保留旧版默认库只读权限，请在升级前改用 `dk mcp --default`。请查看[迁移说明](docs/agents.md#统一知识中心)和[本版验收范围](CHANGELOG.md#130)。
 
 ## 五分钟上手
 
@@ -176,7 +176,7 @@ dk config remote.enabled
 | `dk search SQLite --default --personal` | 默认库和私人库 |
 | `dk search SQLite --global --personal` | 全局范围加私人库 |
 
-`dk ls`、`dk search` 和 `dk show` 默认读取默认库和全部活动命名空间（`--global`）。仅默认库用 `--default`。写入、`context` 和 `mcp` 未指定目标时选择默认库。旧版 `--global` 写入命令需改用 `--default`。不自动识别工作目录。
+`dk ls`、`dk search` 和 `dk show` 默认读取默认库和全部活动命名空间（`--global`）。仅默认库用 `--default`。写入和 `context` 未指定目标时选择默认库。v1.3.0 `mcp` 默认启动统一知识中心。旧版 `--global` 写入命令需改用 `--default`。不自动识别工作目录。
 
 ```sh
 dk import ./docs -space web --dry-run
@@ -342,7 +342,7 @@ SQLite 损坏时仍可执行 `dk backup DIR`。从可信备份恢复到新目录
 
 - 默认目录为 `~/.dayknow`，CLI 支持 `--home` 和 `DAYKNOW_HOME`。用 `dk backup` 一并保存配置、空间映射、同步来源、笔记和权限文件。手改已发布文件会导致审核摘要失效，请使用 edit。丢失 index.sqlite 后在每个项目重建，个人范围单独执行 `dk index --personal --rebuild`。
 - 访问旧版 Git 项目知识或核对提交文件时，用 `-space .` 或 `-space /path/to/repo`。同一仓库的 worktree 按 Git 公共目录共享知识，移动公共目录会改变标识。`web` 与 `./web` 是两个独立空间。纯名称空间没有关联仓库，无法核对 Git 文件版本。
-- 私人知识需显式指定 `--personal`。MCP 还需 `--allow-personal`，且强制只读。读取不授予远程外发权限。
+- 人工 CLI 用 `--personal` 显式选择个人空间。v1.3.0 MCP 禁止访问个人空间。读取不授予远程外发权限。
 - 默认按 BM25 排序，支持中文单字和连续双字短语，多词同时匹配。可选向量搜索与重排需要独立授权。详见[远程模型与隐私](docs/remote.md)。
 
 ## 开发模式与检索基线
@@ -416,9 +416,11 @@ MCP 默认仅本地检索。只有用户允许外发任务查询时，才用 `dk
 
 ### 通过 MCP 接入 Agent
 
+**统一知识中心（v1.3.0）**　当 `dk mcp --help` 包含 `--no-space-management` 时，受信客户端只需 `"args": ["mcp"]`。**升级前检查已有配置**，裸命令现在允许检索默认库和所有活动命名空间、指定目标提交，并创建、改名、归档和恢复命名空间。保留旧版默认库只读范围请用 `--default`。禁用空间管理用 `--no-space-management`，全库只读用 `--read-only`。个人空间始终排除。下方单空间示例也适用于正式版 v1.2.0。[迁移与权限](docs/agents.md#统一知识中心)
+
 MCP 初始化响应中的 `instructions` 会随连接权限变化。只读连接提示先调用 `get_context` 并核验引用。可写连接还会提示在任务结束时保存已验证、可复用的结论或用户明确要求记住的内容。先用 `search_knowledge` 查重，新增用 `propose_knowledge`，纠正已有结论用 `propose_update`。客户端决定是否遵循指引。发布可能触发已授权的向量化，查询权限与写入后的索引策略分别控制。
 
-执行 `dk init` 后，在任意支持 MCP stdio 的客户端添加本地服务。将命令设为 `dk`，参数设为 `mcp --space dayknow`。客户端负责启动服务，无需在终端单独运行。使用 `mcpServers` 的客户端可合并以下配置。
+执行 `dk init` 后，若只开放已有项目（缺少时先运行 `dk space create dayknow`），在任意支持 MCP stdio 的客户端添加本地服务。将命令设为 `dk`，参数设为 `mcp --space dayknow`。客户端负责启动服务，无需在终端单独运行。使用 `mcpServers` 的客户端可合并以下配置。
 
 ```json
 {

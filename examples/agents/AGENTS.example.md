@@ -9,3 +9,7 @@ Use local knowledge only when the user has authorized this client to receive it.
 4. Report the ID, status and `review_reason`. Only `published` confirms publication. If `review_required` is true, explain `next_action`. Leave approval, deletion and outbound access to the human. Never expand the scope after a miss.
 
 Over MCP, verify sources with `get_context` and `get_knowledge`, then check `search_knowledge` for duplicates. At task completion record verified, reusable solutions within scope. Use `propose_knowledge` for additions and `propose_update` with the current revision for corrections. Report `action`, space, full ID and review status. Respect read-only connections and use only advertised tools.
+
+When MCP offers `list_spaces`, check available destinations and search within the permitted scope. Pass one exact `space` selector for submissions. Keep updates in the original space. Ask if unsure.
+
+If create_space is available, check active and archived lists first. Create only for a clearly identified project. Rename, archive or restore only on explicit user request, using a manageable selector and its current space revision. Refresh list_spaces after changes or conflicts.

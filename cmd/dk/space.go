@@ -28,7 +28,9 @@ func (c *cli) options() store.Options {
 }
 func (c *cli) selection() string {
 	var labels []string
-	if c.global {
+	if c.hub {
+		labels = append(labels, c.label("统一知识中心", "hub"))
+	} else if c.global {
 		labels = append(labels, c.label("全局", "global"))
 	} else if c.def || !c.personal && len(c.spaces) == 0 {
 		labels = append(labels, c.label("默认", "default"))
@@ -87,10 +89,16 @@ func (c *cli) selectTarget(cmd *cobra.Command, args []string) error {
 		}
 	case "sync", "context", "export", "index":
 	case "mcp":
-		if c.personal != c.allowPersonal {
-			return fmt.Errorf("%w: 私人 MCP 需要同时指定 --personal --allow-personal", store.ErrInvalid)
+		if c.hub && explicit {
+			return fmt.Errorf("%w: --hub 独立选择空间，不能与其他空间参数一起使用", store.ErrInvalid)
 		}
-		if c.personal || c.global || count > 1 {
+		if c.personal {
+			return fmt.Errorf("%w: MCP 不提供个人空间访问", store.ErrInvalid)
+		}
+		if !explicit && !cmd.Flags().Changed("hub") {
+			c.hub = true
+		}
+		if !c.hub && (c.global || c.def || count != 1) {
 			c.readOnly = true
 		}
 	case "authorize":

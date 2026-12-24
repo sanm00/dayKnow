@@ -32,10 +32,14 @@ var (
 type Options struct {
 	Home, WorkDir string
 	// Spaces selects named spaces or explicit Git paths. An empty selection reads default notes.
-	Spaces                                     []string
+	Spaces []string
+	// RequireRegistered prevents a fixed agent connection from claiming a missing name.
+	RequireRegistered                          bool
 	IncludeDefault, IncludePersonal, AllSpaces bool
 }
 type Store struct {
+	catalogOnly bool // never register a missing space from an agent request
+	merged      bool // the hub's all-space view remains read-only even in an empty library
 	background  *indexQueue
 	publication *indexPlan
 	Config      config.Config
@@ -128,7 +132,7 @@ func openLibrary(ctx context.Context, o Options, init bool) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{home: home, background: newIndexQueue()}
+	s := &Store{home: home, catalogOnly: o.RequireRegistered, background: newIndexQueue()}
 	if err := s.selectSpaces(ctx, o); err != nil {
 		return nil, err
 	}
@@ -228,7 +232,8 @@ func (s *Store) ProposeAgent(ctx context.Context, p Proposal) (Note, error) {
 
 // ProposeTask serializes duplicate checks and draft creation across processes.
 func (s *Store) ProposeTask(ctx context.Context, p Proposal) (Note, error) {
-	if strings.TrimSpace(p.Task) == "" || p.Scope != "" && p.Scope != "project" {
+	validScope := p.Scope == "" || p.Scope == "project" || (s.catalogOnly && p.Scope == "global")
+	if strings.TrimSpace(p.Task) == "" || !validScope {
 		return Note{}, ErrInvalid
 	}
 	return s.propose(ctx, p, true, "agent")

@@ -32,7 +32,7 @@ dk search "SQLite" --global --personal
 
 `--default` 仅默认库，`--personal` 仅私人库。`--global` 是默认库与所有活动命名空间的并集，排除归档、未认领目录和仅按 Git 路径访问的空间。它只可叠加 `--personal`。指定任意范围即替换隐式范围。写入拒绝全局及多目标。
 
-默认全局：`dk`、`ls`、`search`、`show`、`review`、`stats`、`status`。`edit`、`rm` 按唯一 ID 定位原空间。默认单库：`new`、`add`、`import`、`index`、`doctor`、`context`、`mcp`、`export`。个人知识必须显式选择。整库备份是例外。
+默认全局：`dk`、`ls`、`search`、`show`、`review`、`stats`、`status`。`edit`、`rm` 按唯一 ID 定位原空间。默认单库：`new`、`add`、`import`、`index`、`doctor`、`context`、`export`。v1.3.0 `mcp` 默认启动统一知识中心。个人知识必须显式选择。整库备份是例外。
 
 ## 通用参数与输出
 
@@ -366,11 +366,26 @@ dk authorize -space dayknow --rerank --revoke
 
 ## dk mcp
 
-在 [MCP stdio 客户端](agents.md#mcp-stdio)中配置启动命令 `dk mcp`。仅指定单个命名空间时允许提交。
+v1.3.0 直接运行 `dk mcp` 启动统一知识中心。可选别名 `--hub` 与显式空间选择互斥。先通过 `list_spaces` 选择一个可写目标提交。用 `--no-space-management` 禁用空间创建、改名、归档和恢复，或用 `--read-only` 禁用全部写入。[权限说明](agents.md#统一知识中心)
 
-`dk mcp [--space NAME ... | --default | --global] [--personal] [--read-only] [--allow-hybrid] [--allow-rerank] [--allow-personal]`
+在 [MCP stdio 客户端](agents.md#mcp-stdio)中配置启动命令 `dk mcp`。
 
-默认单库，跨空间和私人范围强制只读。私人库必须同时指定 --personal 与 --allow-personal。重排需同时允许混合检索。工具调用还要逐次选择远程模式。禁止审核、删除和授权。
+`dk mcp [--hub | --space NAME ... | --default | --global] [--read-only] [--no-space-management] [--allow-hybrid] [--allow-rerank]`
+
+**旧版迁移**　v1.2.0 的跨空间和私人范围强制只读，私人库必须同时指定 --personal 与 --allow-personal。v1.3.0 取消 MCP 私人库入口，旧参数会导致启动失败。请停用私人连接，勿直接删除参数后启动全库服务。
+
+用 `--default` 保留原来的默认库只读范围。单个已有命名空间允许限定提交，多个空间或 `--global` 只读。MCP 排除个人空间。重排需同时允许混合检索。工具调用还要逐次选择远程模式。禁止审核、删除和授权。
+
+| 启动命令 | 范围与能力 | 工具数 |
+| --- | --- | --- |
+| `dk mcp` | 统一检索、指定空间提交、管理命名空间 | 12 |
+| `dk mcp --no-space-management` | 统一检索、指定空间提交 | 8 |
+| `dk mcp --read-only` | 动态空间列表和统一检索 | 6 |
+| `dk mcp --space web` | 已有项目内检索与提交 | 7 |
+| `dk mcp --default` | 仅默认库只读 | 5 |
+| `dk mcp --global` 或显式多空间 | 启动时选定的范围只读 | 5 |
+
+只读限制始终优先。固定连接不会注册缺失的空间。所有 MCP 连接均禁止访问个人空间、修改配置、审批、删除和外发授权。若 Agent 另有终端权限，还需单独设置操作系统限制。
 
 ## dk help
 

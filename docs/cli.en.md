@@ -32,7 +32,7 @@ dk search "SQLite" --global --personal
 
 `--default` selects default storage and `--personal` selects private notes. `--global` includes default and registered active named spaces, excluding archives, unclaimed folders and path-only Git spaces. Combine it only with `--personal`. Any explicit selector replaces the implicit scope. Writes reject global and multiple destinations.
 
-Global by default for `dk`, `ls`, `search`, `show`, `review`, `stats` and `status`. `edit` and `rm` locate the owner by unique ID. `new`, `add`, `import`, `index`, `doctor`, `context`, `mcp` and `export` start in default storage. Private notes require opt-in except for full backups.
+Global by default for `dk`, `ls`, `search`, `show`, `review`, `stats` and `status`. `edit` and `rm` locate the owner by unique ID. `new`, `add`, `import`, `index`, `doctor`, `context` and `export` start in default storage. Version 1.3.0 starts `mcp` in hub mode. Private notes require opt-in except for full backups.
 
 ## Common flags and output
 
@@ -366,11 +366,26 @@ Restore a trusted backup into a new directory.
 
 ## dk mcp
 
-Configure your [MCP stdio client](agents.en.md#mcp-stdio) to launch `dk mcp`. Only a single named space permits submissions.
+Version 1.3.0 starts the full hub with bare `dk mcp`. The optional `--hub` alias excludes explicit selectors. Check `list_spaces` and pass one writable space per submission. Use `--no-space-management` to disable create, rename, archive and restore, or `--read-only` to disable all writes. [Permissions](agents.en.md#knowledge-hub)
 
-`dk mcp [--space NAME ... | --default | --global] [--personal] [--read-only] [--allow-hybrid] [--allow-rerank] [--allow-personal]`
+Configure your [MCP stdio client](agents.en.md#mcp-stdio) to launch `dk mcp`.
 
-Default storage only unless selected. Multi-space and private sessions are read-only. Private access requires both --personal and --allow-personal. Rerank also needs --allow-hybrid. Each tool call must opt in to remote modes. No approval, deletion or permission tools.
+`dk mcp [--hub | --space NAME ... | --default | --global] [--read-only] [--no-space-management] [--allow-hybrid] [--allow-rerank]`
+
+**Migrating from v1.2.0**  The historical rule was “Multi-space and private sessions are read-only”. Private access required both --personal and --allow-personal. Version 1.3.0 rejects these flags. Disable private connections. Removing their flags alone would start the full hub.
+
+Use `--default` to retain read-only default storage. One existing named space permits scoped submissions. Multiple selectors and `--global` are read-only. MCP excludes personal storage. Rerank requires `--allow-hybrid`. Each call must opt in to remote modes. No approval, deletion or permission tools.
+
+| Command | Scope | Tools |
+| --- | --- | --- |
+| `dk mcp` | Entire hub, targeted submissions and space management | 12 |
+| `dk mcp --no-space-management` | Entire hub and targeted submissions | 8 |
+| `dk mcp --read-only` | Live hub and queries only | 6 |
+| `dk mcp --space web` | Existing project, queries and submissions | 7 |
+| `dk mcp --default` | Default storage only, read-only | 5 |
+| `dk mcp --global` or multiple selectors | Fixed selection, read-only | 5 |
+
+Read-only always wins. Fixed connections never register missing names. Personal storage, config changes, approval, deletion and outbound grants are unavailable over MCP. An agent with separate shell access needs OS restrictions too.
 
 ## dk help
 

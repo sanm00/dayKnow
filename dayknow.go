@@ -21,7 +21,10 @@ var (
 	ErrConflict = store.ErrConflict
 )
 
-type Client struct{ s *store.Store }
+type Client struct {
+	s        *store.Store
+	borrowed bool
+}
 
 // Open reads default storage unless explicit sources are selected. Empty Home uses ~/.dayknow.
 func Open(ctx context.Context, o Options) (*Client, error) {
@@ -29,7 +32,7 @@ func Open(ctx context.Context, o Options) (*Client, error) {
 	if e != nil {
 		return nil, e
 	}
-	return &Client{s}, nil
+	return &Client{s: s}, nil
 }
 
 // AgentRetrieval reports the configured policy name, not an outbound grant.
@@ -38,7 +41,12 @@ func (c *Client) AgentRetrieval() string { return c.s.Config.Agent.Retrieval }
 // AgentModes reports the maximum permissions the policy could use.
 // Smart may use both endpoints. It grants no outbound access.
 func (c *Client) AgentModes() (hybrid, rerank bool) { return c.s.Config.Agent.Modes() }
-func (c *Client) Close() error                      { return c.s.Close() }
+func (c *Client) Close() error {
+	if c.borrowed {
+		return nil
+	}
+	return c.s.Close()
+}
 func (c *Client) Propose(ctx context.Context, p Proposal) (Note, error) {
 	if p.Scope == "personal" {
 		return Note{}, ErrInvalid
@@ -72,7 +80,7 @@ func Init(ctx context.Context, o Options) error {
 	return s.Close()
 }
 
-const Version = "1.2.0"
+const Version = "1.3.0"
 
 // ProposeUpdate takes the current revision and the complete replacement proposal.
 // Fetch the existing note and edit its Proposal to preserve metadata.

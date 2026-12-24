@@ -11,7 +11,10 @@
 | 1.0.0 | API contracts, cross-platform builds, installation and release verification |
 | 1.1.0 | Space management, sync, review, retrieval validation, links and backups |
 | 1.2.0 | Incremental embedding, duplicate and conflict detection, standard MCP setup and tool guidance |
+| 1.3.0 | Single-process MCP hub, space management, access controls and audit records |
 
 See the [changelog](CHANGELOG.en.md) for delivered features and limitations.
 
-Version 1.2.0 passed retrieval checks on DayKnow and Cobra documentation, live Codex cross-session write and read checks, and a live Moark probe. Provider billing verification is deferred for this release only. See the [known limitation](CHANGELOG.en.md#120). Future releases still require real project acceptance.
+Version 1.2.0 passed retrieval checks on DayKnow and Cobra documentation, live Codex cross-session write and read checks, and a live Moark probe. See the [1.2.0 validation scope](CHANGELOG.en.md#120).
+
+The 1.3.0 release uses isolated MCP and Codex integration checks. Live model conversations and provider billing checks are deferred for this version. See the [release notes](CHANGELOG.en.md#130). Future releases still require real project acceptance.

@@ -116,7 +116,9 @@ from backup or import a fresh draft rather than editing receipts.
 
 ## MCP
 
-Initialize first. Use one explicit space to enable draft proposals. With multiple spaces or `--global` only the five read tools are exposed.
+Version 1.3.0 exposes six read tools, two submission tools and four space management tools with `dk mcp`. See the [permissions table](cli.en.md#dk-mcp). Copy the exact `space` from `list_spaces` for writes. Read-only mode hides all mutations. In Go use `dk.OpenHub(ctx, home)`. Call `hub.Spaces(ctx)` or `hub.View(ctx, space)` for a fresh selection. An empty string returns merged read-only access. Submit with `Scope: "global"` for `default` or `Scope: "project"` for named spaces. Views share the connection. Use `hub.ArchivedSpaces(ctx)` to list restoration targets. Call `hub.ChangeSpace(ctx, action, space, revision, newName)` with `create`, `rename`, `archive` or `restore`. Pass a new name and empty revision for creation, otherwise copy the listed selector and space revision. Only rename takes a nonempty newName. Close the hub when done.
+
+Initialize first. Outside hub mode use one existing named space to enable proposals. With multiple spaces or `--global` only the five read tools are exposed.
 
 ```json
 {"mcpServers":{"dayknow":{"command":"dk","args":["mcp","-space","web"]}}}
@@ -127,6 +129,21 @@ get_knowledge(id), get_links(id), propose_knowledge(content), and propose_update
 content). Project writes follow the local review policy. The service does not run a listener
 or allow arbitrary file reads. Review pending content in a local terminal.
 Client applications remain responsible for any forwarding of tool results.
+
+### Managing spaces
+
+Only the full hub exposes the following tools. The built-in guidance allows creation when project ownership is clear and both active and archived lists were checked. Ask when uncertain. Rename, archive and restore require an explicit user request under this guidance. The server checks scope, name, state and revision. Use client approval controls to enforce human confirmation.
+
+| Tool | Arguments |
+| --- | --- |
+| `create_space` | `{"name":"web"}` |
+| `rename_space` | `{"space":"web","revision":"…","new_name":"site"}` |
+| `archive_space` | `{"space":"site","revision":"…"}` |
+| `restore_space` | `{"space":"site","revision":"…"}` |
+
+Use `list_spaces` for active targets and `list_spaces({"archived":true})` for restore. Copy the current space revision from a row with `manageable=true`. Refresh after each change or conflict. A note revision is separate. Default storage accepts submissions but has no lifecycle operations. New names exclude paths, `default`, `global`, `personal` and the `space=` prefix. Archive hides content without deleting it. Restore keeps the original identity, notes and grants.
+
+Hub changes write a local `space-audit.jsonl` under the library directory. It records time, action, selector, revision and outcome without note content. A lone `pending` entry means check the catalog before retrying. If the initial record fails, the catalog stays unchanged.
 
 ## Batch embedding in Go
 

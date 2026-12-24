@@ -16,8 +16,9 @@ import (
 var projectID = regexp.MustCompile("^project-(name-)?[0-9a-f]{64}$")
 
 type entry struct {
-	Name     string `json:"name"`
-	Archived bool   `json:"archived,omitempty"`
+	Name       string `json:"name"`
+	Archived   bool   `json:"archived,omitempty"`
+	Generation uint64 `json:"generation,omitempty"`
 }
 type catalog map[string]entry
 
@@ -82,6 +83,14 @@ func (s *Store) checkSpaces(register bool) error {
 	dirty := false
 	for key, t := range s.targets {
 		if t.dir != "" {
+			continue
+		}
+		if s.catalogOnly {
+			// Rechecked under the writer lock. Never follow a rename or
+			// register an old name when a tool uses a stale selection.
+			if v, ok := c[key]; !ok || v.Archived || v.Name != t.name {
+				return fmt.Errorf("%w: space changed, refresh list_spaces", ErrConflict)
+			}
 			continue
 		}
 		k, e := c.key(t.name)
@@ -201,6 +210,12 @@ func (s *Store) Details(ctx context.Context) (SpaceInfo, error) {
 	return i, nil
 }
 func (s *Store) ChangeSpace(ctx context.Context, op, name, next string) error {
+	return s.changeSpace(ctx, op, name, next, nil)
+}
+
+// The CLI and hub use the same lock and transitions. Only the CLI can claim
+// legacy data. Hub requests must still match the listed identity under lock.
+func (s *Store) changeSpace(ctx context.Context, op, name, next string, change *SpaceChange) error {
 	if !named(name) || !slices.Contains([]string{"create", "rename", "rm", "restore", "claim"}, op) {
 		return ErrInvalid
 	}
@@ -215,6 +230,13 @@ func (s *Store) ChangeSpace(ctx context.Context, op, name, next string) error {
 				key = k
 			}
 		}
+		save := func(k string) error {
+			if change == nil {
+				return s.saveCatalog(c)
+			}
+			change.HubSpace = namedHubSpace(k, c[k])
+			return s.saveHubChange(c, change)
+		}
 		if op == "create" {
 			if key != "" {
 				return ErrConflict
@@ -223,8 +245,13 @@ func (s *Store) ChangeSpace(ctx context.Context, op, name, next string) error {
 			if err != nil {
 				return err
 			}
+			if change != nil {
+				if err := s.checkUnusedOwner(k); err != nil {
+					return err
+				}
+			}
 			c[k] = entry{Name: name}
-			return s.saveCatalog(c)
+			return save(k)
 		}
 		if key == "" {
 			if op != "claim" {
@@ -245,6 +272,9 @@ func (s *Store) ChangeSpace(ctx context.Context, op, name, next string) error {
 			return s.saveCatalog(c)
 		}
 		v := c[key]
+		if change != nil && namedHubSpace(key, v).Revision != change.Revision {
+			return fmt.Errorf("%w: space changed, refresh list_spaces", ErrConflict)
+		}
 		if v.Archived != (op == "restore") {
 			return ErrConflict
 		}
@@ -272,7 +302,8 @@ func (s *Store) ChangeSpace(ctx context.Context, op, name, next string) error {
 		case "claim":
 			return nil
 		}
+		v.Generation++
 		c[key] = v
-		return s.saveCatalog(c)
+		return save(key)
 	})
 }

@@ -6,7 +6,7 @@
 
 MCP 初始化响应中的 `instructions` 会随连接权限变化。只读连接提示先调用 `get_context` 并核验引用。可写连接还会提示在任务结束时保存已验证、可复用的结论或用户明确要求记住的内容。先用 `search_knowledge` 查重，新增用 `propose_knowledge`，纠正已有结论用 `propose_update`。客户端决定是否遵循指引。发布可能触发已授权的向量化，查询权限与写入后的索引策略分别控制。
 
-先执行 `dk init`。在支持 MCP stdio 的客户端添加本地服务，由客户端启动 `dk` 并通过标准输入输出交换 JSON-RPC 消息。DayKnow 不扫描本机客户端，也不修改其配置。原有配置若已启动 `dk mcp`，可继续使用。
+先执行 `dk init`。在支持 MCP stdio 的客户端添加本地服务，由客户端启动 `dk` 并通过标准输入输出交换 JSON-RPC 消息。DayKnow 不扫描本机客户端，也不修改其配置。已有 `dk mcp` 配置升级前请核对[权限变化](#统一知识中心)。
 
 | 客户端字段 | 示例值 |
 | --- | --- |
@@ -15,7 +15,7 @@ MCP 初始化响应中的 `instructions` 会随连接权限变化。只读连接
 | 命令 | `dk` 或 `command -v dk` 返回的绝对路径 |
 | 参数 | `["mcp", "--space", "web"]` |
 
-将 `web` 换成目标空间名。多个客户端要共享笔记，需指定同一个知识库和空间。使用非默认知识库时，在参数列表追加 `"--home", "/absolute/path/to/library"`。单个命名空间允许读取和提交，只需查询时追加 `"--read-only"`。
+将 `web` 换成已有的空间名。空间不存在时先执行 `dk space create web`。多个客户端要共享笔记，需指定同一个知识库和空间。使用非默认知识库时，在参数列表追加 `"--home", "/absolute/path/to/library"`。单个命名空间允许读取和提交，只需查询时追加 `"--read-only"`。
 
 客户端配置文件格式各异。可参考 [JSON 示例](../README.md#通过-mcp-接入-agent)，或在使用 `mcp_servers` 的 TOML 配置中添加以下条目。
 
@@ -38,7 +38,9 @@ claude mcp add --transport stdio --scope local dayknow -- dk mcp --space web
 
 保存后重启客户端并按提示授权。检查工具列表是否包含 `get_context` 和 `search_knowledge`。允许提交时还应有 `propose_knowledge` 和 `propose_update`。服务只接受协议消息，在终端直接输入自然语言会触发解析错误。
 
-MCP 同时读取多个空间时禁止写入，审核模式不能改变此限制。`dk mcp -space web -space api --default` 只读访问两个项目和默认库。`dk mcp --global` 只读访问全部活动命名空间和默认库。仅在明确允许客户端读取私人内容时同时指定 `--personal --allow-personal`。
+升级时请先停用 v1.2.0 使用 `--personal --allow-personal` 的私人连接。v1.3.0 拒绝这些参数。直接去掉参数将变成完整统一知识中心，权限范围会扩大。
+
+普通多空间连接只读。v1.3.0 统一知识中心支持合并检索后指定一个空间提交。`dk mcp -space web -space api --default` 只读访问两个项目和默认库。`dk mcp --global` 只读访问全部活动命名空间和默认库。MCP 排除个人空间。
 
 先调用 `get_context`，以下是参数示例。文件路径用于匹配笔记关联。字符预算与估算 token 上限同时生效。
 
@@ -51,6 +53,27 @@ MCP 同时读取多个空间时禁止写入，审核模式不能改变此限制�
 提交后向用户报告空间、完整 ID、`review_mode`、`review_reason` 与审批状态。看到 `review_required=true` 和 `next_action=await_human_review` 时提醒用户在对应空间运行 `dk review ID -space SPACE`。修订稿未发布时仍可读取旧版。同一任务重试可能返回 `status=published`、`review_required=false` 和 `next_action=none`，无需重复审核。若客户端取消调用或未返回回执，不能确认已保存。
 
 也可复制 [Skill 目录](../skills/dayknow) 到客户端的技能目录。DevFlow 可参考 [Go 示例](../examples/devflow/context.go) 和 [接口契约](api.md)。仓库测试覆盖 SDK 示例和 MCP stdio 协议。实际客户端注册取决于本机版本。
+
+## 统一知识中心
+
+**从 v1.2.0 升级前请检查权限。** 当 `dk mcp --help` 中有 `--no-space-management` 时，直接启动 `dk mcp` 会访问默认库和全部当前及以后新增的活动命名空间。仅对受信客户端启用。要保持原来默认库只读的权限，升级前加上 `--default`。保留 `--hub` 作为可选别名，与显式空间选择参数互斥。
+
+```toml
+[mcp_servers.dayknow]
+command = "dk"
+args = ["mcp"]
+```
+
+合并为一个条目后重启客户端一次。默认使用 `~/.dayknow`，自定义目录保留 `--home`。空间变更后重新查询即可，无需重启。
+
+只需查询用 `--read-only`。允许提交知识但禁止管理空间用 `--no-space-management`。详见[启动权限表](cli.md#dk-mcp)。
+
+1. `list_spaces` 返回 `space`、引用位置 `source` 和 `writable`。默认库的选择值是 `default`，引用位置为 `global`。命名空间通常直接使用名称。重名或保留名称要照抄返回的 `space`。
+2. 其余五个查询工具可省略 `space` 合并读取，也可指定一个空间。调用 `get_knowledge` 核验引用时传原始 ID、revision 和 source。相同正文在不同空间保留各自的来源。
+3. 先跨空间查重，再在目标空间核实。用户明确指定的目标优先，修订保留原空间。通用知识可选已有的 `common`，项目知识写回对应项目。归属不清先询问。服务端校验目标，笔记提交不会隐式创建空间。
+4. `propose_knowledge` 和 `propose_update` 都要求 `space`，后者还要原 ID、当前 revision 和完整正文。示例参数为 `{"space":"web","content":"# 缓存策略\n配置更新后清理旧缓存。"}`。发生冲突时重新获取空间和引用，禁止覆盖其他项目。审核与已授权的自动向量化策略继续生效。
+
+[空间管理工具](api.md#空间管理)支持在归属明确且查过活动与归档列表后创建缺失的项目空间。遵守客户端审批规则。只有用户明确要求时才改名、归档或恢复。
 
 ## 按需混合检索
 
@@ -138,7 +161,7 @@ go test ./examples/devflow -run TestTaskMemory -count=1 -v
 实际对话验收时，选一个临时项目，只允许客户端接收合成内容。请客户端为 T42 提交一条合成笔记。若待审，用 `dk review -space web` 查看并人工处理。若已发布，核对 ID 和版本即可。开启新会话，请客户端取回结论并列出 ID 与版本，再确认按 T43 查询不会返回该笔记。将 web 替换为实际选择的测试空间。
 
 - 看不到工具时，确认 dk 绝对路径，重启客户端并运行 `codex mcp get dayknow` 或 `claude mcp get dayknow`。
-- 只有只读工具时，检查是否指定单个命名空间且未启用 `--read-only`。
+- 只有只读工具时，检查是否使用默认统一知识中心或单个已有命名空间，并确认未启用 `--read-only`。
 - 结果为空时，核对两端 `--home`、`dk ls -space web --task T42`、标签和时效，不自动扩大范围。
 - 引用冲突时重新取上下文，核实版本后再引用。
 

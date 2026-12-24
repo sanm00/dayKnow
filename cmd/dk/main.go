@@ -25,31 +25,32 @@ var errStopReview = errors.New("review stopped")
 
 type object map[string]any
 type cli struct {
-	auto, smart, cache, cacheStats                                   bool
-	embedPrice, rerankPrice                                          float64
-	quiet, verbose, noColor, highlight, plain, english               bool
-	statsTags, statsTypes, statsVectors, usage                       bool
-	format                                                           string
-	filter                                                           store.NoteFilter
-	sortBy                                                           string
-	dryRun                                                           bool
-	snippet, candidates                                              int
-	explain                                                          bool
-	approveAll                                                       bool
-	noTypo, exact                                                    bool
-	def, readOnly, allowPersonal, raw, meta, fullID, keyword, vector bool
-	mode                                                             string
-	offset                                                           int
-	probe, usePolicy                                                 bool
-	embedding                                                        store.EmbedOptions
-	partial                                                          *store.EmbedReport
-	archived, batch, links                                           bool
-	tokens                                                           int
-	stale                                                            bool
-	hybrid, rerank, embed, revoke                                    bool
-	rev, file, task, commit, date                                    string
-	pin, draft, yes, restore, trash, agentWrite                      bool
-	tags, files                                                      []string
+	hub, noSpaceManagement                             bool
+	auto, smart, cache, cacheStats                     bool
+	embedPrice, rerankPrice                            float64
+	quiet, verbose, noColor, highlight, plain, english bool
+	statsTags, statsTypes, statsVectors, usage         bool
+	format                                             string
+	filter                                             store.NoteFilter
+	sortBy                                             string
+	dryRun                                             bool
+	snippet, candidates                                int
+	explain                                            bool
+	approveAll                                         bool
+	noTypo, exact                                      bool
+	def, readOnly, raw, meta, fullID, keyword, vector  bool
+	mode                                               string
+	offset                                             int
+	probe, usePolicy                                   bool
+	embedding                                          store.EmbedOptions
+	partial                                            *store.EmbedReport
+	archived, batch, links                             bool
+	tokens                                             int
+	stale                                              bool
+	hybrid, rerank, embed, revoke                      bool
+	rev, file, task, commit, date                      string
+	pin, draft, yes, restore, trash, agentWrite        bool
+	tags, files                                        []string
 
 	spaces                   []string
 	global, personal         bool
@@ -240,10 +241,14 @@ func (c *cli) root() *cobra.Command {
 	search.Flags().BoolVar(&c.rerank, "rerank", false, "允许重排查询和已授权片段，包含混合检索")
 	search.Flags().IntVar(&c.limit, "limit", 0, "最大结果数")
 	mcp := add("mcp", "启动 MCP stdio 服务", 0, 0)
-	mcp.Long = "由 MCP 客户端通过 stdio 启动。将命令设为 dk，参数设为 mcp --space 空间名。仅需查询时追加 --read-only。"
-	mcp.Example = "  dk mcp --space dayknow\n  dk mcp --space dayknow --read-only"
+	mcp.Long = "由 MCP 客户端通过 stdio 启动。默认访问默认库和全部活动命名空间，可提交知识并管理命名空间。排除个人空间。用 --space 指定已有项目，或 --default 限定默认库只读。"
+	mcp.Example = "  dk mcp\n  dk mcp --no-space-management\n  dk mcp --read-only\n  dk mcp --space dayknow"
+	// Shadow the inherited CLI-only flag so it cannot be advertised by MCP.
+	mcp.Flags().BoolVar(&c.personal, "personal", false, "MCP 禁止个人空间")
+	_ = mcp.Flags().MarkHidden("personal")
+	mcp.Flags().BoolVar(&c.hub, "hub", false, "显式使用默认的统一知识中心模式，与空间选择参数互斥")
+	mcp.Flags().BoolVar(&c.noSpaceManagement, "no-space-management", false, "禁用空间创建、改名、归档与恢复，保留知识提交")
 	mcp.Flags().BoolVar(&c.readOnly, "read-only", false, "仅开放读取工具")
-	mcp.Flags().BoolVar(&c.allowPersonal, "allow-personal", false, "配合 --personal 开放私人知识，只读")
 	mcp.Flags().BoolVar(&c.hybrid, "allow-hybrid", false, "允许工具显式选择远程查询向量化")
 	mcp.Flags().BoolVar(&c.rerank, "allow-rerank", false, "允许工具显式选择远程重排，需 --allow-hybrid")
 	con := add("context [QUERY]", "生成带引用的上下文", 0, 1)
@@ -296,7 +301,7 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 		}
 	}
 	if cmd.Name() == "mcp" {
-		return agent.Serve(ctx, c.options(), c.hybrid, c.rerank, c.readOnly)
+		return agent.Serve(ctx, c.options(), agent.Permissions{Hub: c.hub, NoSpaceManagement: c.noSpaceManagement, AllowHybrid: c.hybrid, AllowRerank: c.rerank, ReadOnly: c.readOnly})
 	}
 	if cmd.Name() == "config" && (len(c.spaces) > 0 || c.global) {
 		return store.ErrInvalid

@@ -116,6 +116,7 @@ with tempfile.TemporaryDirectory() as home:
     for args in (["config","agent.retrieval","invalid"],["context","hidden","--hybrid","--use-policy"]):
         assert subprocess.run([binary,*args,"--json"],capture_output=True).returncode==2
     space = "smoke-target"
+    run("space", "create", space)
     for extra in ([], ["-space", "first", "--default","--allow-hybrid","--allow-rerank"]):
         with subprocess.Popen([binary, "mcp", "-space", space, *extra], text=True, stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE) as p:

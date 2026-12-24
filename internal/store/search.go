@@ -269,6 +269,11 @@ func (s *Store) match(ctx context.Context, o SearchOptions, keys []string, q str
 		}
 		if rank != nil {
 			key := search.BodyKey(n.Content)
+			if s.merged {
+				// Hub callers need each source to choose the right space
+				// for a revision, even when two projects share a template.
+				key = k + "/" + key
+			}
 			if seen[key] {
 				continue
 			}

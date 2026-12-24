@@ -12,14 +12,14 @@ DayKnow is a local-first knowledge base for people and AI agents. Markdown store
 
 ## Install
 
-### Download [v1.2.0](https://github.com/sanm00/dayKnow/releases/tag/v1.2.0) (recommended)
+### Download [v1.3.0](https://github.com/sanm00/dayKnow/releases/tag/v1.3.0) (recommended)
 
-No Go toolchain is required. Choose the archive for your platform and verify it with [SHA256SUMS](https://github.com/sanm00/dayKnow/releases/download/v1.2.0/SHA256SUMS). Extract `dk` into a directory on PATH, or expand the commands below to install it automatically.
+No Go toolchain is required. Choose the archive for your platform and verify it with [SHA256SUMS](https://github.com/sanm00/dayKnow/releases/download/v1.3.0/SHA256SUMS). Extract `dk` into a directory on PATH, or expand the commands below to install it automatically.
 
 | | Apple Silicon / ARM64 | Intel / AMD64 |
 | --- | --- | --- |
-| macOS | [darwin-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.2.0/dayknow_1.2.0_darwin_arm64.tar.gz) | [darwin-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.2.0/dayknow_1.2.0_darwin_amd64.tar.gz) |
-| Linux | [linux-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.2.0/dayknow_1.2.0_linux_arm64.tar.gz) | [linux-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.2.0/dayknow_1.2.0_linux_amd64.tar.gz) |
+| macOS | [darwin-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.3.0/dayknow_1.3.0_darwin_arm64.tar.gz) | [darwin-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.3.0/dayknow_1.3.0_darwin_amd64.tar.gz) |
+| Linux | [linux-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.3.0/dayknow_1.3.0_linux_arm64.tar.gz) | [linux-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.3.0/dayknow_1.3.0_linux_amd64.tar.gz) |
 
 <details>
 <summary>Detect the platform, verify the archive and install to ~/.local/bin</summary>
@@ -37,8 +37,8 @@ No Go toolchain is required. Choose the archive for your platform and verify it 
     x86_64|amd64)  arch=amd64 ;;
     *) echo "Unsupported CPU" >&2; exit 1 ;;
   esac
-  base=https://github.com/sanm00/dayKnow/releases/download/v1.2.0
-  file="dayknow_1.2.0_${os}_${arch}.tar.gz"
+  base=https://github.com/sanm00/dayKnow/releases/download/v1.3.0
+  file="dayknow_1.3.0_${os}_${arch}.tar.gz"
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   cd "$tmp"
@@ -72,7 +72,7 @@ dk --version
 With Go 1.25+, install a specific release without cloning the repository.
 
 ```sh
-CGO_ENABLED=0 go install -trimpath github.com/sanm00/dayKnow/cmd/dk@v1.2.0
+CGO_ENABLED=0 go install -trimpath github.com/sanm00/dayKnow/cmd/dk@v1.3.0
 ```
 
 For development, install the current checkout. If you already have the repository, run `make install` from its root.
@@ -89,11 +89,11 @@ Both methods use `go install`. Add `GOBIN` to PATH, or use the `bin` directory u
 
 Use the same installation method to replace the executable at the same path. Keep `~/.dayknow`. Check the path with `command -v dk`, then run `dk --version` and `dk doctor`. Restart connected MCP clients. Ordinary writes publish automatically by default after an upgrade. Run `dk config review.mode manual` to require individual approval. See the [changelog](CHANGELOG.en.md).
 
-Releases are published through [GitHub Actions](docs/distribution.en.md#release-with-github-actions). The pinned Homebrew 1.0.0 formula predates bulk import. Install v1.2.0 above to use `dk import`. Selecting a Git path requires Git with `--path-format=absolute` support. See [installation and distribution](docs/distribution.en.md).
+Releases are published through [GitHub Actions](docs/distribution.en.md#release-with-github-actions). The pinned Homebrew 1.0.0 formula predates bulk import. Install v1.3.0 above to use `dk import`. Selecting a Git path requires Git with `--path-format=absolute` support. See [installation and distribution](docs/distribution.en.md).
 
 **Upgrade notice**  The new default is `index.embedding.mode=smart`. With remote access and existing space embedding grants, future publications may send content and incur charges. To keep manual indexing, run `dk config index.embedding.mode manual` after upgrading and before writing or syncing.
 
-Version 1.2.0 removes `dk agent`. Existing `dk mcp` entries still work. For new clients, follow the [standard MCP guide](docs/agents.en.md#mcp-stdio). The Moark embedding test reported zero tokens. Actual charges remain unverified. See the [release notes](CHANGELOG.en.md#120).
+**MCP upgrade notice**  In v1.3.0, `dk mcp` reads and writes default storage and all active named spaces and can manage named spaces. To keep the earlier read-only scope, switch to `dk mcp --default` before upgrading. See [migration instructions](docs/agents.en.md#knowledge-hub) and [validation scope](CHANGELOG.en.md#130).
 
 ## Quick start
 
@@ -176,7 +176,7 @@ dk config remote.enabled
 | `dk search SQLite --default --personal` | Default and personal |
 | `dk search SQLite --global --personal` | Global plus personal |
 
-`dk ls`, `dk search` and `dk show` span default storage and active named spaces (`--global`). Select only default storage with `--default`. Writes, `context` and `mcp` start in default storage. Replace old `--global` writes with `--default`. The current directory never selects a space.
+`dk ls`, `dk search` and `dk show` span default storage and active named spaces (`--global`). Select only default storage with `--default`. Writes and `context` start in default storage. Version 1.3.0 starts `mcp` in hub mode. Replace old `--global` writes with `--default`. The current directory never selects a space.
 
 ```sh
 dk import ./docs -space web --dry-run
@@ -342,7 +342,7 @@ If SQLite is damaged, `dk backup DIR` can still copy source files. Restoring a t
 
 - The CLI defaults to `~/.dayknow`. Override it with `--home` or `DAYKNOW_HOME`. Use `dk backup` to include configuration, space mappings, sync sources, notes and permissions. Direct file edits invalidate approvals. Use edit instead. If index.sqlite is lost, rebuild in each project and separately run `dk index --personal --rebuild`.
 - Use `-space .` or `-space /path/to/repo` to access earlier Git project knowledge and verify committed files. Linked worktrees share a key derived from the Git common directory. Moving that directory changes the key. A bare name such as `web` is independent of `./web` and has no Git checkout for freshness checks.
-- Explicitly include private notes with `--personal`. MCP also requires `--allow-personal` and forces read-only access. Reading does not authorize external processing.
+- Use `--personal` in the human CLI to include private notes. MCP v1.3.0 excludes personal storage. Reading does not authorize external processing.
 - BM25 search matches all terms and supports Chinese single characters and ordered bigrams. Optional vector search and reranking require separate grants. See [remote models and privacy](docs/remote.en.md).
 
 ## Development and retrieval benchmarks
@@ -416,9 +416,11 @@ MCP defaults to local retrieval. Only when the user permits sending task queries
 
 ### Connect an agent over MCP
 
+**Knowledge hub (v1.3.0)**  If `dk mcp --help` lists `--no-space-management`, trusted clients can use `"args": ["mcp"]`. **Check existing entries before upgrading.** The bare command now searches default storage and all active named spaces, accepts targeted submissions and can create, rename, archive and restore named spaces. Use `--default` to retain the earlier read-only default library, `--no-space-management` for submissions without space management, or `--read-only` for queries across the hub. Personal storage is excluded. The single-space example below also works on v1.2.0. [Migration and permissions](docs/agents.en.md#knowledge-hub)
+
 MCP returns permission-aware `instructions` at initialization. Read-only sessions start with `get_context` and citation checks. Writable sessions also receive guidance to save verified, reusable findings or explicitly requested knowledge at task completion. Check `search_knowledge` first, use `propose_knowledge` for new findings and `propose_update` for corrections. Clients decide whether to follow this guidance. Publication may trigger authorized embedding independently of query permissions.
 
-Run `dk init`, then add a local server in any MCP stdio client. Set the command to `dk` and the arguments to `mcp --space dayknow`. The client starts the server on demand. For clients that use `mcpServers`, merge this entry into the existing configuration.
+For access to just one project, run `dk init` and create the space with `dk space create dayknow` if missing. Add a local server in any MCP stdio client. Set the command to `dk` and the arguments to `mcp --space dayknow`. The client starts the server on demand. For clients that use `mcpServers`, merge this entry into the existing configuration.
 
 ```json
 {

@@ -92,13 +92,30 @@ YAML 文件头保存 id、title、type 和可选的 tags、task、commit、files
 
 ## MCP
 
-先初始化知识库。指定一个空间时允许提交笔记。多个空间或带 `--global` 时只提供五个读取工具。
+v1.3.0 `dk mcp` 提供六个查询工具、两个知识提交工具和四个空间管理工具。见[启动权限表](cli.md#dk-mcp)。`list_spaces` 返回当前空间选择值，知识提交必填 `space`。只读模式隐藏所有变更工具。SDK 使用 `dk.OpenHub(ctx, home)`，每次调用 `hub.Spaces(ctx)` 或 `hub.View(ctx, space)` 刷新选择。空字符串获取合并只读视图。指定 `default` 时新增使用 `Scope: "global"`，命名空间使用 `Scope: "project"`。通过 `hub.ArchivedSpaces(ctx)` 查询恢复目标。`hub.ChangeSpace(ctx, action, space, revision, newName)` 支持 `create`、`rename`、`archive` 和 `restore`。创建时传新名称和空版本，其他操作照抄列表的空间选择值和空间版本。仅改名时传非空 newName。视图共用连接，结束时关闭 Hub。
+
+先初始化知识库。普通模式下指定一个已有命名空间时允许提交笔记。多个空间或带 `--global` 时只提供五个读取工具。
 
 ```json
 {"mcpServers":{"dayknow":{"command":"dk","args":["mcp","-space","web"]}}}
 ```
 
 工具包括 get_context(query?, tokens?, budget?, files?, use_policy?, hybrid?, rerank?)、list_knowledge()、search_knowledge(query, limit?, use_policy?, hybrid?, rerank?)、get_knowledge(id)、get_links(id)、propose_knowledge(content) 和 propose_update(id, revision, content)。写入仅限选定的单个项目，由本地策略决定发布或送审。服务使用标准输入输出，不监听网络端口，也不允许任意读取文件。待审项请在本地终端审核。客户端负责控制工具结果的对外转发。
+
+### 空间管理
+
+以下工具仅完整统一知识中心可用。内置指引允许 Agent 在项目归属明确、查过活动和归档列表后创建缺失的空间。归属不清先询问。重命名、归档和恢复仅在用户明确要求时执行。服务端校验权限范围、名称、状态和版本。需要强制人工确认时请在客户端设置工具审批。
+
+| 工具 | 调用参数 |
+| --- | --- |
+| `create_space` | `{"name":"web"}` |
+| `rename_space` | `{"space":"web","revision":"…","new_name":"site"}` |
+| `archive_space` | `{"space":"site","revision":"…"}` |
+| `restore_space` | `{"space":"site","revision":"…"}` |
+
+用 `list_spaces` 查看活动空间，恢复时用 `list_spaces({"archived":true})`。从 `manageable=true` 的目标行复制最新空间版本，每次变更或冲突后重新查询。空间版本与笔记版本独立。默认库可提交知识，不能改名或归档。新名称禁止路径、保留字 `default`、`global`、`personal` 和前缀 `space=`。归档只隐藏内容，恢复后保留原标识、知识与已有授权。
+
+知识库目录下的 `space-audit.jsonl` 记录统一知识中心的空间变更时间、操作、目标、版本和结果，不含笔记正文。只有 `pending` 记录时先核对空间状态再决定是否重试。首次审计记录写入失败时，空间目录不会变更。
 
 ## Go SDK 批量向量化
 

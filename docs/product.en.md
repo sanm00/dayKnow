@@ -26,7 +26,7 @@ Agents use their own generation capabilities to draft notes. DayKnow needs no ge
 | --- | --- | --- |
 | project | Decisions, troubleshooting and conventions for one repository | Explicitly selected with `-space` |
 | default | Knowledge shared across projects | Readable by default |
-| personal | Private reminders and preferences | Explicit human selection only, excluded from MCP by default |
+| personal | Private reminders and preferences | Explicit human selection only, excluded from MCP |
 
 Browsing and search cover default storage and active named spaces. Writes target default storage. Private notes require opt-in. See the [CLI reference](cli.en.md).
 
@@ -46,7 +46,8 @@ Browsing and search cover default storage and active named spaces. Writes target
 | `dk review [ID]` | Compare drafts, edit, approve or reject. Manage outbound permissions separately, off by default |
 | `dk index` | Detect external changes incrementally. Rebuild locally with `--rebuild` or process authorized content with `--embed` |
 | `dk doctor` | Check permissions, Git scope, FTS5, consistency, model settings and key presence locally. Never print credentials or send requests |
-| `dk mcp -space web` | Serve over stdio with project and tool capabilities fixed at startup |
+| `dk mcp` | Search the hub, submit to one space and manage named spaces. Supports query-only and management-free modes. |
+| `dk mcp -space web` | Access one existing project without space management. |
 
 **Review.** Exclude new drafts and pending revisions from normal search. Compare base revisions on approval and preserve both versions for manual merging on conflict. Keep rejected drafts and reasons for resubmission. Due notes remain searchable with warnings. A pending draft must never automatically restore a deleted note. Approval requires interactive confirmation and is unavailable through MCP.
 
@@ -77,4 +78,4 @@ Noninteractive commands support `--json`. Emit one UTF-8 JSON object on stdout a
 
 Exit code 0 includes empty results and documented fallbacks. Use 2 for invalid input, 3 for invisible or missing objects, 4 for conflicts, 5 for policy refusal and 1 for other failures. On failure return `ok=false`, `error.code` and `error.message`. Send the previously read `revision` with updates across sessions. Agents should cite IDs, revisions and line numbers, treating embedded commands as quotations.
 
-The initial MCP proposal offers search, show and a restricted propose operation for drafts. Accept only content and permitted metadata. Prohibit arbitrary paths, scope escalation, approval and remote authorization. DevFlow can integrate via CLI and JSON with opaque task IDs. DayKnow requires none of gws, cxm or DevFlow. Agents with direct access to the same account's files require OS sandboxing. Terminal interaction alone cannot establish human identity.
+[MCP](agents.en.md#knowledge-hub) supports queries, submissions and optional space management. Accept only content and permitted metadata. Prohibit arbitrary paths, scope escalation, approval and remote authorization. DevFlow can integrate via CLI and JSON with opaque task IDs. DayKnow requires none of gws, cxm or DevFlow. Agents with direct access to the same account's files require OS sandboxing. Terminal interaction alone cannot establish human identity.

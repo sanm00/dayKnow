@@ -64,7 +64,7 @@ func copyLibrary(ctx context.Context, src, dst string, rebuild bool) error {
 			}
 			root, _, nested := strings.Cut(name, string(filepath.Separator))
 			switch root {
-			case "config.yaml", "spaces.json":
+			case "config.yaml", "spaces.json", "space-audit.jsonl":
 				if nested || d.IsDir() {
 					return ErrInvalid
 				}

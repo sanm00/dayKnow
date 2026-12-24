@@ -8,3 +8,7 @@
 4. 报告笔记 ID、状态和 `review_reason`。只有 `published` 表示已发布。若 `review_required` 为真，说明 `next_action`。审核、删除与外发授权交给人处理，未命中时不自行扩大检索范围。
 
 通过 MCP 接入时，先用 `get_context` 和 `get_knowledge` 核验，再用 `search_knowledge` 查重。任务结束时在授权范围内记录经过验证、可复用的解决方案。新增用 `propose_knowledge`，改写已有结论用 `propose_update` 并附当前版本。报告 `action`、空间、完整 ID 和审批状态。仅使用连接提供的工具，遵守只读范围。
+
+如果 MCP 提供 `list_spaces`，先查可用空间，按授权范围检索。提交时传入列表中一个确切的 `space`，修订必须保留来源，目标不明确时先确认。
+
+提供 `create_space` 时，先查活动与归档列表，仅为归属明确的项目创建缺失空间。改名、归档或恢复仅在用户明确要求时执行，使用可管理的选择值和最新空间版本。变更或冲突后刷新 `list_spaces`。

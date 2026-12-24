@@ -6,7 +6,7 @@
 
 MCP returns permission-aware `instructions` at initialization. Read-only sessions start with `get_context` and citation checks. Writable sessions also receive guidance to save verified, reusable findings or explicitly requested knowledge at task completion. Check `search_knowledge` first, use `propose_knowledge` for new findings and `propose_update` for corrections. Clients decide whether to follow this guidance. Publication may trigger authorized embedding independently of query permissions.
 
-Run `dk init`, then add a local server in any MCP stdio client. The client starts `dk` and exchanges JSON-RPC messages over standard input and output. DayKnow does not scan for clients or edit their settings. Existing entries that launch `dk mcp` continue to work.
+Run `dk init`, then add a local server in any MCP stdio client. The client starts `dk` and exchanges JSON-RPC messages over standard input and output. DayKnow does not scan for clients or edit their settings. Check the [permission changes](#knowledge-hub) before upgrading an existing `dk mcp` entry.
 
 | Client field | Example |
 | --- | --- |
@@ -15,7 +15,7 @@ Run `dk init`, then add a local server in any MCP stdio client. The client start
 | Command | `dk` or the absolute path from `command -v dk` |
 | Arguments | `["mcp", "--space", "web"]` |
 
-Replace `web` with your space. To share notes, point clients at the same library and space. For a custom library, append `"--home", "/absolute/path/to/library"` to the arguments. A single named space permits reading and submitting notes. Append `"--read-only"` to restrict access to queries.
+Replace `web` with an existing space. If missing, run `dk space create web` first. To share notes, point clients at the same library and space. For a custom library, append `"--home", "/absolute/path/to/library"` to the arguments. A single named space permits reading and submitting notes. Append `"--read-only"` to restrict access to queries.
 
 Configuration formats vary by client. See the [JSON example](../README.en.md#connect-an-agent-over-mcp) or add this entry to a TOML configuration that uses `mcp_servers`.
 
@@ -38,7 +38,9 @@ claude mcp add --transport stdio --scope local dayknow -- dk mcp --space web
 
 Restart the client and review its permission prompts. Look for `get_context` and `search_knowledge` in the tool list. When submissions are enabled, expect `propose_knowledge` and `propose_update` as well. The server expects protocol messages. Typing plain text into its terminal causes a parse error.
 
-Multi-space MCP access remains read-only in every review mode. `dk mcp -space web -space api --default` reads both projects and default storage. `dk mcp --global` reads all active named spaces and default storage. Both are read-only. Add `--personal --allow-personal` only if the client may read private notes.
+Disable v1.2.0 private entries using `--personal --allow-personal` before upgrading. Version 1.3.0 rejects those flags. Simply dropping them would grant access to the full hub.
+
+Ordinary multi-space connections are read-only. The v1.3.0 hub supports targeted submissions after merged reads. `dk mcp -space web -space api --default` reads both projects and default storage. `dk mcp --global` reads all active named spaces and default storage. Both are read-only. MCP excludes personal storage.
 
 Start with `get_context` using arguments like these. File paths match note associations. Both the character budget and estimated token cap apply.
 
@@ -51,6 +53,27 @@ Use `list_knowledge` for metadata or `search_knowledge` with `query` and `limit`
 Report the space, full ID, `review_mode`, `review_reason` and approval state. For `review_required=true` and `next_action=await_human_review`, ask the user to run `dk review ID -space SPACE`. The previous version remains visible while an update awaits review. A task retry may return `status=published`, `review_required=false` and `next_action=none`. No further review is needed for that version. A cancelled call or missing receipt does not confirm a save.
 
 Alternatively, copy the [Skill directory](../skills/dayknow) into your client’s skills directory. For DevFlow see the [Go example](../examples/devflow/context.go) and [API contract](api.en.md). Repository tests cover the SDK example and MCP stdio protocol. Registration depends on the installed client version.
+
+## Knowledge hub
+
+**Review permissions before upgrading from v1.2.0.** In builds with `--no-space-management` in `dk mcp --help`, bare `dk mcp` includes default storage and all current and future active named spaces. Use it only with trusted clients. To retain the earlier default scope, add `--default` before upgrading. The optional `--hub` alias cannot be combined with space selectors.
+
+```toml
+[mcp_servers.dayknow]
+command = "dk"
+args = ["mcp"]
+```
+
+Use one entry and restart the client once. The default library is `~/.dayknow`. Retain `--home` for a custom directory. Check the list again after changes. No restart is needed for new spaces.
+
+See the [CLI permissions table](cli.en.md#dk-mcp). Use `--read-only` for queries only or `--no-space-management` to permit knowledge submissions without space changes.
+
+1. `list_spaces` returns `space`, citation `source` and `writable`. Default storage uses selector `default` and source `global`. Named spaces normally use their name. Copy the exact selector for reserved or conflicting names.
+2. Omit `space` on the five other read tools to merge sources, or pass one selector. Verify citations using the original ID, revision and source with `get_knowledge`. Identical content in different spaces retains both sources.
+3. Check for duplicates across spaces and verify the target. Respect explicit destinations. Edit in the original space. Use an existing `common` for general knowledge and the matching project for project-specific findings. Ask if unsure. The server validates the destination and never creates a space as a side effect of submission.
+4. Both `propose_knowledge` and `propose_update` require `space`. Updates also require the original ID, current revision and complete body. Example submission arguments are `{"space":"web","content":"# Caching\nClear old entries after changing settings."}`. Refresh spaces and citations after conflicts. Review and authorized embedding policies still apply.
+
+The [space management tools](api.en.md#managing-spaces) support creation for a clear project after checking active and archived spaces. Follow client approval rules. Rename, archive or restore only on explicit user request.
 
 ## Opt-in hybrid retrieval
 
@@ -138,7 +161,7 @@ The first Python check uses MCP stdio and a temporary library to verify tool lis
 For a live client check, select a disposable project and authorize only synthetic content. Submit a synthetic note for task T42. If pending, use `dk review -space web` and inspect it before approval. Otherwise verify the published ID. Open a new conversation, ask for the finding with its ID and revision, then confirm T43 does not return it. Replace web with your selected space.
 
 - No tools: verify the absolute path to dk, restart the client and run `codex mcp get dayknow` or `claude mcp get dayknow`.
-- Read-only tools only: writing requires a single named space without `--read-only`.
+- For write tools use the default hub or a single existing named space and omit `--read-only`.
 - Empty results: verify both processes use the same `--home`, check `dk ls -space web --task T42`, tags and freshness. Never widen the selection automatically.
 - A stale citation requires a new context. Verify the revision before using it.
 

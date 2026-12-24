@@ -2,6 +2,13 @@
 
 [简体中文](CHANGELOG.md) | **English**
 
+## 1.3.0
+
+- **Access change** — bare `dk mcp` now starts the full hub. Use `--default` for the previous read-only scope. Fixed named connections require existing spaces. MCP rejects personal storage.
+- Added create, rename, archive and restore tools with revision checks and local audit records. Use `--no-space-management` to disable them. [Upgrade guide](docs/agents.en.md#knowledge-hub)
+
+**Validation scope**  Local checks used a temporary library, independent MCP processes and Codex tool discovery. Two live model conversations were not repeated for this release. Moark billing remains unverified.
+
 ## 1.2.0
 
 **Upgrade notice**  The new default is `index.embedding.mode=smart`. With remote access and existing space embedding grants, future publications may send content and incur charges. To keep manual indexing, run `dk config index.embedding.mode manual` after upgrading and before writing or syncing.
