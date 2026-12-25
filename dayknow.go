@@ -19,6 +19,7 @@ var (
 	ErrNotFound = store.ErrNotFound
 	ErrInvalid  = store.ErrInvalid
 	ErrConflict = store.ErrConflict
+	ErrRedacted = store.ErrRedacted
 )
 
 type Client struct {
@@ -51,16 +52,21 @@ func (c *Client) Propose(ctx context.Context, p Proposal) (Note, error) {
 	if p.Scope == "personal" {
 		return Note{}, ErrInvalid
 	}
-	return c.s.ProposeAgent(ctx, p)
+	n, err := c.s.ProposeAgent(ctx, p)
+	return store.AgentNote(n), err
 }
 func (c *Client) Search(ctx context.Context, o SearchOptions) ([]Hit, error) {
 	if o.Scope == "personal" {
 		return nil, ErrInvalid
 	}
-	return c.s.Search(ctx, o)
+	return c.s.AgentView().Search(ctx, o)
 }
-func (c *Client) Get(ctx context.Context, id string) (Note, error) { return c.s.Get(ctx, id, "") }
-func (c *Client) List(ctx context.Context) ([]Note, error)         { return c.s.List(ctx, "", false) }
+func (c *Client) Get(ctx context.Context, id string) (Note, error) {
+	return c.s.AgentView().Get(ctx, id, "")
+}
+func (c *Client) List(ctx context.Context) ([]Note, error) {
+	return c.s.AgentView().List(ctx, "", false)
+}
 
 type ContextOptions = store.ContextOptions
 type ContextResult = store.ContextResult
@@ -68,7 +74,7 @@ type Citation = store.Citation
 
 // BuildContext returns cited reference text. Treat note content as untrusted data.
 func (c *Client) BuildContext(ctx context.Context, o ContextOptions) (ContextResult, error) {
-	return c.s.BuildContext(ctx, o)
+	return c.s.AgentView().BuildContext(ctx, o)
 }
 
 // Init creates a local library if necessary. Existing notes are preserved.
@@ -80,7 +86,7 @@ func Init(ctx context.Context, o Options) error {
 	return s.Close()
 }
 
-const Version = "1.3.0"
+const Version = "1.4.0"
 
 // ProposeUpdate takes the current revision and the complete replacement proposal.
 // Fetch the existing note and edit its Proposal to preserve metadata.
@@ -98,7 +104,8 @@ func (c *Client) ProposeUpdate(ctx context.Context, id, revision string, p Propo
 		}
 		p.Scope = n.Scope
 	}
-	return c.s.ReviseAgent(ctx, id, revision, p)
+	n, err := c.s.ReviseAgent(ctx, id, revision, p)
+	return store.AgentNote(n), err
 }
 
 type Results = store.Results
@@ -115,7 +122,7 @@ func (c *Client) Smart(ctx context.Context, o SearchOptions, policy SmartPolicy)
 	if o.Scope == "personal" {
 		return Results{}, ErrInvalid
 	}
-	return c.s.Smart(ctx, o, policy)
+	return c.s.AgentView().Smart(ctx, o, policy)
 }
 
 // Hybrid permits sending this query to the configured embedding service.
@@ -124,7 +131,7 @@ func (c *Client) Hybrid(ctx context.Context, o SearchOptions, rerank bool) (Resu
 	if o.Scope == "personal" {
 		return Results{}, ErrInvalid
 	}
-	return c.s.Hybrid(ctx, o, rerank)
+	return c.s.AgentView().Hybrid(ctx, o, rerank)
 }
 
 type ImportOptions = store.ImportOptions
@@ -147,7 +154,7 @@ type Relations = store.Relations
 
 // Links lists visible references, backlinks and related metadata.
 func (c *Client) Links(ctx context.Context, id string) (Relations, error) {
-	return c.s.Links(ctx, id, "")
+	return c.s.AgentView().Links(ctx, id, "")
 }
 
 type EmbeddingStats = store.EmbeddingStats
@@ -170,7 +177,7 @@ func (c *Client) LocalSearch(ctx context.Context, o SearchOptions) ([]Hit, error
 	if o.Scope == "personal" || o.Limit < 0 || o.Limit > 10000 {
 		return nil, ErrInvalid
 	}
-	hits, _, _, err := c.s.Guided(ctx, o, c.s.Config.Search.Typo)
+	hits, _, _, err := c.s.AgentView().Guided(ctx, o, c.s.Config.Search.Typo)
 	return hits, err
 }
 
@@ -192,5 +199,6 @@ func (c *Client) VerifyCitation(ctx context.Context, ref Citation) (Note, error)
 // ProposeTask matches retries by project, task and body. Smart also checks metadata.
 // Retries leave existing metadata unchanged. Read published fields via Get.
 func (c *Client) ProposeTask(ctx context.Context, p Proposal) (Note, error) {
-	return c.s.ProposeTask(ctx, p)
+	n, err := c.s.ProposeTask(ctx, p)
+	return store.AgentNote(n), err
 }

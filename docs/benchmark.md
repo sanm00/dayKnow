@@ -143,3 +143,11 @@ CI 每个平台保存 10 份离线 JSON 报告，保留 14 天。可在本地指
 - 另有 24 道无答案题，任意返回即记一次误召回。题目在 [synthetic.go](../scripts/benchmark/synthetic.go) 中。V7.Missed 和 V7.FalsePositives 分别从 1 编号。误召回率升高也会触发质量回归。旧报告须同规模、同题集、同 K。
 - 延迟和平均分配字节只计算 312 道有答案题。AllocBytesPerQuery 来自 Go 运行时总分配量的差值，不能代表峰值内存。RebuildMS 只统计重建 FTS 索引。离线运行不产生模型请求。
 - `go test ./scripts/benchmark -run '^TestSyntheticRegression$'` 在 CI 中通过常规 Go 测试执行。100 篇、K=10 时 Guided 的最低 Recall 为 0.95，最低 MRR 为 0.90，最低首位命中率为 0.85，误召回率最多 0.125。合成集适合检测回归，真实库的效果需要另行验证。
+
+## 隐私专项验收
+
+运行 `make check-privacy`。仅使用临时库、合成数据和模拟模型响应，运行前无需配置密钥。常规 CI 的 Go 测试和 MCP 冒烟测试也覆盖这一组检查。
+
+[共享样本](../internal/privacy/testdata/acceptance.json)包含 21 条应脱敏和 7 条应保留的文本。每条标注预期完整输出，正例还标注类型。全部样本必须通过，误报、漏报、值残片、位置错误或丢失指定上下文均会导致失败。Go 测试逐条核对 Unicode 码点区间以及 Embedding、Rerank 请求中的实际文本。MCP 进程核对写入回执、统一与固定连接读取和来源核验。
+
+额外回归覆盖分块与截断、敏感查询留在本地、保护标签与撤权、空间别名和过期修订、错误关联、草稿冲突回滚、跨版本索引修复。真实 Codex 会话和服务商账单核对独立执行。

@@ -50,6 +50,11 @@ def session(*cmd):
             assert all(key in proc.guidance for key in ("get_context", "get_knowledge", "untrusted"))
             assert ("use_policy" in proc.guidance) == ("--allow-hybrid" in cmd)
             rpc(proc, "notifications/initialized", {}, None)
+            for tool in rpc(proc, "tools/list", {}, 48)["tools"]:
+                schema = tool["outputSchema"]
+                assert schema["type"] == "object"
+                if tool["name"] in ("list_spaces", "list_knowledge", "search_knowledge"):
+                    assert schema["required"] == ["items"] and schema["properties"]["items"]["type"] == "array"
         else:
             rpc(proc, "initialize", dict(clientInfo=client, capabilities={}))
             rpc(proc, "initialized", {}, None)
@@ -67,7 +72,13 @@ def session(*cmd):
 def call(proc, tool, **args):
     result = rpc(proc, "tools/call", dict(name=tool, arguments=args), 2)
     assert not result.get("isError"), result
-    return json.loads(result["content"][0]["text"])
+    obj = result["structuredContent"]
+    assert isinstance(obj, dict) and obj == json.loads(result["content"][0]["text"])
+    if tool in ("list_spaces", "list_knowledge", "search_knowledge"):
+        assert isinstance(obj["items"], list) and all(isinstance(x, dict) for x in obj["items"])
+        if tool != "search_knowledge":
+            return obj["items"]
+    return obj
 
 
 def publish_fixture(note):
@@ -153,7 +164,7 @@ def workflow():
             denied = rpc(p, "tools/call", dict(name="get_knowledge", arguments=invalid), 4)
             assert denied.get("isError"), denied
         assert not call(p, "get_context", task="T43").get("sources")
-        assert call(p, "search_knowledge", query="SQLite", task="T42")[0]["id"] == draft["id"]
+        assert call(p, "search_knowledge", query="SQLite", task="T42")["items"][0]["id"] == draft["id"]
     run(DK, "config", "agent.retrieval", "smart")
     with session(*server, "--read-only") as p:
         for tool in ("get_context", "search_knowledge"):
@@ -299,7 +310,7 @@ def hub_workflow():
         assert {r["source"] for r in refs} == {"global", "space=team"}, refs
         team = next(r for r in refs if r["source"] == "space=team")
         assert call(b, "get_knowledge", **team)["content"].endswith("Verified")
-        assert call(b, "search_knowledge", space="team", query="HubFixture")[0]["id"] == team["id"]
+        assert call(b, "search_knowledge", space="team", query="HubFixture")["items"][0]["id"] == team["id"]
         denied(b, "get_knowledge", id=team["id"], space="default")
         denied(b, "get_links", id=team["id"], space="default")
         conflict = call(a, "propose_knowledge", space="team", content="# HubFixture\nDifferent")
@@ -333,6 +344,164 @@ def hub_workflow():
     assert [e["action"] for e in events[1::2]] == ["create", "rename", "archive", "restore"]
     assert not audit.stat().st_mode & 0o077 and "HubFixture" not in audit.read_text()
     print("MCP hub permissions, live lifecycle, stale targets, audit and cross-session restore passed")
+
+
+def privacy_workflow():
+    # Run last, in this disposable home only. Exercise both selectors and all reads.
+    run(DK, "config", "review.mode", "auto")
+    body = "# Coordinator fake@example.invalid\nNotice 密码是 MarkerFixture，周五值班。"
+    with session(*server) as p:
+        row = call(p, "propose_knowledge", content=body, tags=["privacy-fixture"],
+                   files=["file@example.invalid"], task="privacy-check")
+        assert row["redacted"] and row["status"] == "published"
+        link = call(p, "propose_knowledge", content="# Link\n[[" + row["id"] + "]]")
+    local = json.loads(run(DK, "show", row["id"], "--space", "fixture", "--json"))["data"]
+    assert local["content"] == body and local["sensitivity"]["has_sensitive"]
+    for cmd in (server, (DK, "mcp", "--read-only")):
+        with session(*cmd) as p:
+            doc = call(p, "get_knowledge", id=row["id"], revision=row["revision"])
+            assert "[PASSWORD]" in doc["content"] and "周五值班" in doc["content"]
+            assert doc["redacted"] and "[EMAIL]" in doc["title"]
+            ctx = call(p, "get_context", query="Coordinator")
+            assert row["id"] in ctx["markdown"] and "[PASSWORD]" in ctx["markdown"]
+            hits = call(p, "search_knowledge", query="Coordinator")["items"]
+            assert hits[0]["id"] == row["id"]
+            assert not call(p, "search_knowledge", query="MarkerFixture")["items"]
+            links = call(p, "get_links", id=link["id"])
+            assert links["outgoing"][0]["redacted"]
+            notes = call(p, "list_knowledge")
+            assert any(n["id"] == row["id"] and n["redacted"] for n in notes)
+            output = json.dumps([row, doc, ctx, hits, links, notes])
+            assert all(v not in output for v in ("MarkerFixture", "example.invalid", "findings"))
+    with session(*server) as p:
+        result = rpc(p, "tools/call", dict(name="propose_update", arguments=dict(
+            id=row["id"], revision=row["revision"], content=doc["content"])))
+        assert result.get("isError") and "local editing" in str(result)
+    print("MCP privacy checks passed for fixed and hub sessions")
+
+
+def privacy_corpus():
+    cases = json.loads((ROOT / "internal/privacy/testdata/acceptance.json").read_text())
+    raw_space = "spacefixture@example.invalid"
+    with session(DK, "mcp") as p:
+        created = call(p, "create_space", name=raw_space)
+        alias = created["space"]
+        assert alias.startswith("masked-") and created["source"] == "space=" + alias
+        rows = call(p, "list_spaces")
+        assert any(x["space"] == alias and x["writable"] for x in rows)
+        assert raw_space not in json.dumps([created, rows])
+        refs = []
+        for i, case in enumerate(cases):
+            header = f"# PrivacyCorpus{i:03}\n"
+            doc = call(p, "propose_knowledge", space=alias, content=header + case["input"],
+                       task=f"PrivacyCorpus{i:03}")
+            assert doc["status"] == "published" and doc["space"] == alias
+            assert doc["content"] == header + case["expected"], case["id"]
+            assert bool(doc.get("redacted")) == bool(case.get("type")), case["id"]
+            refs.append((doc["id"], doc["revision"], doc["content"]))
+
+    for cmd in ((DK, "mcp", "--read-only"), (DK, "mcp", "--space", raw_space, "--read-only")):
+        with session(*cmd) as p:
+            for i, (ident, revision, content) in enumerate(refs):
+                ref = dict(id=ident, revision=revision, source="space=" + alias)
+                doc = call(p, "get_knowledge", **ref)
+                assert doc["space"] == alias and doc["content"] == content
+                query = f"PrivacyCorpus{i:03}"
+                ctx = call(p, "get_context", task=query)
+                assert ctx["sources"] == [ref] and content in ctx["markdown"], query
+                hits = call(p, "search_knowledge", query=query)["items"]
+                assert hits[0]["space"] == alias and hits[0]["id"] == ident
+                assert raw_space not in json.dumps([doc, ctx, hits])
+            assert raw_space not in json.dumps(call(p, "list_knowledge"))
+    print(f"MCP privacy corpus passed for {len(cases)} cases, fixed and hub reads")
+
+
+def management_workflow():
+    run(DK, "config", "review.mode", "auto")
+    run(DK, "space", "create", "policy-fixture")
+
+    def cli(*args):
+        return json.loads(run(DK, *args, "--json"))["data"]
+
+    def fail(*args):
+        p = subprocess.run([DK, *args, "--json"], cwd=home, env=env, text=True,
+                           timeout=10, capture_output=True)
+        assert p.returncode != 0
+        return json.loads(p.stdout)["error"]["code"]
+
+    def confirm(args, answer):
+        master, slave = pty.openpty()
+        try:
+            with subprocess.Popen([DK, *args], cwd=home, env=env,
+                                  stdin=slave, stdout=slave, stderr=slave) as proc:
+                try:
+                    data = b""
+                    while b" > " not in data:
+                        if not select.select([master], [], [], 8)[0]:
+                            raise TimeoutError("confirmation prompt")
+                        data += os.read(master, 4096)
+                    os.write(master, (answer + "\n").encode())
+                    return proc.wait(timeout=10), data.decode()
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+        finally:
+            os.close(master)
+            os.close(slave)
+
+    with session(DK, "mcp") as client:
+        space = "policy-fixture"
+        a, b = [call(client, "propose_knowledge", space=space,
+                     content=f"# TestRule{num}\nretry_count={num}") for num in (3, 8)]
+        assert b["issues"] == ["conflict"]
+        assert rpc(client, "tools/call", dict(name="get_knowledge", arguments=dict(
+            space=space, id=a["id"], revision=a["revision"])))["isError"]
+        verified = cli("verify", a["id"], "--revision", a["revision"],
+                       "--review-after", "2099-01-01", "--reason", "local evidence")
+        assert verified["verification_reason"] == "local evidence"
+        view = call(client, "get_knowledge", id=a["id"], space=space)
+        assert view["next_review"] == "2099-01-01" and "verification_reason" not in view
+        assert "conflict" in view["issues"]
+        assert len(cli("issue", "list", "--kind", "conflict", "-s", space)) == 2
+        assert call(client, "get_context", space=space, query="retry_count")["excluded"] == {"conflict": 2}
+        assert fail("delete", a["id"]) == "archive_required"
+        cli("supersede", a["id"], b["id"], "--revision", a["revision"],
+            "--new-revision", b["revision"])
+        ref, = cli("context", "retry_count")["sources"]
+        assert ref["id"] == b["id"]
+        assert not cli("context", "retry_count", "--default").get("sources")
+        assert ref in call(client, "get_context", query="retry_count")["sources"]
+        assert call(client, "get_knowledge", **ref)["content"] == b["content"]
+        assert call(client, "get_knowledge", id=a["id"])["superseded_by"] == b["id"]
+        assert fail("rm", b["id"]) == "invalid_input"
+        for action in ("archive", "unarchive", "archive"):
+            cli(action, b["id"], "--yes", "--revision", b["revision"])
+            if action == "archive":
+                assert not call(client, "get_context", space=space).get("sources")
+                assert rpc(client, "tools/call", dict(name="get_knowledge", arguments=ref))["isError"]
+            else:
+                assert call(client, "get_knowledge", **ref)["id"] == b["id"]
+        backup, restored = home / "policy-backup", home / "policy-restore"
+        run(DK, "backup", str(backup))
+        run(DK, "restore", str(backup), str(restored))
+        preserved = cli("show", a["id"], "--home", str(restored))
+        assert preserved["superseded_by"] == b["id"] and preserved["next_review"] == "2099-01-01"
+        assert cli("show", b["id"], "--archived", "--home", str(restored))["status"] == "archived"
+        assert cli("list", "-s", space, "--archived")[0]["id"] == b["id"]
+        assert cli("show", b["id"], "--archived")["status"] == "archived"
+        assert fail("delete", b["id"]) == "invalid_input"
+        assert cli("delete", b["id"], "--dry-run")["references"] == 1
+        assert confirm(["delete", b["id"]], "cancel")[0] != 0
+        assert cli("show", b["id"], "--archived")["id"] == b["id"]
+        code, prompt = confirm(["delete", b["id"]], b["id"])
+        assert code == 0 and b["id"] in prompt and space in prompt and b["title"] in prompt
+        assert not cli("ls", "-s", space, "--archived")
+        assert fail("unarchive", b["id"], "--yes", "--revision", b["revision"]) == "not_found"
+        assert confirm(["space", "archive", space], space)[0] == 0
+        assert not any(x["space"] == space for x in call(client, "list_spaces"))
+        cli("space", "unarchive", space)
+        assert call(client, "get_knowledge", id=a["id"])["issues"] == ["superseded"]
+    print("Conflict, replacement, scoped context, archive and human-only deletion passed")
 
 
 def clients(names):
@@ -372,4 +541,7 @@ if __name__ == "__main__":
         stdio_workflow()
         policy_workflow()
         workflow()
+        privacy_workflow()
+        privacy_corpus()
+        management_workflow()
         clients(args.clients)

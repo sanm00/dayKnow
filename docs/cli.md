@@ -4,14 +4,16 @@
 
 本版包含破坏性更改。升级前检查脚本，将旧 `--global` 改为 `--default`，移除 `--scope`。原有 global 数据继续作为默认空间读取。
 
-[dk](#dk) · [dk init](#dk-init) · [dk config](#dk-config) · [dk status](#dk-status) · [dk doctor](#dk-doctor) · [dk space](#dk-space) · [dk stats](#dk-stats) · [dk cache](#dk-cache) · [dk new](#dk-new) · [dk add](#dk-add) · [dk import](#dk-import) · [dk sync](#dk-sync) · [dk duplicates](#dk-duplicates) · [dk review](#dk-review) · [dk edit](#dk-edit) · [dk rm](#dk-rm) · [dk ls](#dk-ls) · [dk show](#dk-show) · [dk search](#dk-search) · [dk context](#dk-context) · [dk index](#dk-index) · [dk authorize](#dk-authorize) · [dk export](#dk-export) · [dk backup](#dk-backup) · [dk restore](#dk-restore) · [dk mcp](#dk-mcp) · [dk help](#dk-help) · [dk completion](#dk-completion)
+[dk](#dk) · [dk init](#dk-init) · [dk config](#dk-config) · [dk status](#dk-status) · [dk doctor](#dk-doctor) · [dk space](#dk-space) · [dk stats](#dk-stats) · [dk cache](#dk-cache) · [dk new](#dk-new) · [dk add](#dk-add) · [dk import](#dk-import) · [dk sync](#dk-sync) · [dk duplicates](#dk-duplicates) · [dk review](#dk-review) · [dk edit](#dk-edit) · [dk archive](#dk-archive) · [dk delete](#dk-delete) · [dk issue list](#dk-issue-list) · [dk supersede](#dk-supersede) · [dk verify](#dk-verify) · [dk ls](#dk-ls) · [dk show](#dk-show) · [dk search](#dk-search) · [dk context](#dk-context) · [dk index](#dk-index) · [dk authorize](#dk-authorize) · [dk export](#dk-export) · [dk backup](#dk-backup) · [dk restore](#dk-restore) · [dk mcp](#dk-mcp) · [dk help](#dk-help) · [dk completion](#dk-completion)
 
 ## 选择空间
+
+`dk search --global` 不搜索归档空间。全局检索排除归档、未认领目录和仅通过路径指定的 Git 空间。用 `dk space --archived` 查看已归档空间。
 
 | 搜索命令 | 实际范围 |
 |---|---|
 | `dk search SQLite` | 默认库和所有活动命名空间，不含私人库 |
-| `dk search SQLite --global` | 同上 |
+| `dk search SQLite --global` | 搜索默认库和活动命名空间，排除归档、未认领目录和仅按 Git 路径访问的空间 |
 | `dk search SQLite --default` | 仅默认库 |
 | `dk search SQLite --personal` | 仅私人库 |
 | `dk search SQLite -space web` | 仅 web |
@@ -32,7 +34,7 @@ dk search "SQLite" --global --personal
 
 `--default` 仅默认库，`--personal` 仅私人库。`--global` 是默认库与所有活动命名空间的并集，排除归档、未认领目录和仅按 Git 路径访问的空间。它只可叠加 `--personal`。指定任意范围即替换隐式范围。写入拒绝全局及多目标。
 
-默认全局：`dk`、`ls`、`search`、`show`、`review`、`stats`、`status`。`edit`、`rm` 按唯一 ID 定位原空间。默认单库：`new`、`add`、`import`、`index`、`doctor`、`context`、`export`。v1.3.0 `mcp` 默认启动统一知识中心。个人知识必须显式选择。整库备份是例外。
+默认全局：`dk`、`ls`（别名 `list`）、`context`、`search`、`show`、`review`、`stats`、`status`。`edit`, `archive`, `unarchive`, `delete`, `verify`, `supersede` 按唯一 ID 定位原空间。默认单库：`new`、`add`、`import`、`index`、`doctor`、`export`。v1.3.0 `mcp` 默认启动统一知识中心。个人知识必须显式选择。整库备份是例外。
 
 ## 通用参数与输出
 
@@ -135,9 +137,9 @@ agent:
 
 ## dk space
 
-`dk space [NAME | create NAME | rename OLD NEW | rm NAME | restore NAME | claim NAME] [--archived]`
+`dk space [NAME | create NAME | rename OLD NEW | archive NAME | unarchive NAME | claim NAME] [--archived]`
 
-无参数列出活动空间。`--personal` 查看私人库。写入可自动创建命名空间。rm 归档，restore 恢复，claim 按原名认领旧目录。
+无参数列出活动空间。`--personal` 查看私人库。写入可自动创建命名空间。archive 归档，unarchive 恢复，claim 按原名认领旧目录。
 
 ## dk stats
 
@@ -232,7 +234,7 @@ review:
   keep_history: true
 ```
 
-- `smart` 检查新建、修订、导入和同步。`detect_sensitive` 检测疑似密钥、邮箱等，可能漏报或误报，不做脱敏。`detect_conflict` 在同一空间比较忽略大小写、合并空白后的标题，正文不同则送审。此规则无法识别所有语义矛盾。
+- `smart` 检查新建、修订、导入和同步。`detect_sensitive` 控制命中敏感值是否送审。关闭后仍扫描和脱敏。`detect_conflict` 在同一空间比较忽略大小写、合并空白后的标题，正文不同则送审。此规则无法识别所有语义矛盾。
 - `dk config review.required_tags '["review-required","critical"]'` 替换需审核的标签列表。标签忽略大小写和前导 `#`。受保护标签独立生效。驳回后重提、Agent 或导入过程修改人工维护及其他来源的版本也需审核。历史版本缺少来源时按人工维护处理。
 - `auto` 包括敏感内容，只用于可信写入。任何模式下版本过期、已存在待审修订等写入冲突仍会报错。外发始终遵守授权及敏感保护。普通发布遵循独立的向量化策略。通过 `import --embed` 导入时，已获授权的自动发布内容可在本次发送。
 - 终端显示审核结果和原因。JSON 提供 `status`、`review_mode`、`review_reason`、`review_required` 和 `next_action`。同内容及元数据的重复提交在 smart 和 auto 下复用回执。导入与同步看 `items` 中每条记录，预览、失败和缺失项没有发布回执。
@@ -258,21 +260,43 @@ review:
 
 提交修订，发布前保留旧版本。--draft 修改草稿。
 
-## dk rm
+## dk archive
 
-`dk rm ID [--restore] [--revision REV] [--yes]`
+`dk archive ID` · `dk list --archived` · `dk show ID --archived` · `dk unarchive ID`
 
-移入回收站或恢复。免确认要求完整 ID 与版本。
+先处理待审修订。非交互归档和取消归档要求完整 ID 与版本，传入 `--yes --revision REV`。归档撤下索引并撤销外发授权。取消归档保留 ID 和历史，授权需重新授予。旧版已移除的文档可直接从归档列表找回。统计字段为 `archived_notes`。
+
+## dk delete
+
+`dk delete ID --dry-run [--json]` 预览已归档版本、历史数量和同空间引用数。执行 `dk delete ID` 后在终端重新输入完整 ID 确认。永久删除清理本库历史和派生数据，不改动其他文档、备份及外部源文件。来源仍在时，同步可能再次导入。清理中断后重新预览并确认。没有免确认参数、MCP 删除工具或永久删除空间命令。
+
+## dk issue list
+
+`dk issue list [-s SPACE] [--kind conflict|superseded|due|missing|source_changed|changed|unknown]`
+
+Smart 将命中事实冲突的低风险投稿转待审（`fact_conflict`）。规则仅比较同空间、同环境中明确的重试次数、审核模式和简单数值、布尔值或模式配置，不能判断任意语义矛盾。已发布的冲突双方可搜索并显示警告，自动上下文跳过双方，包括置顶项。`excluded` 统计整个筛选范围，同一篇可有多项原因。已跟踪的来源变更或缺失由 `dk sync` 检查，预览不会改变有效性。
+
+## dk supersede
+
+`dk supersede OLD NEW [--revision REV --new-revision REV]` 让同空间已发布的 NEW 替代 OLD。替代关系跨修订保留。归档或删除 NEW 不会自动重新启用 OLD。撤销用 `dk supersede OLD --undo`。
+
+## dk verify
+
+`dk verify ID --review-after YYYY-MM-DD --reason TEXT [--revision REV]` 为当前修订记录本地复核依据和未来的 UTC 复核日期（`next_review`），不会改写原有 `review_after`。复核不能清除冲突、替代或来源变化。
 
 ## dk ls
 
-`dk ls [SPACE...] [--draft | --stale | --trash] [--limit N] [--offset N] [--full-id]`
+用 `dk list -s web` 只列出 web 空间内的文档。`-s` 是 `--space` 的简写。
+
+`dk ls [SPACE...] [--draft | --stale | --archived] [--limit N] [--offset N] [--full-id]`
 
 默认列出已发布知识，空列表显示范围。支持 `--sort updated` 和 `--sort title`。
 
 ## dk show
 
-`dk show ID [--raw | --links | --meta | --draft]`
+用 `dk show ID --meta` 查看命中类型和位置，加 `--json` 获取 `data.sensitivity`。待审稿再加 `--draft`。每条记录的 `field` 对应原始字段，`start`、`end` 按 Unicode 码点从 0 计数，包含起点、不含终点。元数据也可能含敏感值，输出请留在本地。
+
+`dk show ID [--raw | --links | --meta | --draft | --archived]`
 
 阅读 Markdown、原文、关联知识、元数据或草稿。
 
@@ -286,7 +310,7 @@ review:
 
 `dk search QUERY [SPACE...] [--cache] [--auto | --smart | --mode keyword|vector|hybrid|rerank|auto|smart | --use-policy] [--limit N]`
 
-写入笔记时加 `--tags sensitive`，即使已授权也跳过远程向量化和重排，本地仍可搜索。所有检索模式都检查查询、笔记标题和完整正文中的疑似凭据与个人信息。命中时仅在本地处理，不做脱敏。检测可能遗漏，保密查询请加 `--keyword`。
+写入笔记时加 `--tags sensitive`，即使已授权也跳过远程向量化和重排，本地仍可搜索。检测到敏感查询时只在本地检索。获授权的文档会先替换检测到的敏感值，再生成远程请求。检测可能遗漏，保密查询请加 `--keyword`。
 
 新库初始模式为本地关键词。快捷参数 `--keyword`、`--vector`、`--hybrid`、`--rerank`。重排包含混合检索。远程模式允许发送本次查询，重排仅发送单独授权的片段。检查实际模式及降级提示。
 

@@ -4,6 +4,10 @@
 
 ## Go
 
+MCP and SDK note reads and write receipts mask detected values by default. When `redacted=true`, placeholders such as `[EMAIL]` replace values. Do not use the displayed text as a full replacement. An agent revision of a masked note returns `ErrRedacted` and requires local editing. Original citation IDs and revisions remain valid. [Masking details](remote.en.md#automatic-masking).
+
+Sensitive space names appear as stable aliases in hub and fixed responses. In the hub, copy `space` from `list_spaces` and pass each citation’s `source` back unchanged. Local CLI and fixed connection startup arguments still use original names. Aliases grant no permissions. Refresh the selector and revision before renaming, archiving or restoring a space. Agent task and tag filters cannot select hidden values by guessing their originals or using placeholders.
+
 Import `github.com/sanm00/dayKnow` as `dk`. Go module paths are case-sensitive.
 Use a local Go workspace until the version you need has a published Git tag.
 The [DevFlow example](../examples/devflow/context.go) is compiled during tests.
@@ -109,8 +113,7 @@ Imports preserve the input as body text. They never interpret input front
 matter as policy. Review records under approvals bind the approved version.
 A draft can be rejected with a reason and edited for resubmission. When an
 update is approved the previous published body is replaced. By default `dk history ID` lists archived
-versions. Trash preserves the note and receipt, clears remote
-permissions and supports restoration. Rebuild the index after a disk error.
+versions. Archiving preserves the note and receipt and revokes outbound grants. Only the interactive CLI can permanently delete an archived document. Rebuild the index after a disk error.
 A receipt mismatch excludes a note from search. Restore known-good files
 from backup or import a fresh draft rather than editing receipts.
 
@@ -167,7 +170,9 @@ Live terminal progress goes to stderr. JSON `data` includes eligible `total_chun
 
 MCP defaults to local retrieval. Only when the user permits sending task queries, start `dk mcp -space web --allow-hybrid` and pass `hybrid: true` to `get_context` or `search_knowledge`. Reranking additionally requires `--allow-rerank` at launch and `rerank: true` per request. Only authorized snippets qualify. The server rejects requests beyond its startup permissions.
 
-`search_knowledge` returns an array for keyword searches. Hybrid returns `mode/items/warnings`. Smart also includes `decision`, even when the actual mode is `keyword`. SDK callers can use `Client.Hybrid` or these context options.
+In v1.4.0 every successful MCP response declares an object output schema. Read `structuredContent.items` for `list_spaces`, `list_knowledge` and `search_knowledge`, including empty lists (`{"items":[]}`). Search includes `mode` and may include `warnings` and a Smart `decision`. Clients using v1.3.0 arrays must migrate. Check `issues`, `conflicts` and `superseded_by` before citing a search hit. `get_context` excludes non-current notes and reports counts by reason in `excluded` across the filtered scope.
+
+ SDK callers can use `Client.Hybrid` or these context options.
 
 ```go
 brief, err := client.BuildContext(ctx, dk.ContextOptions{

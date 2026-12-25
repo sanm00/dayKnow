@@ -12,14 +12,14 @@ DayKnow 是面向人和 AI Agent 的本地优先知识库。用 Markdown 保存�
 
 ## 安装
 
-### 下载 [v1.3.0](https://github.com/sanm00/dayKnow/releases/tag/v1.3.0)（推荐）
+### 下载 [v1.4.0](https://github.com/sanm00/dayKnow/releases/tag/v1.4.0)（推荐）
 
-无需 Go。按系统和处理器选择安装包，使用 [SHA256SUMS](https://github.com/sanm00/dayKnow/releases/download/v1.3.0/SHA256SUMS) 校验下载内容。解压后将 `dk` 放入 PATH 中的目录，或展开下方命令直接安装。
+无需 Go。按系统和处理器选择安装包，使用 [SHA256SUMS](https://github.com/sanm00/dayKnow/releases/download/v1.4.0/SHA256SUMS) 校验下载内容。解压后将 `dk` 放入 PATH 中的目录，或展开下方命令直接安装。
 
 | | Apple Silicon / ARM64 | Intel / AMD64 |
 | --- | --- | --- |
-| macOS | [darwin-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.3.0/dayknow_1.3.0_darwin_arm64.tar.gz) | [darwin-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.3.0/dayknow_1.3.0_darwin_amd64.tar.gz) |
-| Linux | [linux-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.3.0/dayknow_1.3.0_linux_arm64.tar.gz) | [linux-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.3.0/dayknow_1.3.0_linux_amd64.tar.gz) |
+| macOS | [darwin-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.4.0/dayknow_1.4.0_darwin_arm64.tar.gz) | [darwin-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.4.0/dayknow_1.4.0_darwin_amd64.tar.gz) |
+| Linux | [linux-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.4.0/dayknow_1.4.0_linux_arm64.tar.gz) | [linux-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.4.0/dayknow_1.4.0_linux_amd64.tar.gz) |
 
 <details>
 <summary>自动选择平台、校验并安装到 ~/.local/bin</summary>
@@ -37,8 +37,8 @@ DayKnow 是面向人和 AI Agent 的本地优先知识库。用 Markdown 保存�
     x86_64|amd64)  arch=amd64 ;;
     *) echo "Unsupported CPU" >&2; exit 1 ;;
   esac
-  base=https://github.com/sanm00/dayKnow/releases/download/v1.3.0
-  file="dayknow_1.3.0_${os}_${arch}.tar.gz"
+  base=https://github.com/sanm00/dayKnow/releases/download/v1.4.0
+  file="dayknow_1.4.0_${os}_${arch}.tar.gz"
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   cd "$tmp"
@@ -72,7 +72,7 @@ dk --version
 使用 Go 1.25+ 安装指定版本，无需克隆仓库。
 
 ```sh
-CGO_ENABLED=0 go install -trimpath github.com/sanm00/dayKnow/cmd/dk@v1.3.0
+CGO_ENABLED=0 go install -trimpath github.com/sanm00/dayKnow/cmd/dk@v1.4.0
 ```
 
 开发时可从当前工作区安装，已有仓库只需在根目录运行 `make install`。
@@ -89,11 +89,11 @@ make install
 
 沿用原安装方式更新同一路径下的程序，保留 `~/.dayknow`。用 `command -v dk` 确认路径，运行 `dk --version` 和 `dk doctor`。已接入 MCP 的客户端需要重启。升级后普通写入默认自动发布，需逐条审核请设置 `dk config review.mode manual`。详见[更新记录](CHANGELOG.md)。
 
-正式版本由 [GitHub Actions](docs/distribution.md#通过-github-actions-发版) 发布。Homebrew 配方锁定的 1.0.0 尚无批量导入功能。需要 `dk import` 时，请安装上面的 v1.3.0。使用 Git 路径选择空间时需要支持 `--path-format=absolute` 的 Git。详见[安装与发布](docs/distribution.md)。
+正式版本由 [GitHub Actions](docs/distribution.md#通过-github-actions-发版) 发布。Homebrew 配方锁定的 1.0.0 尚无批量导入功能。需要 `dk import` 时，请安装上面的 v1.4.0。使用 Git 路径选择空间时需要支持 `--path-format=absolute` 的 Git。详见[安装与发布](docs/distribution.md)。
 
 **升级提示**　默认启用 `index.embedding.mode=smart`。若已开启远程服务并授予空间向量化权限，后续发布可能外发正文并产生费用。若要保留手动流程，升级后先执行 `dk config index.embedding.mode manual`，再写入或同步。
 
-**MCP 升级提示**　v1.3.0 的 `dk mcp` 默认读写全部活动命名空间与默认库，并支持管理命名空间。若要保留旧版默认库只读权限，请在升级前改用 `dk mcp --default`。请查看[迁移说明](docs/agents.md#统一知识中心)和[本版验收范围](CHANGELOG.md#130)。
+**MCP 升级提示**　v1.4.0 的 `dk mcp` 默认读写全部活动命名空间与默认库，并支持管理命名空间。若要保留旧版默认库只读权限，请在升级前改用 `dk mcp --default`。请查看[迁移说明](docs/agents.md#统一知识中心)和[本版验收范围](CHANGELOG.md#140)。
 
 ## 五分钟上手
 
@@ -176,7 +176,7 @@ dk config remote.enabled
 | `dk search SQLite --default --personal` | 默认库和私人库 |
 | `dk search SQLite --global --personal` | 全局范围加私人库 |
 
-`dk ls`、`dk search` 和 `dk show` 默认读取默认库和全部活动命名空间（`--global`）。仅默认库用 `--default`。写入和 `context` 未指定目标时选择默认库。v1.3.0 `mcp` 默认启动统一知识中心。旧版 `--global` 写入命令需改用 `--default`。不自动识别工作目录。
+`dk ls`、`dk search` 和 `dk show` 默认读取默认库和全部活动命名空间（`--global`）。仅默认库用 `--default`。v1.4.0 CLI 的 `context` 也默认全局读取。未指定目标的写入选择默认库。v1.3.0 `mcp` 默认启动统一知识中心。旧版 `--global` 写入命令需改用 `--default`。不自动识别工作目录。
 
 ```sh
 dk import ./docs -space web --dry-run
@@ -210,7 +210,7 @@ dk space rename web frontend
 dk space frontend
 ```
 
-同步由命令触发，每个目标记住最近一次成功保存的来源。源文件删除不会删除笔记。批量审核仍需逐篇确认。`dk space rm frontend` 需要输入空间名确认归档，可用 `dk space restore frontend` 恢复。按 p 后用上下键选择 TUI 空间。
+同步由命令触发，每个目标记住最近一次成功保存的来源。源文件删除不会删除笔记。批量审核仍需逐篇确认。`dk space archive frontend` 需要输入空间名确认归档，可用 `dk space unarchive frontend` 恢复。按 p 后用上下键选择 TUI 空间。
 
 正文写入 `[[笔记ID]]` 后，通过 `dk show ID -space frontend --links` 查看引用、反向链接和相关笔记。`dk backup DIR` 包含个人知识及授权，请保管好备份。仅需分享正文时用 `dk export DIR -space frontend`。详见[命令手册](docs/cli.md)。
 
@@ -222,7 +222,7 @@ dk space frontend
 | --- | --- |
 | `manual` | 新笔记和修订保存为草稿，人工确认后发布 |
 | `smart` | 普通内容自动发布，受保护标签、疑似敏感值、同标题冲突及 Agent 修改人工笔记等情况转人工 |
-| `auto` | 合法写入直接发布，包括带风险标签的内容。仍校验版本、未处理草稿和回收站状态 |
+| `auto` | 合法写入直接发布，包括带风险标签的内容。仍校验版本、未处理草稿和归档状态 |
 
 先确认导入目录可信。自动发布的内容可立即用于常规搜索和 Agent 上下文。只有待审项需要 `dk review`。审核策略不授予外发权限，已有空间授权仍适用于新发布内容。详见[审核配置、历史版本与回滚](docs/cli.md#写入审核策略)。
 
@@ -245,9 +245,9 @@ dk review --default
 | 只预览计划 | `--dry-run` 不写入，计数表示预计操作 |
 | 仅扫描当前层 | `--recursive=false`。默认递归查找 .md、.markdown，忽略点文件、隐藏子目录、符号链接和当前知识库目录 |
 | 合并标签或指定类型 | `--tags go,sqlite --type guide`。读取 YAML 文件头的 title、tags、type，类型参数优先。无标题时用首个一级标题或文件名 |
-| 保留不同路径下的相同副本 | `--dedup=false`。默认在目标范围按原始字节去重，包含待审、已发布和回收站中的笔记 |
+| 保留不同路径下的相同副本 | `--dedup=false`。默认在目标范围按原始字节去重，包含待审、已发布和已归档笔记 |
 
-**再次导入**时，相同路径且内容没变的文件会跳过，即使更换了标签参数。已发布的源文件变化后保留原 ID，需审核时生成同一 ID 的修订草稿，否则直接发布新版本。已有待审、被驳回或已删除的版本遇到源文件变化会报冲突，原文保持不变。删除源文件不会删除知识库中的副本。路径变化按新来源处理。
+**再次导入**时，相同路径且内容没变的文件会跳过，即使更换了标签参数。已发布的源文件变化后保留原 ID，需审核时生成同一 ID 的修订草稿，否则直接发布新版本。已有待审、被驳回或已归档的版本遇到源文件变化会报冲突，原文保持不变。删除源文件不会删除知识库中的副本。路径变化按新来源处理。
 
 `--json` 的 `data` 包含 `created`、`revised`、`skipped`、`failed` 和逐文件 `items`。部分失败时退出码为 1，已成功的写入保留。检查 `items[].error`，修复后重跑同一命令即可。输出包含本地路径，分享前请脱敏。
 
@@ -283,9 +283,13 @@ dk stats -space web --json
 dk import -space web --sync --embed
 ```
 
-发布即更新本地 SQLite FTS5 全文索引。自动向量化只处理已启用远程服务、已获空间授权的新发布版本，包括 CLI、SDK、MCP 写入、审核发布、导入和同步。只发送缺失分块，同一笔记和模型下内容未变的分块复用缓存。草稿、单篇排除、受保护标签和检测到敏感正文或标题的笔记不会发送。
+发布即更新本地 SQLite FTS5 全文索引。自动向量化只处理已启用远程服务、已获空间授权的新发布版本，包括 CLI、SDK、MCP 写入、审核发布、导入和同步。只发送缺失分块，同一笔记和模型下内容未变的分块复用缓存。草稿、单篇排除和带保护标签的笔记不会发送。其余获准的笔记先在本地脱敏，再分块向量化。
 
 用 `dk stats -space web --vectors` 查看进度，`dk stats --usage` 查看用量。显式 `import --embed` 还会处理匹配的既有笔记。用 `dk authorize -space web --embed --revoke` 撤销空间授权，独立单篇授权仍然有效。详见[自动向量化](docs/remote.md#空间授权和自动向量化)。
+
+**自动脱敏（v1.4.0）**。新增和修改知识时自动在本地扫描，无需配置。用 `dk show ID --meta --json` 查看命中类型与位置。Markdown 保留原文，MCP、SDK 笔记读取和 `dk context` 在摘录前替换检测到的敏感值。含敏感值的笔记请在本地编辑。已有外发授权继续生效，检测仍可能漏报。[详细规则和升级影响](docs/remote.md#自动脱敏)。
+
+空间名命中规则时，Agent 通过 `list_spaces` 返回的 `masked-…` 别名访问，CLI 仍用原名。开发者可运行 `make check-privacy` 执行[隐私专项验收](docs/benchmark.md#隐私专项验收)。
 
 **逐篇授权**适合混有敏感资料的知识库。
 
@@ -329,10 +333,14 @@ dk search "SQLite" --default --rerank --limit 5 --json
 | 修订已发布笔记 | `dk edit ID` |
 | 修改待审或已驳回的草稿 | `dk edit ID --draft` |
 | 查看 / 筛选待复核知识 | `dk show ID` / `dk ls --stale` |
-| 移入回收站 / 查看 / 恢复 | `dk rm ID` / `dk ls --trash` / `dk rm ID --restore` |
+| 归档 / 查看归档列表 / 取消归档 | `dk archive ID` / `dk list --archived` / `dk unarchive ID` |
 | 更新或重建当前范围索引 | `dk index` / `dk index --rebuild` |
 
-编辑器取自 EDITOR，默认 vi。new 和 edit 可用 `--file PATH` 或 `--file -` 输入正文。每篇笔记只能有一份待处理修订，审核前原版继续可读。删除前需解决待审修订。非交互删除和恢复必须同时传 `--yes --revision REV`。
+编辑器取自 EDITOR，默认 vi。new 和 edit 可用 `--file PATH` 或 `--file -` 输入正文。每篇笔记只能有一份待处理修订，审核前原版继续可读。归档前需解决待审修订。旧版非交互删除和恢复对应现在的归档和取消归档，均须传 `--yes --revision REV`。
+
+**v1.4.0 知识管理**　运行 `dk issue list -s web` 查看待复核项。冲突、被替代和失效的文档仍可搜索，自动上下文会跳过。用 `dk supersede OLD NEW` 指定替代关系，用 `dk verify ID --review-after YYYY-MM-DD --reason TEXT` 记录复核。执行 `dk sync` 更新已跟踪的来源状态。只有已归档文档可永久删除。先用 `dk delete ID --dry-run` 预览，再运行 `dk delete ID` 并在终端输入完整 ID。外部文件和备份保留。详见 [CLI 手册](docs/cli.md#dk-archive)。
+
+MCP 用 `propose_knowledge` 提交新知识，用 `propose_update` 修订已有知识。只读连接隐藏这两个工具。从 v1.3.0 升级的客户端请改从 `structuredContent.items` 读取 MCP 列表和搜索结果。
 
 项目笔记可用 `--commit SHA --files path1,path2` 记录基准，用 `--review-after YYYY-MM-DD` 设置复核日期。到期、文件变更或无法核实时可搜索，自动构建上下文时跳过。日期按 UTC 计算，Git 检测只比较已提交内容。
 
@@ -503,7 +511,7 @@ dk search "SQLite" -space web --explain
 dk search "SQLite" -space web --keyword
 ```
 
-写入笔记时加 `--tags sensitive`，即使已授权也跳过远程向量化和重排，本地仍可搜索。所有检索模式都检查查询、笔记标题和完整正文中的疑似凭据与个人信息。命中时仅在本地处理，不做脱敏。检测可能遗漏，保密查询请加 `--keyword`。
+写入笔记时加 `--tags sensitive`，即使已授权也跳过远程向量化和重排，本地仍可搜索。检测到敏感查询时只在本地检索。获授权的文档会先替换检测到的敏感值，再生成远程请求。检测可能遗漏，保密查询请加 `--keyword`。
 
 用 `--explain` 看到“请求 smart · 实际 keyword”表示 Smart 已生效，本次选择了本地检索。JSON 中的 `meta.decision.reason` 会说明原因，`protected_tag` 表示按保护标签筛选，`sensitive` 表示查询疑似敏感，`remote_disabled` 表示远程服务已关闭。
 

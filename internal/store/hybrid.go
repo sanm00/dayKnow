@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/sanm00/dayKnow/internal/privacy"
 	"github.com/sanm00/dayKnow/internal/remote"
-	"github.com/sanm00/dayKnow/internal/search"
 )
 
 type Results struct {
@@ -29,6 +29,11 @@ func (s *Store) space(purpose string) string {
 		model = r.Rerank
 	}
 	return hash([]byte(strings.Join([]string{r.BaseURL, purpose, model, "chunks-v1"}, "\x00")))
+}
+
+// Rules invalidate vectors and query caches independently of the grant.
+func (s *Store) vectorSpace() string {
+	return hash([]byte(s.space("embed") + "/privacy/" + privacy.Version))
 }
 func (s *Store) grant(n Note, purpose string) string {
 	return s.path("grants", n.owner, n.ID+"-"+purpose)
@@ -73,7 +78,7 @@ func (s *Store) Authorize(ctx context.Context, n Note, purpose string, revoke bo
 	})
 }
 func (s *Store) vector(ctx context.Context, n Note, chunk string) ([]float64, error) {
-	args := []any{s.space("embed"), n.owner, n.ID, n.Revision, hash([]byte(chunk))}
+	args := []any{s.vectorSpace(), n.owner, n.ID, n.Revision, hash([]byte(chunk))}
 	var data []byte
 	e := s.db.QueryRowContext(ctx, "SELECT vec FROM vectors WHERE space=? AND owner=? AND id=? AND revision=? AND chunk=?", args...).Scan(&data)
 	if e == nil {
@@ -116,7 +121,7 @@ outer:
 		if !s.allowed(n, "embed") {
 			continue
 		}
-		for _, chunk := range search.Chunks(n.Content) {
+		for _, chunk := range remoteChunks(n) {
 			v, e := s.vector(ctx, n, chunk)
 			if e != nil {
 				continue
@@ -182,16 +187,19 @@ func (s *Store) hybrid(ctx context.Context, o SearchOptions, rerank, auto bool) 
 func (s *Store) fuse(ctx context.Context, o SearchOptions, limit, pool int, rerank, auto bool, result Results) (Results, error) {
 	hits := result.Items
 	d := result.Decision
-	notes, e := s.List(ctx, o.Scope, false)
+	notes, e := s.rawList(ctx, o.Scope, "notes")
 	if e != nil {
 		return Results{}, e
 	}
-	notes = o.Filter.Select(notes)
+	visible := notes[:0]
 	byID := map[string]Note{}
 	for _, n := range notes {
-		byID[n.identity()] = n
+		if safe, ok := s.filtered(n, o.Filter); ok {
+			visible = append(visible, safe)
+			byID[n.identity()] = safe
+		}
 	}
-	vectors := s.vectorCandidates(ctx, notes, o.Query)
+	vectors := s.vectorCandidates(ctx, visible, o.Query)
 	if d != nil && len(vectors) > 0 {
 		for key, v := range vectors {
 			if v.score < s.Config.Search.Smart.MinimumSimilarity {
@@ -249,7 +257,7 @@ func (s *Store) fuse(ctx context.Context, o SearchOptions, limit, pool int, rera
 				continue
 			}
 			slots = append(slots, i)
-			docs = append(docs, h.Snippet)
+			docs = append(docs, rankText(n, h, o.Query))
 			selected = append(selected, h)
 		}
 		if len(docs) > 1 {

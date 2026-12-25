@@ -48,7 +48,7 @@ shasum -a 256 -c SHA256SUMS
 
 ```sh
 stage=$(mktemp -d)
-tar -xzf dayknow_1.3.0_linux_amd64.tar.gz -C "$stage"
+tar -xzf dayknow_1.4.0_linux_amd64.tar.gz -C "$stage"
 mkdir -p "$HOME/.local/bin"
 install -m 755 "$stage/dk" "$HOME/.local/bin/dk"
 "$HOME/.local/bin/dk" --version
@@ -56,9 +56,9 @@ install -m 755 "$stage/dk" "$HOME/.local/bin/dk"
 
 ## 通过 GitHub Actions 发版
 
-1. 合并待发布的代码和文档到 `main`。进入 **Actions → Release → Run workflow**，选择 `main`，在 `version` 填写与 `dayknow.go` 一致的版本号，例如 `1.3.0`，不带 `v`。
+1. 合并待发布的代码和文档到 `main`。进入 **Actions → Release → Run workflow**，选择 `main`，在 `version` 填写与 `dayknow.go` 一致的版本号，例如 `1.4.0`，不带 `v`。
 2. 保持 `publish` 未勾选进行演练。检查测试和分发验证结果，可从该次运行的 Artifacts 下载归档和校验文件，保留 7 天。演练不创建标签或 Release。
-3. 完成[路线图](../ROADMAP.md)中的真实项目验收。在两份更新记录中将本版标题改为 `## 1.3.0`，去掉未发布标记，合并到 `main`。再次运行 Release，核对版本并勾选 `publish`。本次运行会重新检查该提交，成功后创建 `v1.3.0` 标签和 GitHub Release，附上四份归档和 `SHA256SUMS`。无需本地打包或预先打标签。
+3. 完成[路线图](../ROADMAP.md)中的真实项目验收。在两份更新记录中将本版标题改为 `## 1.4.0`，去掉未发布标记，合并到 `main`。再次运行 Release，核对版本并勾选 `publish`。本次运行会重新检查该提交，成功后创建 `v1.4.0` 标签和 GitHub Release，附上四份归档和 `SHA256SUMS`。无需本地打包或预先打标签。
 
 ### 发布前检查
 

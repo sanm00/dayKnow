@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/sanm00/dayKnow/internal/remote"
-	"github.com/sanm00/dayKnow/internal/search"
 )
 
 type EmbedOptions struct {
@@ -151,10 +150,10 @@ func (s *Store) saveVectors(ctx context.Context, jobs []chunkJob, vectors [][]fl
 			if e != nil {
 				return e
 			}
-			if _, e = tx.ExecContext(ctx, "DELETE FROM failed_chunks WHERE "+failedKey, s.space("embed"), n.owner, n.ID, n.Revision, j.digest); e != nil {
+			if _, e = tx.ExecContext(ctx, "DELETE FROM failed_chunks WHERE "+failedKey, s.vectorSpace(), n.owner, n.ID, n.Revision, j.digest); e != nil {
 				return e
 			}
-			if _, e = tx.ExecContext(ctx, "INSERT OR REPLACE INTO vectors VALUES(?,?,?,?,?,?)", s.space("embed"), n.owner, n.ID, n.Revision, j.digest, b); e != nil {
+			if _, e = tx.ExecContext(ctx, "INSERT OR REPLACE INTO vectors VALUES(?,?,?,?,?,?)", s.vectorSpace(), n.owner, n.ID, n.Revision, j.digest, b); e != nil {
 				return e
 			}
 		}
@@ -188,7 +187,7 @@ func (s *Store) runEmbeddings(ctx context.Context, notes []Note, o EmbedOptions)
 			continue
 		}
 		seen := map[string]bool{}
-		for _, chunk := range search.Chunks(n.Content) {
+		for _, chunk := range remoteChunks(*n) {
 			digest := hash([]byte(chunk))
 			if seen[digest] {
 				continue
@@ -196,7 +195,7 @@ func (s *Store) runEmbeddings(ctx context.Context, notes []Note, o EmbedOptions)
 			seen[digest] = true
 			if o.FailedOnly {
 				var found bool
-				if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM failed_chunks WHERE "+failedKey+")", s.space("embed"), n.owner, n.ID, n.Revision, digest).Scan(&found); err != nil {
+				if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM failed_chunks WHERE "+failedKey+")", s.vectorSpace(), n.owner, n.ID, n.Revision, digest).Scan(&found); err != nil {
 					return report, err
 				}
 				if !found {
@@ -303,7 +302,7 @@ func (s *Store) recordFailure(ctx context.Context, jobs []chunkJob) error {
 		if !s.allowed(*n, "embed") {
 			continue
 		}
-		if _, e = tx.ExecContext(ctx, "INSERT OR IGNORE INTO failed_chunks VALUES(?,?,?,?,?)", s.space("embed"), n.owner, n.ID, n.Revision, j.digest); e != nil {
+		if _, e = tx.ExecContext(ctx, "INSERT OR IGNORE INTO failed_chunks VALUES(?,?,?,?,?)", s.vectorSpace(), n.owner, n.ID, n.Revision, j.digest); e != nil {
 			return e
 		}
 	}

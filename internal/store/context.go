@@ -31,13 +31,15 @@ type Citation struct {
 	Source   string `json:"source"`
 }
 type ContextResult struct {
-	Decision        *Decision  `json:"decision,omitempty"`
-	Mode            string     `json:"mode,omitempty"`
-	Warnings        []string   `json:"warnings,omitempty"`
-	Sources         []Citation `json:"sources,omitempty"`
-	EstimatedTokens int        `json:"estimated_tokens"`
-	Markdown        string     `json:"markdown"`
-	Truncated       bool       `json:"truncated"`
+	Excluded        map[string]int `json:"excluded,omitempty"`
+	Redacted        bool           `json:"redacted,omitempty"`
+	Decision        *Decision      `json:"decision,omitempty"`
+	Mode            string         `json:"mode,omitempty"`
+	Warnings        []string       `json:"warnings,omitempty"`
+	Sources         []Citation     `json:"sources,omitempty"`
+	EstimatedTokens int            `json:"estimated_tokens"`
+	Markdown        string         `json:"markdown"`
+	Truncated       bool           `json:"truncated"`
 }
 
 func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResult, error) {
@@ -68,12 +70,14 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 		o.Budget = s.Config.Budget
 	}
 	// Filter before ranking and truncation, including vector candidates.
+	eligibility := o.Filter
+	eligibility.CurrentOnly = false
 	o.Filter.CurrentOnly = true
-	all, e := s.List(ctx, "", false)
+	raw, e := s.rawList(ctx, "", "notes")
 	if e != nil {
 		return ContextResult{}, e
 	}
-	all = o.Filter.Select(all)
+	all := raw[:0]
 	var notes []Note
 	seen := map[string]bool{}
 	add := func(n Note) {
@@ -89,9 +93,23 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 		hints[file] = true
 	}
 	overlap := map[string]int{}
-	for _, n := range all {
+	for _, n := range raw {
+		safe, ok := s.filtered(n, eligibility)
+		if !ok {
+			continue
+		}
+		if n.Freshness != "current" {
+			if result.Excluded == nil {
+				result.Excluded = map[string]int{}
+			}
+			for _, issue := range n.Issues {
+				result.Excluded[issue]++
+			}
+			continue
+		}
+		all = append(all, safe)
 		for file := range hints {
-			if slices.Contains(n.Files, file) {
+			if slices.Contains(safe.Files, file) && slices.Contains(n.Files, file) {
 				overlap[n.identity()]++
 			}
 		}
@@ -180,6 +198,7 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 		if len(s.keys) > 1 {
 			source = " [" + n.Location() + "]"
 		}
+		result.Redacted = result.Redacted || n.Redacted
 		heading := fmt.Sprintf("## %s [%s]%s\n", n.Title, n.ID, source)
 		start := b.Len()
 		for _, r := range heading + n.Content + "\n\n" {

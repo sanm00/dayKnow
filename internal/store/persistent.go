@@ -23,7 +23,7 @@ const cacheTTL = 24 * time.Hour
 func (s *Store) cachedQuery(ctx context.Context, client remote.Client, query string, dim int) ([]float64, error) {
 	keys := slices.Clone(s.keys)
 	slices.Sort(keys)
-	key := hash([]byte(fmt.Sprintf("%s/%d/%s\x00%s", s.space("embed"), dim, strings.Join(keys, "/"), query)))
+	key := hash([]byte(fmt.Sprintf("%s/%d/%s\x00%s", s.vectorSpace(), dim, strings.Join(keys, "/"), query)))
 	now := time.Now()
 	var raw []byte
 	var v []float64

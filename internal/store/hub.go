@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/sanm00/dayKnow/internal/privacy"
 )
 
 // HubSpace separates the tool selector from the citation's source. The
@@ -23,8 +25,23 @@ func hubSelector(name string) string {
 	return name
 }
 
+// Keep sensitive names out of selectors, receipts and citations. Reserve
+// the alias namespace even for existing CLI spaces with alias-shaped names.
+func isSpaceAlias(name string) bool {
+	suffix, ok := strings.CutPrefix(name, "masked-")
+	return ok && validID.MatchString(suffix)
+}
+
+func agentSpaceName(key, name string) string {
+	if isSpaceAlias(name) || privacy.Sensitive(name) {
+		return "masked-" + hash([]byte("agent-space/" + key))[:32]
+	}
+	return name
+}
+
 func namedHubSpace(key string, v entry) HubSpace {
-	return HubSpace{Space: hubSelector(v.Name), Source: "space=" + v.Name, Archived: v.Archived,
+	name := agentSpaceName(key, v.Name)
+	return HubSpace{Space: hubSelector(name), Source: "space=" + name, Archived: v.Archived,
 		Revision: hash([]byte(fmt.Sprintf("%s:%d:%t:%s", key, v.Generation, v.Archived, v.Name)))}
 }
 
@@ -47,7 +64,7 @@ func (s *Store) HubView(ctx context.Context, space string) (*Store, error) {
 	for _, key := range view.keys {
 		selector := "default"
 		if key != "global" {
-			selector = hubSelector(view.targets[key].name)
+			selector = hubSelector(agentSpaceName(key, view.targets[key].name))
 		}
 		if selector == space {
 			return view.Owner(Note{owner: key})

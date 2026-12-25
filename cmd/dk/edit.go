@@ -50,6 +50,9 @@ func (c *cli) compose(cmd *cobra.Command, s *store.Store, arg string) (store.Not
 	if c.agentWrite && n.Scope == "personal" {
 		return store.Note{}, store.ErrInvalid
 	}
+	if c.agentWrite && store.AgentNote(n).Redacted {
+		return store.Note{}, store.ErrRedacted
+	}
 	p := n.Proposal
 	if cmd.Name() == "new" {
 		p.Title = arg
@@ -109,6 +112,9 @@ func (c *cli) compose(cmd *cobra.Command, s *store.Store, arg string) (store.Not
 	} else {
 		n, e = s.Propose(ctx, p)
 	}
+	if c.agentWrite {
+		n = store.AgentNote(n)
+	}
 	n.Content = ""
 	return n, e
 }
@@ -150,7 +156,7 @@ func (c *cli) move(ctx context.Context, s *store.Store, id string) error {
 		}
 		notes, e := s.List(ctx, c.scope, false)
 		if c.restore {
-			notes, e = s.Trash(ctx, c.scope)
+			notes, e = s.ArchivedNotes(ctx, c.scope)
 		}
 		if e != nil {
 			return e
@@ -168,7 +174,7 @@ func (c *cli) move(ctx context.Context, s *store.Store, id string) error {
 			return store.ErrConflict
 		}
 		rev = item.Revision
-		action := "移入回收站"
+		action := "归档"
 		if c.restore {
 			action = "恢复"
 		}

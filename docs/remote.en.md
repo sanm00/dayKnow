@@ -25,7 +25,7 @@ dk authorize ID --default --embed --revoke
 dk authorize ID --default --rerank --revoke
 ```
 
-- `index --embed` sends authorized Markdown body chunks, including code and any secrets in the body. The local cache uses the provider URL, model ID, chunker version, scope, note ID, revision and chunk digest. Use a new model ID for incompatible model changes. Incompatible vector dimensions are skipped. Per-note grants require renewal after note or model changes. Restore does not restore grants.
+- `index --embed` sends authorized Markdown body chunks, after masking detected values. Undetected secrets can still be sent. The local cache uses the provider URL, model ID, chunker version, scope, note ID, revision and chunk digest. Use a new model ID for incompatible model changes. Incompatible vector dimensions are skipped. Per-note grants require renewal after note or model changes. In older versions, Restore does not restore grants. Unarchiving also requires new grants.
 - `search --hybrid` allows sending this query to the embedding endpoint. `--rerank` also permits sending the query and eligible excerpts to the reranker. The CLI follows `search.mode`, initially `smart`. Context, TUI and MCP remain local by default. Revocation cannot retract prior requests. Protect backups of SQLite and grants.
 - The protocol uses HTTPS POST /embeddings with model and input, expecting data[0].embedding. POST /rerank takes model, query, documents and top_n, expecting results with index and relevance_score. No redirects are followed. Version 1.2.0 verified the Moark models above with fixed test strings. Actual charges remain unverified.
 - Vector failure or missing permissions yield keyword results and vector_unavailable. Reranker failures preserve RRF order and report rerank_unavailable. Insufficient grants produce insufficient_rerank_grants. Revoke both purposes independently by typing revoke at each prompt.
@@ -46,11 +46,11 @@ dk authorize -space web --embed --revoke
 
 **Upgrade notice**  The new default is `index.embedding.mode=smart`. With remote access and existing space embedding grants, future publications may send content and incur charges. To keep manual indexing, run `dk config index.embedding.mode manual` after upgrading and before writing or syncing.
 
-Publication updates the local SQLite FTS5 index immediately. Automatic embedding processes newly published revisions from CLI, SDK, MCP, human review, import and sync only when remote access and a space embedding grant are active. Only missing chunks are sent. Unchanged chunks reuse vectors for the same note and model. Drafts, individual exclusions, protected tags and detected sensitive titles or bodies stay local.
+Publication updates the local SQLite FTS5 index immediately. Automatic embedding processes newly published revisions from CLI, SDK, MCP, human review, import and sync only when remote access and a space embedding grant are active. Only missing chunks are sent. Unchanged chunks reuse vectors for the same note and model. Drafts, excluded notes and notes with protected tags stay local. Eligible notes are masked before chunking.
 
 | Embedding policy | Behavior after publication |
 | --- | --- |
-| `smart` (default) | Process low-risk notes with `current` freshness. Skip review tags, due dates already reached and uncertain freshness. |
+| `smart` (default) | Process published notes with `current` freshness after masking. Skip review tags, due dates already reached and uncertain freshness. |
 | `auto` | Process all new revisions eligible under grants and sensitive-data protections, including approved review-tagged notes. |
 | `manual` | Only process explicit requests such as `dk index --embed` and `dk import --embed`. |
 
@@ -83,7 +83,7 @@ Inspect `dk authorize -space web` first. Run `dk authorize -space web --rerank` 
 
 ## Local-only notes
 
-Use `--tags sensitive` to keep a note out of remote embedding and reranking, even with a grant. Local searches still find it. All retrieval modes check queries, note titles and full bodies for likely credentials and personal identifiers. Matching text stays local without redaction. Detection can miss sensitive material. Use `--keyword` for a confidential query.
+Use `--tags sensitive` to keep a note out of remote embedding and reranking, even with a grant. Local searches still find it. Queries with detected sensitive values stay local. Remote requests for authorized notes use masked content. Detection can miss sensitive material. Use `--keyword` for a confidential query.
 
 Protected tags include `sensitive`, `private`, `secret`, `confidential`, `local-only`, `敏感`, `隐私`, `私人`, `私密`, `机密` and `仅本地`. Matching ignores case and an optional leading `#`. A search filtered by a protected tag or including personal storage stays local. Other searches can still send the query and eligible excerpts from unprotected notes. Detection covers common credential assignments, private key headers, email addresses and some phone and ID formats. Previously sent data cannot be recalled.
 
@@ -103,3 +103,15 @@ dk cache clear
 ```
 
 `dk stats --cache` shows active entries and lifetime hit rate since clear. `dk cache clear` removes all query vectors and hit counters across this library, leaving document vectors intact. `--usage` shows mean endpoint latency since timing was introduced. Prices are examples per million tokens in the same currency. Estimates use only positive reported totals across all models at each endpoint type. Null means unpriced or unknown. Verify actual fees with the service.
+
+## Automatic masking
+
+Each write scans the final note locally, including imported and synced Markdown, edits and rollbacks. Rules detect common credential assignments, PEM keys, cookies, URL credentials, email, mainland Chinese mobile numbers, ID patterns, likely card numbers, private IPv4 addresses and some high-entropy values near credential cues. Detection is heuristic. Keep secrets out of the library where possible.
+
+DayKnow stores field names, types and ranges in SQLite by space, note, revision and rule version. It keeps original Markdown, local full-text search and backups intact. This does not encrypt files or restrict shell access. Keep the library and configuration outside the agent's filesystem permissions when isolation is needed.
+
+Agent search uses a separate masked index. The first search after upgrade or rule changes populates it for the selected spaces. A verified read masks the complete fields before extracting excerpts. Stored scan metadata cannot override detection. Existing grants still apply. Previously skipped notes can now contribute masked content to authorized requests. Use a protected tag to exclude the whole note. A rule change invalidates old vector and query cache entries. Check `dk stats --vectors --space web` before running `dk index --embed --space web`, which can incur charges.
+
+Rule version 2 handles spaces and semicolons in assignments, compound Chinese separators, escaped quotes and commented YAML blocks. An unquoted credential can mask a following explanation. Put explanations on separate lines. Complex templates, encoded values and unlabeled short strings may escape detection.
+
+MCP replaces sensitive names with `masked-` followed by 32 lowercase hexadecimal digits. Existing names of that form receive their own aliases. Refresh citations after rule upgrades because selectors can change. During mixed-version use, new agent searches compare document IDs and revisions across both indexes in each selected space and reload only differences from approved Markdown. Upgrade every agent entry point because older processes lack the new masking rules.

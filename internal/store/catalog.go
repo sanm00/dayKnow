@@ -57,7 +57,7 @@ func (c catalog) key(name string) (string, error) {
 	for k, v := range c {
 		if v.Name == name {
 			if v.Archived {
-				return "", fmt.Errorf("%w: archived space, use dk space restore %q", ErrConflict, name)
+				return "", fmt.Errorf("%w: archived space, use dk space unarchive %q", ErrConflict, name)
 			}
 			return k, nil
 		}
@@ -109,17 +109,17 @@ func (s *Store) checkSpaces(register bool) error {
 }
 
 type SpaceInfo struct {
-	Name     string `json:"name"`
-	Kind     string `json:"kind"`
-	Archived bool   `json:"archived,omitempty"`
-	Notes    int    `json:"notes"`
-	Drafts   int    `json:"drafts"`
-	Trash    int    `json:"trash"`
-	Vectors  int    `json:"vectors"`
+	Name          string `json:"name"`
+	Kind          string `json:"kind"`
+	Archived      bool   `json:"archived,omitempty"`
+	Notes         int    `json:"notes"`
+	Drafts        int    `json:"drafts"`
+	ArchivedNotes int    `json:"archived_notes"`
+	Vectors       int    `json:"vectors"`
 }
 
 func (s *Store) counts(ctx context.Context, k string, i SpaceInfo) (SpaceInfo, error) {
-	for dir, dest := range map[string]*int{"notes": &i.Notes, "drafts": &i.Drafts, "trash": &i.Trash} {
+	for dir, dest := range map[string]*int{"notes": &i.Notes, "drafts": &i.Drafts, archiveDir: &i.ArchivedNotes} {
 		files, e := os.ReadDir(filepath.Join(s.home, dir, k))
 		if e != nil && !errors.Is(e, os.ErrNotExist) {
 			return i, e
@@ -145,7 +145,7 @@ func (s *Store) Inventory(ctx context.Context, archived, personal bool) ([]Space
 	if personal {
 		all["personal"] = SpaceInfo{Name: "personal", Kind: "personal"}
 	}
-	for _, dir := range []string{"notes", "drafts", "trash"} {
+	for _, dir := range []string{"notes", "drafts", archiveDir} {
 		files, e := os.ReadDir(filepath.Join(s.home, dir))
 		if e != nil && !errors.Is(e, os.ErrNotExist) {
 			return nil, e
@@ -198,7 +198,7 @@ func (s *Store) Details(ctx context.Context) (SpaceInfo, error) {
 	if e != nil {
 		return i, e
 	}
-	if i.Notes+i.Drafts+i.Trash == 0 {
+	if i.Notes+i.Drafts+i.ArchivedNotes == 0 {
 		c, e := s.catalog()
 		if e != nil {
 			return i, e
@@ -226,7 +226,11 @@ func (s *Store) changeSpace(ctx context.Context, op, name, next string, change *
 		}
 		var key string
 		for k, v := range c {
-			if v.Name == name {
+			candidate := v.Name
+			if change != nil && op != "create" {
+				candidate = agentSpaceName(k, v.Name)
+			}
+			if candidate == name {
 				key = k
 			}
 		}
@@ -265,7 +269,7 @@ func (s *Store) changeSpace(ctx context.Context, op, name, next string, change *
 			if e != nil {
 				return e
 			}
-			if i.Notes+i.Drafts+i.Trash == 0 {
+			if i.Notes+i.Drafts+i.ArchivedNotes == 0 {
 				return ErrNotFound
 			}
 			c[k] = entry{Name: name}
@@ -291,7 +295,7 @@ func (s *Store) changeSpace(ctx context.Context, op, name, next string, change *
 			if e != nil {
 				return e
 			}
-			if i.Notes+i.Drafts+i.Trash > 0 {
+			if i.Notes+i.Drafts+i.ArchivedNotes > 0 {
 				return ErrConflict
 			}
 			v.Name = next

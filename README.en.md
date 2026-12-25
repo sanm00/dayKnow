@@ -12,14 +12,14 @@ DayKnow is a local-first knowledge base for people and AI agents. Markdown store
 
 ## Install
 
-### Download [v1.3.0](https://github.com/sanm00/dayKnow/releases/tag/v1.3.0) (recommended)
+### Download [v1.4.0](https://github.com/sanm00/dayKnow/releases/tag/v1.4.0) (recommended)
 
-No Go toolchain is required. Choose the archive for your platform and verify it with [SHA256SUMS](https://github.com/sanm00/dayKnow/releases/download/v1.3.0/SHA256SUMS). Extract `dk` into a directory on PATH, or expand the commands below to install it automatically.
+No Go toolchain is required. Choose the archive for your platform and verify it with [SHA256SUMS](https://github.com/sanm00/dayKnow/releases/download/v1.4.0/SHA256SUMS). Extract `dk` into a directory on PATH, or expand the commands below to install it automatically.
 
 | | Apple Silicon / ARM64 | Intel / AMD64 |
 | --- | --- | --- |
-| macOS | [darwin-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.3.0/dayknow_1.3.0_darwin_arm64.tar.gz) | [darwin-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.3.0/dayknow_1.3.0_darwin_amd64.tar.gz) |
-| Linux | [linux-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.3.0/dayknow_1.3.0_linux_arm64.tar.gz) | [linux-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.3.0/dayknow_1.3.0_linux_amd64.tar.gz) |
+| macOS | [darwin-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.4.0/dayknow_1.4.0_darwin_arm64.tar.gz) | [darwin-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.4.0/dayknow_1.4.0_darwin_amd64.tar.gz) |
+| Linux | [linux-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.4.0/dayknow_1.4.0_linux_arm64.tar.gz) | [linux-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.4.0/dayknow_1.4.0_linux_amd64.tar.gz) |
 
 <details>
 <summary>Detect the platform, verify the archive and install to ~/.local/bin</summary>
@@ -37,8 +37,8 @@ No Go toolchain is required. Choose the archive for your platform and verify it 
     x86_64|amd64)  arch=amd64 ;;
     *) echo "Unsupported CPU" >&2; exit 1 ;;
   esac
-  base=https://github.com/sanm00/dayKnow/releases/download/v1.3.0
-  file="dayknow_1.3.0_${os}_${arch}.tar.gz"
+  base=https://github.com/sanm00/dayKnow/releases/download/v1.4.0
+  file="dayknow_1.4.0_${os}_${arch}.tar.gz"
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   cd "$tmp"
@@ -72,7 +72,7 @@ dk --version
 With Go 1.25+, install a specific release without cloning the repository.
 
 ```sh
-CGO_ENABLED=0 go install -trimpath github.com/sanm00/dayKnow/cmd/dk@v1.3.0
+CGO_ENABLED=0 go install -trimpath github.com/sanm00/dayKnow/cmd/dk@v1.4.0
 ```
 
 For development, install the current checkout. If you already have the repository, run `make install` from its root.
@@ -89,11 +89,11 @@ Both methods use `go install`. Add `GOBIN` to PATH, or use the `bin` directory u
 
 Use the same installation method to replace the executable at the same path. Keep `~/.dayknow`. Check the path with `command -v dk`, then run `dk --version` and `dk doctor`. Restart connected MCP clients. Ordinary writes publish automatically by default after an upgrade. Run `dk config review.mode manual` to require individual approval. See the [changelog](CHANGELOG.en.md).
 
-Releases are published through [GitHub Actions](docs/distribution.en.md#release-with-github-actions). The pinned Homebrew 1.0.0 formula predates bulk import. Install v1.3.0 above to use `dk import`. Selecting a Git path requires Git with `--path-format=absolute` support. See [installation and distribution](docs/distribution.en.md).
+Releases are published through [GitHub Actions](docs/distribution.en.md#release-with-github-actions). The pinned Homebrew 1.0.0 formula predates bulk import. Install v1.4.0 above to use `dk import`. Selecting a Git path requires Git with `--path-format=absolute` support. See [installation and distribution](docs/distribution.en.md).
 
 **Upgrade notice**  The new default is `index.embedding.mode=smart`. With remote access and existing space embedding grants, future publications may send content and incur charges. To keep manual indexing, run `dk config index.embedding.mode manual` after upgrading and before writing or syncing.
 
-**MCP upgrade notice**  In v1.3.0, `dk mcp` reads and writes default storage and all active named spaces and can manage named spaces. To keep the earlier read-only scope, switch to `dk mcp --default` before upgrading. See [migration instructions](docs/agents.en.md#knowledge-hub) and [validation scope](CHANGELOG.en.md#130).
+**MCP upgrade notice**  In v1.4.0, `dk mcp` reads and writes default storage and all active named spaces and can manage named spaces. To keep the earlier read-only scope, switch to `dk mcp --default` before upgrading. See [migration instructions](docs/agents.en.md#knowledge-hub) and [validation scope](CHANGELOG.en.md#140).
 
 ## Quick start
 
@@ -176,7 +176,7 @@ dk config remote.enabled
 | `dk search SQLite --default --personal` | Default and personal |
 | `dk search SQLite --global --personal` | Global plus personal |
 
-`dk ls`, `dk search` and `dk show` span default storage and active named spaces (`--global`). Select only default storage with `--default`. Writes and `context` start in default storage. Version 1.3.0 starts `mcp` in hub mode. Replace old `--global` writes with `--default`. The current directory never selects a space.
+`dk ls`, `dk search` and `dk show` span default storage and active named spaces (`--global`). Select only default storage with `--default`. CLI `context` uses the same global read scope in v1.4.0. Writes start in default storage. Version 1.3.0 starts `mcp` in hub mode. Replace old `--global` writes with `--default`. The current directory never selects a space.
 
 ```sh
 dk import ./docs -space web --dry-run
@@ -210,7 +210,7 @@ dk space rename web frontend
 dk space frontend
 ```
 
-Sync runs on demand. Each destination remembers its last successfully saved sources. Removing source files leaves notes intact. Batch review asks for each decision. `dk space rm frontend` prompts for the name before archiving. Undo it with `dk space restore frontend`. In the TUI press p and use the arrow keys to select a space.
+Sync runs on demand. Each destination remembers its last successfully saved sources. Removing source files leaves notes intact. Batch review asks for each decision. `dk space archive frontend` prompts for the name before archiving. Undo it with `dk space unarchive frontend`. In the TUI press p and use the arrow keys to select a space.
 
 Write `[[NOTE_ID]]` in a body and use `dk show ID -space frontend --links` to see references, backlinks and related notes. Protect `dk backup DIR` because it includes personal notes and grants. For bodies alone use `dk export DIR -space frontend`. See the [CLI reference](docs/cli.en.md).
 
@@ -222,7 +222,7 @@ If `review.mode` is absent, new and upgraded libraries use `smart`. Check `dk co
 | --- | --- |
 | `manual` | New notes and updates wait for human approval. |
 | `smart` | Publish ordinary notes immediately. Hold protected tags, likely sensitive values, conflicting titles and agent edits to human-maintained notes for review. |
-| `auto` | Publish valid submissions, including flagged content. Revision, pending draft and trash checks still apply. |
+| `auto` | Publish valid submissions, including flagged content. Revision, pending draft and archive checks still apply. |
 
 Import only trusted directories. Published notes become eligible for search and agent context immediately. Use `dk review` for pending items. Publication grants no outbound access. Existing space grants still apply to newly published notes. See [configuration, history and rollback](docs/cli.en.md#publication-policy).
 
@@ -245,9 +245,9 @@ Inspect each draft with `dk review ID --default` and type `publish` to approve i
 | Preview without writes | `--dry-run` reports projected counts |
 | Scan only the top level | `--recursive=false`. By default DayKnow finds .md and .markdown recursively and skips dotfiles, hidden subdirectories, symlinks and the active library |
 | Merge tags or override the type | `--tags go,sqlite --type guide`. Import reads title, tags and type from YAML front matter. The type flag takes precedence. The first level-one heading or filename supplies a missing title |
-| Keep identical copies at different paths | `--dedup=false`. By default exact file bytes are deduplicated against drafts, published notes and trash within the destination scope |
+| Keep identical copies at different paths | `--dedup=false`. By default exact file bytes are deduplicated against drafts, published notes and archived notes within the destination scope |
 
-**On subsequent runs**, unchanged files at the same path are skipped even if the tag flags change. Changes retain the same ID and create a draft revision only when review is required. If the source changes while a draft, rejected revision or trashed note exists, DayKnow reports a conflict and preserves the existing copy. Removing a source file never deletes the managed copy. A new path counts as a new source.
+**On subsequent runs**, unchanged files at the same path are skipped even if the tag flags change. Changes retain the same ID and create a draft revision only when review is required. If the source changes while a draft, rejected revision or archived note exists, DayKnow reports a conflict and preserves the existing copy. Removing a source file never deletes the managed copy. A new path counts as a new source.
 
 With `--json`, `data` includes `created`, `revised`, `skipped`, `failed` and per-file `items`. Partial failures return exit code 1 and preserve successful writes. Check `items[].error`, fix the affected files and rerun the same command. Redact local paths before sharing output.
 
@@ -283,9 +283,13 @@ dk stats -space web --json
 dk import -space web --sync --embed
 ```
 
-Publication updates the local SQLite FTS5 index immediately. Automatic embedding processes newly published revisions from CLI, SDK, MCP, human review, import and sync only when remote access and a space embedding grant are active. Only missing chunks are sent. Unchanged chunks reuse vectors for the same note and model. Drafts, individual exclusions, protected tags and detected sensitive titles or bodies stay local.
+Publication updates the local SQLite FTS5 index immediately. Automatic embedding processes newly published revisions from CLI, SDK, MCP, human review, import and sync only when remote access and a space embedding grant are active. Only missing chunks are sent. Unchanged chunks reuse vectors for the same note and model. Drafts, excluded notes and notes with protected tags stay local. Eligible notes are masked before chunking.
 
 Use `dk stats -space web --vectors` for progress and `dk stats --usage` for usage. Explicit `import --embed` also handles matching existing notes. Revoke space access with `dk authorize -space web --embed --revoke`. Independent grants remain active. See [automatic embedding](docs/remote.en.md#space-grants-and-automatic-embedding).
+
+**Automatic masking (v1.4.0)**. New and edited notes are scanned locally with no setup. Inspect locations with `dk show ID --meta --json`. Local Markdown retains the original. MCP, SDK note reads and `dk context` mask detected values before producing excerpts. Edit masked notes locally. Existing grants still apply. Masking can miss values. [Details and upgrade behavior](docs/remote.en.md#automatic-masking).
+
+For sensitive space names, agents use the `masked-…` alias from `list_spaces`. Local CLI commands still use the original name. Run `make check-privacy` for the [privacy acceptance suite](docs/benchmark.en.md#privacy-acceptance).
 
 **Per-note authorization** is suitable for libraries containing sensitive material.
 
@@ -329,10 +333,14 @@ dk search "SQLite" --default --rerank --limit 5 --json
 | Revise a published note | `dk edit ID` |
 | Edit a pending or rejected draft | `dk edit ID --draft` |
 | Read a note or list notes to verify | `dk show ID` / `dk ls --stale` |
-| Move to trash, list or restore | `dk rm ID` / `dk ls --trash` / `dk rm ID --restore` |
+| Archive, list or unarchive | `dk archive ID` / `dk list --archived` / `dk unarchive ID` |
 | Update or rebuild the selected index | `dk index` / `dk index --rebuild` |
 
-Set EDITOR to choose an editor. The default is vi. Both new and edit accept `--file PATH` or `--file -`. Each note allows one pending revision. The published version stays readable until approval. Resolve pending changes before removal. Noninteractive removal and restoration require both `--yes --revision REV`.
+Set EDITOR to choose an editor. The default is vi. Both new and edit accept `--file PATH` or `--file -`. Each note allows one pending revision. The published version stays readable until approval. Resolve pending changes before archiving. For noninteractive removal and restoration, use archive and unarchive with both `--yes --revision REV`.
+
+**Knowledge management in v1.4.0**  Check `dk issue list -s web`. Conflicting, superseded and stale notes remain searchable, but automatic context skips them. Use `dk supersede OLD NEW` for a replacement or `dk verify ID --review-after YYYY-MM-DD --reason TEXT` to record a review. Run `dk sync` to refresh tracked sources. Preview permanent deletion with `dk delete ID --dry-run`. Only archived documents can be deleted. Run `dk delete ID` in a terminal and type the full ID. External files and backups remain. See the [CLI guide](docs/cli.en.md#dk-archive).
+
+MCP accepts new knowledge through `propose_knowledge` and revisions through `propose_update`. Read-only sessions hide both. Clients upgrading from v1.3.0 must read MCP lists and search hits from `structuredContent.items`.
 
 Use `--commit SHA --files path1,path2` on project notes and `--review-after YYYY-MM-DD` for a UTC review date. Due, changed and unverifiable notes remain searchable but are excluded from automatic context. Git checks compare committed files only.
 
@@ -503,7 +511,7 @@ dk search "SQLite" -space web --explain
 dk search "SQLite" -space web --keyword
 ```
 
-Use `--tags sensitive` to keep a note out of remote embedding and reranking, even with a grant. Local searches still find it. All retrieval modes check queries, note titles and full bodies for likely credentials and personal identifiers. Matching text stays local without redaction. Detection can miss sensitive material. Use `--keyword` for a confidential query.
+Use `--tags sensitive` to keep a note out of remote embedding and reranking, even with a grant. Local searches still find it. Queries with detected sensitive values stay local. Remote requests for authorized notes use masked content. Detection can miss sensitive material. Use `--keyword` for a confidential query.
 
 With `--explain`, a requested mode of `smart` and an actual mode of `keyword` mean Smart chose local retrieval. Check `meta.decision.reason` in JSON. `protected_tag` indicates a protected tag filter, `sensitive` a sensitive query, and `remote_disabled` a disabled remote service.
 

@@ -75,5 +75,5 @@ func (s *session) listSpaces(ctx context.Context, r request) (any, error) {
 	for _, item := range spaces {
 		out = append(out, entry{item, !s.ReadOnly && !item.Archived, s.canManage() && item.Source != "global"})
 	}
-	return out, nil
+	return map[string]any{"items": out}, nil
 }

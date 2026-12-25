@@ -42,7 +42,7 @@ func (s *Store) embedQuery(ctx context.Context, query string, dim int) ([]float6
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	key := s.space("embed") + hash([]byte(query))
+	key := s.vectorSpace() + hash([]byte(query))
 	m.mu.Lock()
 	if v, found := m.vectors[key]; found {
 		m.hits++

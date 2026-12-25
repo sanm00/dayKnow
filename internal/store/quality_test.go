@@ -31,7 +31,7 @@ func TestRetrievalQuality(t *testing.T) {
 	must(t, s.AuthorizeSpace(ctx, false))
 	for _, row := range rows {
 		// Stable IDs make tied scores deterministic between runs.
-		n, e := s.saveDraft(s.keys[0], Note{ID: strings.Repeat("0", 30) + row[0], Proposal: Proposal{Title: row[1], Content: row[1], Scope: "project"}}, false)
+		n, e := s.saveDraft(t.Context(), s.keys[0], Note{ID: strings.Repeat("0", 30) + row[0], Proposal: Proposal{Title: row[1], Content: row[1], Scope: "project"}}, false)
 		must(t, e)
 		must(t, s.Approve(ctx, n))
 		must(t, s.Authorize(ctx, n, "rerank", false))

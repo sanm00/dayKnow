@@ -2,6 +2,16 @@
 
 [简体中文](CHANGELOG.md) | **English**
 
+## 1.4.0
+
+- Added conflict checks, reversible supersession, revision-specific verification and source checks on sync. CLI context now includes all active named spaces by default. Use `--default` to restrict it.
+- Replaced removal with `archive` and `unarchive`. Permanent document deletion requires prior archival and terminal confirmation.
+- **MCP client change**  Read `structuredContent.items` for space lists, knowledge lists and every search mode. All successful tool outputs are objects.
+- Added default local scanning, revision-specific findings and dynamic masking for agent reads, context and authorized remote requests. Agents access sensitive space names through aliases.
+- **Upgrade notice**  Existing grants remain in effect. Previously excluded notes with detected values may now participate in remote requests after masking. Use protected tags or revoke grants to keep entire notes local. See [upgrade behavior](docs/remote.en.md#automatic-masking).
+
+**Validation scope**  Two live Codex sessions verified conflict exclusion and replacement using synthetic notes. Conflict checks use explicit rules. Moark provider billing remains unverified. See the [management report](reports/management.md) and [privacy report](reports/privacy.md).
+
 ## 1.3.0
 
 - **Access change** — bare `dk mcp` now starts the full hub. Use `--default` for the previous read-only scope. Fixed named connections require existing spaces. MCP rejects personal storage.

@@ -76,9 +76,12 @@ func ImportFiles(ctx context.Context, lib Options, paths []string, o ImportOptio
 }
 
 type syncPlan struct {
-	Files   map[string]string `json:",omitempty"`
-	Paths   []string
-	Options ImportOptions
+	// Approved source hash must agree with the last successful scan.
+	// An empty digest indicates a confirmed missing file.
+	Observed map[string]string `json:",omitempty"`
+	Files    map[string]string `json:",omitempty"`
+	Paths    []string
+	Options  ImportOptions
 }
 
 type sourceRecord struct {
@@ -170,7 +173,7 @@ func (s *Store) Import(ctx context.Context, paths []string, o ImportOptions) (Im
 			}
 		}
 		// Pending revisions take precedence over their published versions.
-		for _, dir := range []string{"notes", "trash", "drafts"} {
+		for _, dir := range []string{"notes", archiveDir, "drafts"} {
 			entries, e := os.ReadDir(filepath.Join(home, dir, b.key))
 			if errors.Is(e, os.ErrNotExist) {
 				continue
@@ -191,7 +194,7 @@ func (s *Store) Import(ctx context.Context, paths []string, o ImportOptions) (Im
 					return fmt.Errorf("cannot verify %s/%s: %w", dir, id, e)
 				}
 				digest := hash([]byte(n.Content))
-				if dir != "trash" {
+				if dir != archiveDir {
 					b.trackTitle(n, digest)
 				}
 				if n.SourceKey != "" {
@@ -214,20 +217,28 @@ func (s *Store) Import(ctx context.Context, paths []string, o ImportOptions) (Im
 			}
 		}
 		files := map[string]string{}
+		observed := map[string]string{}
 		if o.Sync {
 			for _, item := range b.report.Items {
 				if item.Action != "duplicate" && item.ID != "" {
 					files[item.Path] = item.ID
+					if rec, ok := b.sources[hash([]byte(item.Path))]; ok && rec.id == item.ID {
+						observed[item.ID] = rec.digest
+					}
 				}
 			}
-			for _, path := range slices.Sorted(maps.Keys(previous)) {
-				if _, ok := files[path]; ok {
-					continue
-				}
-				if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-					b.report.Missing++
-					b.report.Items = append(b.report.Items, ImportItem{Path: path, ID: previous[path], Action: "missing"})
-					files[path] = previous[path]
+			// Incomplete scans cannot establish absence.
+			if b.report.Failed == 0 {
+				for _, path := range slices.Sorted(maps.Keys(previous)) {
+					if _, ok := files[path]; ok {
+						continue
+					}
+					if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+						b.report.Missing++
+						b.report.Items = append(b.report.Items, ImportItem{Path: path, ID: previous[path], Action: "missing"})
+						files[path] = previous[path]
+						observed[previous[path]] = ""
+					}
 				}
 			}
 		}
@@ -245,7 +256,7 @@ func (s *Store) Import(ctx context.Context, paths []string, o ImportOptions) (Im
 				}
 				roots[i] = p
 			}
-			raw, e := json.Marshal(syncPlan{Paths: roots, Options: o, Files: files})
+			raw, e := json.Marshal(syncPlan{Paths: roots, Options: o, Files: files, Observed: observed})
 			if e != nil {
 				return e
 			}

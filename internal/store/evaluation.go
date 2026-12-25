@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"github.com/sanm00/dayKnow/internal/search"
 	"slices"
 	"strings"
 )
@@ -44,7 +43,7 @@ func (s *Store) EvaluationDocument(id, title, body string) (Note, error) {
 	if len(s.keys) != 1 || len(s.targets) != 1 || !validID.MatchString(id) {
 		return Note{}, ErrInvalid
 	}
-	return s.saveDraft(s.keys[0], Note{ID: id, Proposal: Proposal{Title: title, Content: body, Scope: "project"}}, false)
+	return s.saveDraft(context.Background(), s.keys[0], Note{ID: id, Proposal: Proposal{Title: title, Content: body, Scope: "project"}}, false)
 }
 
 // EvaluationCoverage fingerprints usable chunks and rerank grants, not vector values.
@@ -58,7 +57,7 @@ func (s *Store) EvaluationCoverage(ctx context.Context, notes []Note, dimension 
 		if !s.allowed(n, "embed") {
 			continue
 		}
-		for _, chunk := range search.Chunks(n.Content) {
+		for _, chunk := range remoteChunks(n) {
 			if v, e := s.vector(ctx, n, chunk); e == nil && len(v) == dimension {
 				entries = append(entries, n.ID+":"+hash([]byte(chunk)))
 				count++

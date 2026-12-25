@@ -16,10 +16,14 @@ One Go executable provides a Cobra CLI, a Bubble Tea and Glamour TUI and a stdio
   notes/{global,personal,project-<key>}/
   drafts/<owner>/
   trash/<owner>/
+  decisions/<owner>.json
+  deleting/<owner>/
   approvals/<owner>/
   grants/<owner>/
   index.sqlite
 ```
+
+The single archive uses the existing `trash` directory. `decisions` stores supersession and verification records. `deleting` holds receipts during irreversible cleanup. Backups include all three.
 
 Use 0700 for directories and 0600 for files. Markdown stores content and metadata. Separate local policy files hold approval digests and outbound grants. Back up these files. SQLite can be discarded. Deny outbound use if grants are missing and require review if an approval digest is absent.
 
@@ -75,6 +79,8 @@ The commit above is a placeholder. DayKnow generates IDs, paths determine scope 
 4. Rerank authorized representatives from the top 20 and refill only their original slots. Keep fusion order on incomplete, duplicate or invalid indices or timeouts. Query embedding failure falls back to keywords. Reranking failure preserves previous results.
 
 ## Remote requests and privacy
+
+Local and masked full-text indexes use `docs` and `agent_docs`. Approval receipts always verify original Markdown. Scan reports record revisions, rule versions, fields, types and positions. A failed draft write rolls back its scan record. Reads recompute masking before truncation or chunking. Relationships use verified metadata. See [automatic masking](remote.en.md#automatic-masking).
 
 ```yaml
 remote:

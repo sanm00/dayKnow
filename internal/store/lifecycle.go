@@ -41,7 +41,7 @@ func (s *Store) mutate(ctx context.Context, fn func() error) error {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
-func (s *Store) saveDraft(key string, n Note, replace bool) (Note, error) {
+func (s *Store) saveDraft(ctx context.Context, key string, n Note, replace bool) (Note, error) {
 	if strings.TrimSpace(n.Content) == "" || !utf8.ValidString(n.Content) || strings.TrimSpace(n.Title) == "" {
 		return Note{}, ErrInvalid
 	}
@@ -53,24 +53,42 @@ func (s *Store) saveDraft(key string, n Note, replace bool) (Note, error) {
 	n.owner, n.Space = key, s.targets[key].name
 	n.Updated = time.Now().UTC().Format(time.RFC3339Nano)
 	n.setStatus("draft")
+	s.fresh(ctx, &n)
 	meta, e := yaml.Marshal(n)
 	if e != nil {
 		return Note{}, e
 	}
 	b := []byte("---\n" + string(meta) + "---\n" + n.Content)
 	n.Revision = hash(b)
+	s.scan(&n)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Note{}, err
+	}
+	defer tx.Rollback()
+	if err := recordScan(ctx, tx, n, *n.Sensitivity); err != nil {
+		return Note{}, err
+	}
 	e = write(s.path("drafts", key, n.ID), b, replace)
 	if errors.Is(e, os.ErrExist) {
 		e = fmt.Errorf("%w: existing draft", ErrConflict)
 	}
-	return n, e
+	if e != nil {
+		return Note{}, e
+	}
+	return n, tx.Commit()
 }
 
-func (s *Store) Trash(ctx context.Context, scope string) ([]Note, error) {
-	return s.list(ctx, scope, "trash")
+func (s *Store) ArchivedNotes(ctx context.Context, scope string) ([]Note, error) {
+	return s.list(ctx, scope, archiveDir)
 }
 func (s *Store) Draft(ctx context.Context, id, scope string) (Note, error) {
-	return s.find(ctx, id, scope, "drafts")
+	n, err := s.find(ctx, id, scope, "drafts")
+	if err == nil {
+		s.fresh(ctx, &n)
+		s.scan(&n)
+	}
+	return n, err
 }
 func (s *Store) find(ctx context.Context, id, scope, dir string) (Note, error) {
 	keys, e := s.scopes(scope)
@@ -110,6 +128,9 @@ func (s *Store) revise(ctx context.Context, id, rev string, p Proposal, draft bo
 		}
 		if rev != n.Revision {
 			return ErrConflict
+		}
+		if origin == "agent" && AgentNote(n).Redacted {
+			return ErrRedacted
 		}
 		previous := n
 		if !draft {
@@ -162,7 +183,7 @@ func (s *Store) Reject(ctx context.Context, n Note, reason string) error {
 		}
 		current.Reason = reason
 		keys, _ := s.scopes(current.Scope)
-		_, e = s.saveDraft(keys[0], current, true)
+		_, e = s.saveDraft(ctx, keys[0], current, true)
 		return e
 	})
 }
@@ -200,7 +221,7 @@ func (s *Store) Approve(ctx context.Context, n Note) error {
 // Move preserves the receipt. A pending update must be resolved before removal.
 func (s *Store) Move(ctx context.Context, id, scope, rev string, restore bool) error {
 	return s.mutate(ctx, func() error {
-		from, to := "notes", "trash"
+		from, to := "notes", archiveDir
 		if restore {
 			from, to = to, from
 		}
@@ -222,6 +243,9 @@ func (s *Store) Move(ctx context.Context, id, scope, rev string, restore bool) e
 		}
 		if e = os.MkdirAll(filepath.Dir(dst), 0700); e != nil {
 			return e
+		}
+		if _, e = os.Lstat(s.path("deleting", k, id)); !errors.Is(e, os.ErrNotExist) {
+			return ErrConflict
 		}
 		if !restore {
 			for _, purpose := range []string{"embed", "rerank"} {
@@ -267,7 +291,7 @@ func (s *Store) publishLocked(ctx context.Context, n Note, keepHistory bool) err
 	}
 	dst := s.path("notes", k, d.ID)
 	receipt := s.path("approvals", k, d.ID)
-	if _, e = os.Lstat(s.path("trash", k, d.ID)); !errors.Is(e, os.ErrNotExist) {
+	if _, e = os.Lstat(s.path(archiveDir, k, d.ID)); !errors.Is(e, os.ErrNotExist) {
 		return ErrConflict
 	}
 	// An interrupted publication can resume only with identical reviewed bytes.

@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/sanm00/dayKnow/internal/search"
 	"os"
 	"strings"
+
+	"github.com/sanm00/dayKnow/internal/privacy"
+	"github.com/sanm00/dayKnow/internal/search"
 )
 
 const schema = `
@@ -20,6 +22,11 @@ CREATE TABLE IF NOT EXISTS request_time(endpoint TEXT PRIMARY KEY,calls INTEGER,
 CREATE TABLE IF NOT EXISTS usage_counts(endpoint TEXT PRIMARY KEY, requests INTEGER,reported INTEGER,tokens INTEGER);
 CREATE TABLE IF NOT EXISTS failed_chunks(space TEXT,owner TEXT,id TEXT,revision TEXT,chunk TEXT,PRIMARY KEY(space,owner,id,revision,chunk));
 CREATE TABLE IF NOT EXISTS vectors(space TEXT,owner TEXT,id TEXT,revision TEXT,chunk TEXT,vec BLOB,PRIMARY KEY(space,owner,id,revision,chunk));
+CREATE TABLE IF NOT EXISTS sensitivity(owner TEXT,id TEXT,revision TEXT,rules TEXT,report TEXT,PRIMARY KEY(owner,id,revision));
+CREATE TABLE IF NOT EXISTS agent_index(owner TEXT PRIMARY KEY,rules TEXT);
+CREATE VIRTUAL TABLE IF NOT EXISTS agent_docs USING fts5(
+ owner UNINDEXED, id UNINDEXED, revision UNINDEXED, title, body
+);
 CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5(
  owner UNINDEXED, id UNINDEXED, revision UNINDEXED, title, body
 );`
@@ -30,32 +37,34 @@ func indexValues(n Note) []any {
 	return []any{n.owner, n.ID, n.Revision, search.Terms(n.Title+" "+strings.Join(n.Tags, " "), false), search.Terms(n.Content, false)}
 }
 
-// The caller holds the library writer lock. A normal first publication
-// needs just one insert. Revisions and crash recovery replace prior rows.
+// Maintain the human and masked search indexes in one transaction.
 func (s *Store) indexChange(ctx context.Context, n Note, replace, remove bool) error {
-	if !replace && !remove {
-		_, e := s.db.ExecContext(ctx, insertSQL, indexValues(n)...)
-		return e
-	}
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
 		return e
 	}
 	defer tx.Rollback()
-	if _, e = tx.ExecContext(ctx, "DELETE FROM docs WHERE owner=? AND id=?", n.owner, n.ID); e != nil {
-		return e
+	if replace || remove {
+		for _, table := range []string{"docs", "agent_docs"} {
+			if _, e = tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE owner=? AND id=?", n.owner, n.ID); e != nil {
+				return e
+			}
+		}
 	}
 	if !remove && n.Base != "" && s.permitted(n, "embed") {
 		// Carry forward only identical chunks of the same authorized note and model.
-		for _, chunk := range search.Chunks(n.Content) {
+		for _, chunk := range remoteChunks(n) {
 			if _, e = tx.ExecContext(ctx, `INSERT OR IGNORE INTO vectors
  SELECT space,owner,id,?,chunk,vec FROM vectors
- WHERE space=? AND owner=? AND id=? AND revision=? AND chunk=?`, n.Revision, s.space("embed"), n.owner, n.ID, n.Base, hash([]byte(chunk))); e != nil {
+ WHERE space=? AND owner=? AND id=? AND revision=? AND chunk=?`, n.Revision, s.vectorSpace(), n.owner, n.ID, n.Base, hash([]byte(chunk))); e != nil {
 				return e
 			}
 		}
 	}
 	if !remove {
+		if e = s.insertAgent(ctx, tx, n); e != nil {
+			return e
+		}
 		if _, e = tx.ExecContext(ctx, insertSQL, indexValues(n)...); e != nil {
 			return e
 		}
@@ -79,11 +88,32 @@ func (s *Store) Index(ctx context.Context, scope string, rebuild bool) error {
 			return e
 		}
 		defer tx.Rollback()
+		var version string
+		e = tx.QueryRowContext(ctx, "SELECT rules FROM agent_index WHERE owner=?", key).Scan(&version)
+		if e != nil && !errors.Is(e, sql.ErrNoRows) {
+			return e
+		}
+		pending := notes
+		if rebuild || version != privacy.Version {
+			if _, e = tx.ExecContext(ctx, "DELETE FROM agent_docs WHERE owner=?", key); e != nil {
+				return e
+			}
+		} else if pending, e = changedNotes(ctx, tx, "agent_docs", key, notes); e != nil {
+			return e
+		}
+		for _, n := range pending {
+			if e = s.insertAgent(ctx, tx, n); e != nil {
+				return e
+			}
+		}
+		if _, e = tx.ExecContext(ctx, "INSERT OR REPLACE INTO agent_index VALUES(?,?)", key, privacy.Version); e != nil {
+			return e
+		}
 		if rebuild {
 			if _, e = tx.ExecContext(ctx, "DELETE FROM docs WHERE owner=?", key); e != nil {
 				return e
 			}
-		} else if notes, e = changedNotes(ctx, tx, key, notes); e != nil {
+		} else if notes, e = changedNotes(ctx, tx, "docs", key, notes); e != nil {
 			return e
 		}
 		insert, e := tx.PrepareContext(ctx, insertSQL)
@@ -101,12 +131,12 @@ func (s *Store) Index(ctx context.Context, scope string, rebuild bool) error {
 }
 
 // Resolve obsolete rows in one scan. FTS5 owner/id columns are unindexed.
-func changedNotes(ctx context.Context, tx *sql.Tx, key string, notes []Note) ([]Note, error) {
+func changedNotes(ctx context.Context, tx *sql.Tx, table, key string, notes []Note) ([]Note, error) {
 	pending := make(map[string]string, len(notes))
 	for _, n := range notes {
 		pending[n.ID] = n.Revision
 	}
-	rows, e := tx.QueryContext(ctx, "SELECT rowid,id,revision FROM docs WHERE owner=?", key)
+	rows, e := tx.QueryContext(ctx, "SELECT rowid,id,revision FROM "+table+" WHERE owner=?", key)
 	if e != nil {
 		return nil, e
 	}
@@ -128,11 +158,11 @@ func changedNotes(ctx context.Context, tx *sql.Tx, key string, notes []Note) ([]
 		return nil, e
 	}
 	for _, row := range stale {
-		if _, e = tx.ExecContext(ctx, "DELETE FROM docs WHERE rowid=?", row); e != nil {
+		if _, e = tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE rowid=?", row); e != nil {
 			return nil, e
 		}
 	}
-	out := notes[:0]
+	var out []Note
 	for _, n := range notes {
 		if _, ok := pending[n.ID]; ok {
 			out = append(out, n)
@@ -162,6 +192,9 @@ func (s *Store) keyword(ctx context.Context, o SearchOptions, relax bool) ([]Hit
 func (s *Store) rankedKeyword(ctx context.Context, o SearchOptions, relax bool, rank *headingRank) ([]Hit, error) {
 	keys, err := s.scopes(o.Scope)
 	if err != nil {
+		return nil, err
+	}
+	if err = s.prepareAgentIndex(ctx, keys); err != nil {
 		return nil, err
 	}
 	q := search.Terms(o.Query, true)
@@ -231,13 +264,15 @@ func (s *Store) rankedKeyword(ctx context.Context, o SearchOptions, relax bool, 
 }
 
 func (s *Store) match(ctx context.Context, o SearchOptions, keys []string, q string, rank *headingRank) ([]Hit, error) {
+	ctx = withValidity(ctx)
 	args := []any{q}
 	for _, key := range keys {
 		args = append(args, key)
 	}
 	marks := strings.Repeat(",?", len(keys)-1)
-	rows, err := s.db.QueryContext(ctx, `SELECT owner,id,revision FROM docs
- WHERE docs MATCH ? AND owner IN (?`+marks+`) ORDER BY bm25(docs,0,0,0,5,1),id,owner`, args...)
+	table := s.docsTable()
+	rows, err := s.db.QueryContext(ctx, `SELECT owner,id,revision FROM `+table+`
+ WHERE `+table+` MATCH ? AND owner IN (?`+marks+`) ORDER BY bm25(`+table+`,0,0,0,5,1),id,owner`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +299,11 @@ func (s *Store) match(ctx context.Context, o SearchOptions, keys []string, q str
 			return nil, e
 		}
 		s.fresh(ctx, &n)
-		if n.Revision != rev || !o.Filter.Match(n) {
+		if n.Revision != rev {
+			continue
+		}
+		n, ok := s.filtered(n, o.Filter)
+		if !ok {
 			continue
 		}
 		if rank != nil {

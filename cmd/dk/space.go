@@ -80,14 +80,14 @@ func (c *cli) selectTarget(cmd *cobra.Command, args []string) error {
 		if c.global || c.def || len(c.spaces) > 0 || c.personal && (len(args) > 0 || c.archived) {
 			return store.ErrInvalid
 		}
-	case "duplicates", "ls", "search", "show", "dk", "stats", "status", "review", "edit", "rm", "history", "rollback":
-		if (name == "edit" || name == "rm" || name == "rollback") && (count > 1 || c.global) {
+	case "archive", "unarchive", "delete", "verify", "supersede", "issue", "context", "duplicates", "ls", "search", "show", "dk", "stats", "status", "review", "edit", "history", "rollback":
+		if (name == "edit" || name == "archive" || name == "unarchive" || name == "delete" || name == "supersede" || name == "verify" || name == "rollback") && (count > 1 || c.global) {
 			return store.ErrInvalid
 		}
 		if !explicit {
 			c.global = true
 		}
-	case "sync", "context", "export", "index":
+	case "sync", "export", "index":
 	case "mcp":
 		if c.hub && explicit {
 			return fmt.Errorf("%w: --hub 独立选择空间，不能与其他空间参数一起使用", store.ErrInvalid)

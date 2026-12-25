@@ -42,6 +42,12 @@ func canExtend(old, n Note) bool {
 // Avoid treating contradictory configuration lines as additional evidence.
 // This local check does not try to infer the meaning of prose.
 func conflictingValues(before, extra string) bool {
+	previous := claims(Note{Proposal: Proposal{Content: before}})
+	for key, value := range claims(Note{Proposal: Proposal{Content: extra}}) {
+		if old, ok := previous[key]; ok && old != "" && value != old {
+			return true
+		}
+	}
 	fields := map[string]string{}
 	for i, text := range []string{before, extra} {
 		for line := range strings.SplitSeq(text, "\n") {

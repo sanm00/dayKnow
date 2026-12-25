@@ -25,6 +25,8 @@ var errStopReview = errors.New("review stopped")
 
 type object map[string]any
 type cli struct {
+	issueKind, reason, nextRevision                    string
+	undo                                               bool
 	hub, noSpaceManagement                             bool
 	auto, smart, cache, cacheStats                     bool
 	embedPrice, rerankPrice                            float64
@@ -49,7 +51,7 @@ type cli struct {
 	stale                                              bool
 	hybrid, rerank, embed, revoke                      bool
 	rev, file, task, commit, date                      string
-	pin, draft, yes, restore, trash, agentWrite        bool
+	pin, draft, yes, restore, agentWrite               bool
 	tags, files                                        []string
 
 	spaces                   []string
@@ -82,6 +84,8 @@ func main() {
 	}
 	code, name := 1, "failure"
 	switch {
+	case errors.Is(err, store.ErrArchiveRequired):
+		code, name = 4, "archive_required"
 	case errors.Is(err, store.ErrInvalid):
 		code, name = 2, "invalid_input"
 	case errors.Is(err, store.ErrNotFound):
@@ -140,12 +144,17 @@ func (c *cli) root() *cobra.Command {
 		r.AddCommand(cmd)
 		return cmd
 	}
-	r.PersistentFlags().StringArrayVar(&c.spaces, "space", nil, "-space 名称或 Git 路径，跨项目检索时可重复指定")
+	r.PersistentFlags().StringArrayVarP(&c.spaces, "space", "s", nil, "-space 名称或 Git 路径，跨项目检索时可重复指定")
 	r.PersistentFlags().BoolVar(&c.def, "default", false, "默认知识空间")
 	r.PersistentFlags().BoolVar(&c.global, "global", false, "默认库和全部活动命名空间，不含私人知识")
 	r.PersistentFlags().BoolVar(&c.personal, "personal", false, "显式加入私人知识")
 	r.PersistentPreRunE = c.selectTarget
 	r.AddCommand(c.importCommand())
+	retired := add("rm", "已停用，请用 archive 或 unarchive", 0, 1)
+	retired.Hidden = true
+	retired.RunE = func(*cobra.Command, []string) error {
+		return fmt.Errorf("%w: use dk archive ID or dk unarchive ID", store.ErrInvalid)
+	}
 	syncCmd := add("sync", "从已保存的来源增量导入草稿", 0, 0)
 	syncCmd.Flags().BoolVar(&c.dryRun, "dry-run", false, "只预览来源和变更")
 	add("duplicates", "查找已发布正文完全相同的笔记", 0, 0)
@@ -155,7 +164,7 @@ func (c *cli) root() *cobra.Command {
 	ex.Flags().StringVar(&c.format, "format", "markdown", "markdown | json")
 	ex.Flags().StringSliceVar(&c.filter.Tags, "tags", nil, "包含所有指定标签")
 	ex.Flags().BoolVar(&c.dryRun, "dry-run", false, "只统计导出篇数")
-	space := add("space [NAME | create NAME | rename OLD NEW | rm NAME | restore NAME | claim NAME]", "列出、查看或管理空间", 0, 3)
+	space := add("space [NAME | create NAME | rename OLD NEW | archive NAME | unarchive NAME | claim NAME]", "列出、查看或管理空间", 0, 3)
 	space.Flags().BoolVar(&c.archived, "archived", false, "列出已归档空间")
 	stats := add("stats", "查看总览或指定统计项", 0, 0)
 	stats.Flags().BoolVar(&c.statsTags, "tags", false, "按标签统计")
@@ -183,16 +192,29 @@ func (c *cli) root() *cobra.Command {
 	}
 	add("history ID", "查看当前版本和历史修订", 1, 1)
 	rollback := add("rollback ID REV", "按审核策略将历史版本提交为新修订，需 --revision 当前版本", 2, 2)
-	rm := add("rm ID", "移入回收站或恢复", 1, 1)
-	rm.Flags().BoolVar(&c.restore, "restore", false, "恢复")
-	rm.Flags().BoolVar(&c.yes, "yes", false, "指定版本后免确认")
-	for _, cmd := range []*cobra.Command{rm, edit, rollback} {
+	archive := add("archive ID", "归档文档并撤销外发授权", 1, 1)
+	unarchive := add("unarchive ID", "取消归档，保留原 ID", 1, 1)
+	for _, a := range []*cobra.Command{archive, unarchive} {
+		a.Flags().BoolVar(&c.yes, "yes", false, "指定完整 ID 和修订后免确认")
+	}
+	del := add("delete ID", "永久删除已归档文档，仅限人工确认", 1, 1)
+	del.Flags().BoolVar(&c.dryRun, "dry-run", false, "仅预览删除影响")
+	replace := add("supersede OLD [NEW]", "用 NEW 替代同空间的 OLD，或 --undo 撤销", 1, 2)
+	replace.Flags().BoolVar(&c.undo, "undo", false, "撤销指定旧文档的替代关系")
+	replace.Flags().StringVar(&c.nextRevision, "new-revision", "", "预期新文档修订")
+	issue := add("issue list", "列出已发布知识的有效性问题", 1, 1)
+	issue.Flags().StringVar(&c.issueKind, "kind", "", "due | unknown | changed | missing | source_changed | superseded | conflict")
+	verify := add("verify ID", "记录复核依据和下一次复核日期", 1, 1)
+	verify.Flags().StringVar(&c.date, "review-after", "", "下次复核日期 YYYY-MM-DD")
+	verify.Flags().StringVar(&c.reason, "reason", "", "复核依据")
+	for _, cmd := range []*cobra.Command{archive, unarchive, del, replace, verify, edit, rollback} {
 		cmd.Flags().StringVar(&c.rev, "revision", "", "预期版本")
 	}
 	reviewCmd := add("review [ID]", "列出草稿或在终端审核指定草稿", 0, 1)
 	reviewCmd.Flags().BoolVar(&c.approveAll, "approve-all", false, "人工确认发布单空间内未修改的 CLI 文件导入草稿")
 	reviewCmd.Flags().BoolVar(&c.batch, "batch", false, "在终端逐篇审核，输入 quit 停止")
 	list := add("ls", "列出已发布知识", 0, 0)
+	list.Aliases = []string{"list"}
 	list.Flags().StringVar(&c.sortBy, "sort", "", "updated | title")
 	list.Flags().BoolVar(&c.draft, "draft", false, "列出草稿")
 	list.Flags().IntVar(&c.limit, "limit", 0, "最多显示数量")
@@ -200,13 +222,16 @@ func (c *cli) root() *cobra.Command {
 	list.Flags().BoolVar(&c.fullID, "full-id", false, "完整 ID")
 
 	list.Flags().BoolVar(&c.stale, "stale", false, "待复核")
-	list.Flags().BoolVar(&c.trash, "trash", false, "列出回收站")
-	list.MarkFlagsMutuallyExclusive("draft", "stale", "trash")
+	list.Flags().BoolVar(&c.archived, "archived", false, "列出已归档文档")
+	list.MarkFlagsMutuallyExclusive("draft", "stale", "archived")
 	show := add("show ID", "读取笔记", 1, 1)
+	show.Flags().BoolVar(&c.archived, "archived", false, "查看已归档文档")
+
 	show.Flags().BoolVar(&c.raw, "raw", false, "原始 Markdown")
 	show.Flags().BoolVar(&c.meta, "meta", false, "仅元数据")
 	show.Flags().BoolVar(&c.draft, "draft", false, "查看草稿")
 	show.Flags().BoolVar(&c.links, "links", false, "列出引用、反向链接和相关知识")
+	show.MarkFlagsMutuallyExclusive("archived", "draft", "links")
 	show.MarkFlagsMutuallyExclusive("draft", "raw", "meta", "links")
 	auth := add("authorize [ID]", "交互授权单篇或命名空间", 0, 1)
 	auth.Flags().BoolVar(&c.rerank, "rerank", false, "授权单篇或命名空间重排")
@@ -349,12 +374,18 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 		arg = args[0]
 	}
 	switch cmd.Name() {
-	case "rm", "show", "edit", "review", "authorize", "history", "rollback":
+	case "archive", "unarchive", "delete", "supersede", "verify", "show", "edit", "review", "authorize", "history", "rollback":
 		if arg != "" {
 			if c.yes && len(arg) != 32 {
 				return store.ErrInvalid
 			}
-			n, e := s.ResolveID(ctx, arg, c.draft || cmd.Name() == "review", c.restore)
+			c.restore = cmd.Name() == "unarchive"
+			n, e := s.ResolveID(ctx, arg, c.draft || cmd.Name() == "review", c.restore || c.archived || cmd.Name() == "delete")
+			if cmd.Name() == "delete" && errors.Is(e, store.ErrNotFound) {
+				if _, active := s.ResolveID(ctx, arg, false, false); active == nil {
+					return store.ErrArchiveRequired
+				}
+			}
 			if e != nil {
 				return e
 			}
@@ -449,15 +480,30 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 		data = n
 	case "add", "new", "edit":
 		data, err = c.compose(cmd, s, arg)
-	case "rm":
+	case "archive", "unarchive":
 		err = c.move(ctx, s, arg)
-		data = object{"id": arg, "restored": c.restore}
+		if err == nil && !c.json {
+			fmt.Printf("%s %s\n", cmd.Name(), arg)
+			return nil
+		}
+		data = object{"id": arg, "action": cmd.Name(), "archived": !c.restore}
+	case "delete":
+		return c.deleteDocument(ctx, s, arg)
+	case "verify", "supersede":
+		return c.maintain(ctx, s, cmd.Name(), arg, args)
+	case "issue":
+		if arg != "list" {
+			return store.ErrInvalid
+		}
+		return c.issues(ctx, s)
 	case "show":
 		if c.links {
 			data, err = s.Links(ctx, arg, c.scope)
 		} else {
 			var n store.Note
-			if c.draft {
+			if c.archived {
+				n, err = s.ResolveID(ctx, arg, false, true)
+			} else if c.draft {
 				n, err = s.Draft(ctx, arg, c.scope)
 			} else {
 				n, err = s.Get(ctx, arg, c.scope)
@@ -469,8 +515,8 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 		}
 	case "ls", "review":
 		var notes []store.Note
-		if c.trash {
-			notes, err = s.Trash(ctx, c.scope)
+		if c.archived {
+			notes, err = s.ArchivedNotes(ctx, c.scope)
 		} else {
 			notes, err = s.List(ctx, c.scope, cmd.Name() == "review" || c.draft)
 		}
@@ -524,7 +570,7 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 			fmt.Printf("范围  %s · 显示 %d 篇\n", c.selection(), len(notes))
 			if len(notes) == 0 {
 				fmt.Println("没有匹配的知识。可用 dk space 查看空间。")
-				if cmd.Name() == "ls" && !c.draft && !c.trash {
+				if cmd.Name() == "ls" && !c.draft && !c.archived {
 					if rows, e := s.SelectedInventory(ctx); e == nil {
 						count := 0
 						for _, row := range rows {
@@ -541,7 +587,7 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 	case "search":
 		return c.searchNotes(ctx, s, arg)
 	case "context":
-		data, err = s.BuildContext(ctx, store.ContextOptions{Limit: c.limit, Filter: c.filter, UsePolicy: c.usePolicy, Hybrid: c.hybrid, Rerank: c.rerank, Task: arg, Budget: c.budget, Tokens: c.tokens, Files: c.files})
+		data, err = s.AgentView().BuildContext(ctx, store.ContextOptions{Limit: c.limit, Filter: c.filter, UsePolicy: c.usePolicy, Hybrid: c.hybrid, Rerank: c.rerank, Task: arg, Budget: c.budget, Tokens: c.tokens, Files: c.files})
 	}
 	if err != nil {
 		return err
@@ -619,6 +665,7 @@ func (c *cli) print(v any) error {
 		return json.NewEncoder(os.Stdout).Encode(object{"schema_version": 2, "ok": true, "data": v, "warnings": []string{}})
 	}
 	show := func(n store.Note) {
+		defer printIssues(n)
 		fmt.Printf("%s  %-14s  %s  %s\n", c.noteID(n), safe(location(n)), safe(n.Title), c.receiptLabel(n.Status, &n.ReviewInfo))
 	}
 	switch x := v.(type) {
@@ -654,6 +701,9 @@ func (c *cli) print(v any) error {
 			fmt.Println(safe(h.Snippet))
 		}
 	case store.ContextResult:
+		if len(x.Excluded) > 0 {
+			fmt.Fprintf(os.Stderr, "范围内排除的风险项 %v，运行 dk issue list 查看\n", x.Excluded)
+		}
 		for _, w := range x.Warnings {
 			fmt.Fprintln(os.Stderr, w)
 		}

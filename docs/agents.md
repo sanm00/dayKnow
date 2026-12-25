@@ -4,6 +4,10 @@
 
 ## MCP stdio
 
+MCP 与 SDK 的笔记读取和提交回执默认脱敏。看到 `redacted=true` 表示命中的值已被 `[EMAIL]` 等占位符替换。请勿把展示内容当成完整原文提交。Agent 整篇修订已脱敏的笔记会返回 `ErrRedacted`，需由用户本地编辑。引用仍使用原 ID 和修订。[脱敏规则](remote.md#自动脱敏)。
+
+空间名命中规则时，统一入口和固定连接均返回稳定别名。统一入口请照抄 `list_spaces` 的 `space`，核验引用时原样传回 `source`。本地 CLI 和固定连接启动参数仍用原名。别名不授予权限。重命名、归档或恢复前重新获取当前选择值与修订。Agent 无法用占位符或被隐藏的原值筛选任务和标签。
+
 MCP 初始化响应中的 `instructions` 会随连接权限变化。只读连接提示先调用 `get_context` 并核验引用。可写连接还会提示在任务结束时保存已验证、可复用的结论或用户明确要求记住的内容。先用 `search_knowledge` 查重，新增用 `propose_knowledge`，纠正已有结论用 `propose_update`。客户端决定是否遵循指引。发布可能触发已授权的向量化，查询权限与写入后的索引策略分别控制。
 
 先执行 `dk init`。在支持 MCP stdio 的客户端添加本地服务，由客户端启动 `dk` 并通过标准输入输出交换 JSON-RPC 消息。DayKnow 不扫描本机客户端，也不修改其配置。已有 `dk mcp` 配置升级前请核对[权限变化](#统一知识中心)。
@@ -87,7 +91,9 @@ MCP 默认仅本地检索。只有用户允许外发任务查询时，才用 `dk
 
 配置 `agent.retrieval=smart` 后，在 `search_knowledge` 或 `get_context` 中传 `use_policy=true` 即可使用 Smart。服务未带 `--allow-hybrid` 启动时只在本地搜索。重排还需 `--allow-rerank`。执行 Smart 查询后响应中包含 `decision`。
 
-`search_knowledge` 使用关键词模式时返回数组，混合模式返回 `mode/items/warnings`。Smart 还会返回 `decision`，即使本次实际使用 `keyword` 也一样。SDK 可调用 `Client.Hybrid` 或使用以下上下文选项。
+v1.4.0 所有 MCP 工具的成功结果均声明对象输出。对 `list_spaces`、`list_knowledge` 和 `search_knowledge`，从 `structuredContent.items` 读取列表，空列表返回 `{"items":[]}`。搜索还提供 `mode`，可能附带 `warnings` 和 Smart 的 `decision`。原来直接读取 v1.3.0 数组的客户端需迁移。引用搜索命中前检查 `issues`、`conflicts` 和 `superseded_by`。`get_context` 自动排除非当前文档，`excluded` 按原因统计整个筛选范围。
+
+SDK 可调用 `Client.Hybrid` 或使用以下上下文选项。
 
 ```go
 brief, err := client.BuildContext(ctx, dk.ContextOptions{

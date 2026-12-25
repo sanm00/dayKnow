@@ -20,6 +20,10 @@ Read status, review_required and next_action on the receipt. Tell the user which
 
 For cross-space reads select only requested sources, e.g. `dk context QUERY -space web -space api --json`. Verify references via `dk show ID -space web -space api --links --json` or MCP `get_links`. Keep combined access read-only and select one explicit space for drafts.
 
+Use `get_context` for current evidence. Check `excluded` for issues across the selected scope. Never cite a search hit with unresolved `issues`. If an old note has `superseded_by`, retrieve and verify its successor separately. Ask the user to resolve conflicts locally. Do not verify, supersede, archive or delete documents on their behalf through these tools.
+
+Read `structuredContent.items` for `list_spaces`, `list_knowledge` and `search_knowledge` when the server declares an object output schema. Read-only connections hide both submission tools.
+
 For MCP, give `get_context` relevant paths in `files`, a character `budget` and an estimated `tokens` cap. Set `limit` on `search_knowledge`. Verify truncated results with `get_knowledge`.
 
 MCP defaults to local retrieval. Only when the user permits sending task queries, start `dk mcp -space web --allow-hybrid` and pass `hybrid: true` to `get_context` or `search_knowledge`. Reranking additionally requires `--allow-rerank` at launch and `rerank: true` per request. Only authorized snippets qualify. The server rejects requests beyond its startup permissions.

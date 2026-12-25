@@ -55,6 +55,15 @@ func (c *cli) spacesCommand(ctx context.Context, s *store.Store, args []string, 
 		if op == "rename" {
 			next = args[2]
 		}
+		action := op
+		switch op {
+		case "archive":
+			op = "rm"
+		case "unarchive":
+			op = "restore"
+		case "rm", "restore":
+			return fmt.Errorf("%w: use dk space archive or dk space unarchive", store.ErrInvalid)
+		}
 		if op == "rm" {
 			if c.json || !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 				return fmt.Errorf("%w: 请在交互终端确认归档", store.ErrInvalid)
@@ -72,9 +81,9 @@ func (c *cli) spacesCommand(ctx context.Context, s *store.Store, args []string, 
 			return e
 		}
 		if c.json {
-			return c.print(object{"action": op, "space": name, "new_name": next})
+			return c.print(object{"action": action, "space": name, "new_name": next})
 		}
-		fmt.Printf("%s %q %s\n", safe(op), name, safe(next))
+		fmt.Printf("%s %q %s\n", safe(action), name, safe(next))
 		return nil
 	}
 	var rows []store.SpaceInfo
@@ -102,7 +111,7 @@ func (c *cli) spacesCommand(ctx context.Context, s *store.Store, args []string, 
 			}
 			total.Notes += i.Notes
 			total.Drafts += i.Drafts
-			total.Trash += i.Trash
+			total.ArchivedNotes += i.ArchivedNotes
 			total.Vectors += i.Vectors
 		}
 		if c.json {
@@ -117,9 +126,9 @@ func (c *cli) spacesCommand(ctx context.Context, s *store.Store, args []string, 
 }
 func table(rows []store.SpaceInfo) error {
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "SPACE\tKIND\tNOTES\tDRAFTS\tTRASH\tVECTORS")
+	fmt.Fprintln(w, "SPACE\tKIND\tNOTES\tDRAFTS\tARCHIVED\tVECTORS")
 	for _, i := range rows {
-		fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%d\t%d\n", safe(i.Name), i.Kind, i.Notes, i.Drafts, i.Trash, i.Vectors)
+		fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%d\t%d\n", safe(i.Name), i.Kind, i.Notes, i.Drafts, i.ArchivedNotes, i.Vectors)
 	}
 	return w.Flush()
 }

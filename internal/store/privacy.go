@@ -7,11 +7,6 @@ import (
 	"github.com/sanm00/dayKnow/internal/search"
 )
 
-// Check the complete note, including text outside the candidate excerpt.
-func protectedNote(n Note) bool {
-	return search.ProtectedTags(n.Tags) || search.Sensitive(n.Title) || search.Sensitive(n.Content)
-}
-
 // A query can itself be sensitive even when every candidate is public.
 // Apply this before query-vector cache lookup and before any remote mode.
 func (s *Store) localQueryReason(o SearchOptions) string {

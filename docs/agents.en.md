@@ -4,6 +4,10 @@
 
 ## MCP stdio
 
+MCP and SDK note reads and write receipts mask detected values by default. When `redacted=true`, placeholders such as `[EMAIL]` replace values. Do not use the displayed text as a full replacement. An agent revision of a masked note returns `ErrRedacted` and requires local editing. Original citation IDs and revisions remain valid. [Masking details](remote.en.md#automatic-masking).
+
+Sensitive space names appear as stable aliases in hub and fixed responses. In the hub, copy `space` from `list_spaces` and pass each citation’s `source` back unchanged. Local CLI and fixed connection startup arguments still use original names. Aliases grant no permissions. Refresh the selector and revision before renaming, archiving or restoring a space. Agent task and tag filters cannot select hidden values by guessing their originals or using placeholders.
+
 MCP returns permission-aware `instructions` at initialization. Read-only sessions start with `get_context` and citation checks. Writable sessions also receive guidance to save verified, reusable findings or explicitly requested knowledge at task completion. Check `search_knowledge` first, use `propose_knowledge` for new findings and `propose_update` for corrections. Clients decide whether to follow this guidance. Publication may trigger authorized embedding independently of query permissions.
 
 Run `dk init`, then add a local server in any MCP stdio client. The client starts `dk` and exchanges JSON-RPC messages over standard input and output. DayKnow does not scan for clients or edit their settings. Check the [permission changes](#knowledge-hub) before upgrading an existing `dk mcp` entry.
@@ -87,7 +91,9 @@ MCP defaults to local retrieval. Only when the user permits sending task queries
 
 With `agent.retrieval=smart`, set `use_policy=true` on `search_knowledge` or `get_context` to request Smart. Without `--allow-hybrid` it stays local. Reranking also requires `--allow-rerank`. Smart responses include `decision` when a query is evaluated.
 
-`search_knowledge` returns an array for keyword searches. Hybrid returns `mode/items/warnings`. Smart also includes `decision`, even when the actual mode is `keyword`. SDK callers can use `Client.Hybrid` or these context options.
+In v1.4.0 every successful MCP response declares an object output schema. Read `structuredContent.items` for `list_spaces`, `list_knowledge` and `search_knowledge`, including empty lists (`{"items":[]}`). Search includes `mode` and may include `warnings` and a Smart `decision`. Clients using v1.3.0 arrays must migrate. Check `issues`, `conflicts` and `superseded_by` before citing a search hit. `get_context` excludes non-current notes and reports counts by reason in `excluded` across the filtered scope.
+
+ SDK callers can use `Client.Hybrid` or these context options.
 
 ```go
 brief, err := client.BuildContext(ctx, dk.ContextOptions{
@@ -163,7 +169,7 @@ For a live client check, select a disposable project and authorize only syntheti
 - No tools: verify the absolute path to dk, restart the client and run `codex mcp get dayknow` or `claude mcp get dayknow`.
 - For write tools use the default hub or a single existing named space and omit `--read-only`.
 - Empty results: verify both processes use the same `--home`, check `dk ls -space web --task T42`, tags and freshness. Never widen the selection automatically.
-- A stale citation requires a new context. Verify the revision before using it.
+- A stale citation requires a new context. When a citation revision conflicts, call `get_context` again and verify the new revision and source before using it.
 
 ## Review receipts
 

@@ -17,3 +17,9 @@ check: test
 .PHONY: dist
 dist:
 	./scripts/package.sh
+
+.PHONY: check-privacy
+check-privacy: build
+	go test -count=1 ./internal/privacy
+	go test -count=1 ./internal/store -run '^TestPrivacy|^TestProtectedImport'
+	python3 scripts/agent-check.py

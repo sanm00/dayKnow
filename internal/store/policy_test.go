@@ -121,7 +121,7 @@ func TestReviewModesAndConcurrency(t *testing.T) {
 	}
 	automatic, e := other.ProposeAgent(ctx, Proposal{Content: "password: synthetic", Tags: []string{"critical"}})
 	must(t, e)
-	if automatic.Status != "published" || automatic.ReviewMode != "auto" || !protectedNote(automatic) {
+	if automatic.Status != "published" || automatic.ReviewMode != "auto" || automatic.Sensitivity == nil || !automatic.Sensitivity.HasSensitive {
 		t.Fatal(automatic)
 	}
 	if _, e = other.ReviseAgent(ctx, n.ID, all[0].Revision, p); !errors.Is(e, ErrConflict) {

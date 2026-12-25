@@ -16,10 +16,14 @@
   notes/{global,personal,project-<key>}/
   drafts/<owner>/
   trash/<owner>/
+  decisions/<owner>.json
+  deleting/<owner>/
   approvals/<owner>/
   grants/<owner>/
   index.sqlite
 ```
+
+文档归档沿用磁盘目录 `trash`，旧数据原地可读。替代与复核记录保存在 `decisions`，永久删除期间审核凭据暂存于 `deleting`。三者均随整库备份保存。
 
 目录权限 0700，文件 0600。Markdown 保存正文及元数据，审核摘要和外发授权保存在独立的本地策略文件中。备份需包含这些文件，SQLite 可丢弃。授权文件缺失时禁止外发，已发布文件的审核摘要缺失时需重新确认。
 
@@ -75,6 +79,8 @@ related: []
 4. 可选重排只对前 20 篇中获授权的代表块排序，在原有获授权位置回填，其余位置固定。响应索引缺失、越界、重复或超时则完整保留融合顺序。查询向量失败退回关键词，重排失败不丢已有结果。
 
 ## 远程调用与隐私
+
+本地原文与 Agent 脱敏内容分别写入 `docs` 和 `agent_docs`。审核凭据始终校验原始 Markdown。扫描结果只记录修订、规则版本、字段、类型和位置。文件写入失败时回滚本次草稿扫描记录。读取重新计算脱敏文本，先完成字段脱敏再截断或分块。关联用已校验的元数据判断。详见[自动脱敏](remote.md#自动脱敏)。
 
 ```yaml
 remote:

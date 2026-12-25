@@ -75,11 +75,17 @@ func TestAutomaticPublication(t *testing.T) {
 	submit(Proposal{Content: "flag", Tags: []string{"critical"}})
 	must(t, s.UpdateConfig(ctx, "index.embedding.mode", "auto"))
 	submit(Proposal{Content: "authorized", Tags: []string{"critical"}})
+	if calls.Load() != 4 {
+		t.Fatal(calls.Load())
+	}
 	submit(Proposal{Content: "password: synthetic"})
+	if calls.Load() != 5 {
+		t.Fatal("missing redacted automatic embedding")
+	}
 	submit(Proposal{Content: "protected", Tags: []string{"local-only"}})
 	must(t, s.UpdateConfig(ctx, "index.embedding.mode", "manual"))
 	submit(Proposal{Content: "explicit only"})
-	if calls.Load() != 4 {
+	if calls.Load() != 5 {
 		t.Fatal(calls.Load())
 	}
 	must(t, s.CheckIndex(ctx))

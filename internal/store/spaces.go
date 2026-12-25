@@ -172,15 +172,15 @@ func (s *Store) Owner(n Note) (*Store, error) {
 
 // ResolveID checks every selected directory before resolving an ID. Avoid
 // loading unrelated note bodies when looking up a short prefix.
-func (s *Store) ResolveID(ctx context.Context, id string, draft, trash bool) (Note, error) {
+func (s *Store) ResolveID(ctx context.Context, id string, draft, archived bool) (Note, error) {
 	if len(id) < 8 || len(id) > 32 || strings.Trim(id, "0123456789abcdef") != "" {
 		return Note{}, fmt.Errorf("%w: 请输入 8 至 32 位小写十六进制 ID", ErrInvalid)
 	}
 	dir := "notes"
 	if draft {
 		dir = "drafts"
-	} else if trash {
-		dir = "trash"
+	} else if archived {
+		dir = archiveDir
 	}
 	keys, err := s.scopes("")
 	if err != nil {
@@ -215,6 +215,9 @@ func (s *Store) ResolveID(ctx context.Context, id string, draft, trash bool) (No
 	n, err := s.read(dir, key, full)
 	if err == nil {
 		s.fresh(ctx, &n)
+		if archived && !s.agentRead {
+			s.scan(&n)
+		}
 	}
 	return n, err
 }

@@ -39,18 +39,24 @@ func sameProposal(a, b Proposal) bool {
 
 func titleKey(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
 
-func risk(p config.Review, n Note) string {
-	for _, tag := range n.Tags {
+func tagRisk(p config.Review, tags []string) string {
+	for _, tag := range tags {
 		for _, required := range p.RequiredTags {
 			if strings.EqualFold(strings.TrimPrefix(strings.TrimSpace(tag), "#"), strings.TrimPrefix(strings.TrimSpace(required), "#")) {
 				return "required_tag"
 			}
 		}
 	}
-	if search.ProtectedTags(n.Tags) {
+	if search.ProtectedTags(tags) {
 		return "protected_tag"
 	}
-	if p.DetectSensitive && (search.Sensitive(n.Title) || search.Sensitive(n.Content) || search.Sensitive(n.Task) || search.Sensitive(n.Type) || search.Sensitive(n.Commit) || slices.ContainsFunc(n.Tags, search.Sensitive) || slices.ContainsFunc(n.Files, search.Sensitive)) {
+	return ""
+}
+func risk(p config.Review, n Note) string {
+	if reason := tagRisk(p, n.Tags); reason != "" {
+		return reason
+	}
+	if p.DetectSensitive && AgentNote(n).Redacted {
 		return "sensitive"
 	}
 	return ""
@@ -89,7 +95,17 @@ func reviewDecision(p config.Review, n Note, old *Note, conflict bool) string {
 func (s *Store) submitLocked(ctx context.Context, key string, n Note, replace bool, p config.Review, old *Note, conflict bool) (Note, error) {
 	n.ReviewMode = p.Mode
 	n.ReviewReason = reviewDecision(p, n, old, conflict)
-	saved, err := s.saveDraft(key, n, replace)
+	if n.ReviewReason == "low_risk" && p.DetectConflict {
+		n.owner = key
+		ids, e := s.validity(ctx, key).conflicts(ctx, s, n, extractClaims(n, s.scans))
+		if e != nil {
+			return Note{}, e
+		}
+		if len(ids) > 0 {
+			n.ReviewReason = "fact_conflict"
+		}
+	}
+	saved, err := s.saveDraft(ctx, key, n, replace)
 	saved.Action = "created"
 	if n.Base != "" {
 		saved.Action = "updated"
@@ -101,5 +117,6 @@ func (s *Store) submitLocked(ctx context.Context, key string, n Note, replace bo
 		return saved, err
 	}
 	saved.setStatus("published")
+	s.fresh(ctx, &saved)
 	return saved, nil
 }

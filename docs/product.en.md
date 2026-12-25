@@ -42,7 +42,7 @@ Browsing and search cover default storage and active named spaces. Writes target
 | `dk search "query"` | Search locally with `--limit`, `-space` and `--explain`. Add `--hybrid` and `--rerank` later |
 | `dk show ID` | Display the published body, sources, relationships and freshness warnings. Allow explicit human draft inspection |
 | `dk edit ID` | Create a revision from the current version while keeping the published note searchable |
-| `dk rm ID` | Confirm removal to trash and exclude the note from search. Noninteractive use requires confirmation and a matching revision |
+| `dk archive ID` | Confirm archival and exclude the note from search. Noninteractive use requires confirmation and a matching revision |
 | `dk review [ID]` | Compare drafts, edit, approve or reject. Manage outbound permissions separately, off by default |
 | `dk index` | Detect external changes incrementally. Rebuild locally with `--rebuild` or process authorized content with `--embed` |
 | `dk doctor` | Check permissions, Git scope, FTS5, consistency, model settings and key presence locally. Never print credentials or send requests |

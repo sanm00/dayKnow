@@ -36,11 +36,12 @@ func suggest(ctx context.Context, s *Store, o SearchOptions) string {
 	for i, k := range keys {
 		args[i] = k
 	}
-	rows, e := s.db.QueryContext(ctx, "SELECT owner,id,revision,title FROM docs WHERE owner IN (?"+strings.Repeat(",?", len(keys)-1)+") ORDER BY owner,id", args...)
+	rows, e := s.db.QueryContext(ctx, "SELECT owner,id,revision,title FROM "+s.docsTable()+" WHERE owner IN (?"+strings.Repeat(",?", len(keys)-1)+") ORDER BY owner,id", args...)
 	if e != nil {
 		return ""
 	}
 	defer rows.Close()
+	ctx = withValidity(ctx)
 	match := ""
 	for rows.Next() {
 		var owner, id, rev, title string
@@ -55,7 +56,8 @@ func suggest(ctx context.Context, s *Store, o SearchOptions) string {
 			continue
 		}
 		s.fresh(ctx, &n)
-		if !o.Filter.Match(n) {
+		n, ok := s.filtered(n, o.Filter)
+		if !ok {
 			continue
 		}
 		for _, w := range word.FindAllString(n.Title+" "+strings.Join(n.Tags, " "), 64) {

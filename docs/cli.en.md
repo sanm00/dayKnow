@@ -4,14 +4,14 @@
 
 This version includes breaking changes. Audit scripts before upgrading. Replace the old `--global` with `--default` and remove `--scope`. Existing global storage remains the default library.
 
-[dk](#dk) · [dk init](#dk-init) · [dk config](#dk-config) · [dk status](#dk-status) · [dk doctor](#dk-doctor) · [dk space](#dk-space) · [dk stats](#dk-stats) · [dk cache](#dk-cache) · [dk new](#dk-new) · [dk add](#dk-add) · [dk import](#dk-import) · [dk sync](#dk-sync) · [dk duplicates](#dk-duplicates) · [dk review](#dk-review) · [dk edit](#dk-edit) · [dk rm](#dk-rm) · [dk ls](#dk-ls) · [dk show](#dk-show) · [dk search](#dk-search) · [dk context](#dk-context) · [dk index](#dk-index) · [dk authorize](#dk-authorize) · [dk export](#dk-export) · [dk backup](#dk-backup) · [dk restore](#dk-restore) · [dk mcp](#dk-mcp) · [dk help](#dk-help) · [dk completion](#dk-completion)
+[dk](#dk) · [dk init](#dk-init) · [dk config](#dk-config) · [dk status](#dk-status) · [dk doctor](#dk-doctor) · [dk space](#dk-space) · [dk stats](#dk-stats) · [dk cache](#dk-cache) · [dk new](#dk-new) · [dk add](#dk-add) · [dk import](#dk-import) · [dk sync](#dk-sync) · [dk duplicates](#dk-duplicates) · [dk review](#dk-review) · [dk edit](#dk-edit) · [dk archive](#dk-archive) · [dk delete](#dk-delete) · [dk issue list](#dk-issue-list) · [dk supersede](#dk-supersede) · [dk verify](#dk-verify) · [dk ls](#dk-ls) · [dk show](#dk-show) · [dk search](#dk-search) · [dk context](#dk-context) · [dk index](#dk-index) · [dk authorize](#dk-authorize) · [dk export](#dk-export) · [dk backup](#dk-backup) · [dk restore](#dk-restore) · [dk mcp](#dk-mcp) · [dk help](#dk-help) · [dk completion](#dk-completion)
 
 ## Selecting spaces
 
 | Search | Included spaces |
 |---|---|
 | `dk search SQLite` | Default and all active named spaces, excluding personal |
-| `dk search SQLite --global` | Same as above |
+| `dk search SQLite --global` | Default and active named spaces, excluding archives, unclaimed folders and path-only Git spaces |
 | `dk search SQLite --default` | Default only |
 | `dk search SQLite --personal` | Personal only |
 | `dk search SQLite -space web` | Only web |
@@ -32,7 +32,7 @@ dk search "SQLite" --global --personal
 
 `--default` selects default storage and `--personal` selects private notes. `--global` includes default and registered active named spaces, excluding archives, unclaimed folders and path-only Git spaces. Combine it only with `--personal`. Any explicit selector replaces the implicit scope. Writes reject global and multiple destinations.
 
-Global by default for `dk`, `ls`, `search`, `show`, `review`, `stats` and `status`. `edit` and `rm` locate the owner by unique ID. `new`, `add`, `import`, `index`, `doctor`, `context` and `export` start in default storage. Version 1.3.0 starts `mcp` in hub mode. Private notes require opt-in except for full backups.
+Global by default for `dk`, `ls` (alias `list`), `context`, `search`, `show`, `review`, `stats` and `status`. `edit`, `archive`, `unarchive`, `delete`, `verify`, `supersede` locate the owner by unique ID. `new`, `add`, `import`, `index`, `doctor` and `export` start in default storage. Version 1.3.0 starts `mcp` in hub mode. Private notes require opt-in except for full backups.
 
 ## Common flags and output
 
@@ -135,9 +135,9 @@ Check settings, key presence, SQLite and FTS locally. Only `--remote` sends fixe
 
 ## dk space
 
-`dk space [NAME | create NAME | rename OLD NEW | rm NAME | restore NAME | claim NAME] [--archived]`
+`dk space [NAME | create NAME | rename OLD NEW | archive NAME | unarchive NAME | claim NAME] [--archived]`
 
-List active spaces or inspect private storage with `--personal`. Writes can create spaces. Archive with rm, recover with restore or claim an unmapped folder by original name.
+List active spaces or inspect private storage with `--personal`. Writes can create spaces. Archive with archive, recover with unarchive or claim an unmapped folder by original name.
 
 ## dk stats
 
@@ -232,7 +232,7 @@ review:
   keep_history: true
 ```
 
-- Smart applies to new notes, revisions, imports and sync. `detect_sensitive` checks for likely credentials, email addresses and similar values. Detection can miss data or flag safe text. It performs no redaction. `detect_conflict` checks for different bodies under the same case-folded, whitespace-normalized title in one space. Semantic contradictions can go undetected.
+- Smart applies to new notes, revisions, imports and sync. `detect_sensitive` controls whether findings require review. Scanning and masking remain active even when it is off. `detect_conflict` checks for different bodies under the same case-folded, whitespace-normalized title in one space. Semantic contradictions can go undetected.
 - `dk config review.required_tags '["review-required","critical"]'` replaces the review tag list. Matching ignores case and an initial `#`. Protected tags apply independently. Resubmissions after rejection and automated edits to human-maintained notes or notes from another source require review. Unknown legacy authorship counts as human-maintained.
 - Auto includes flagged content. Use it only with trusted writers. All modes enforce revision and pending draft checks. Outbound grants and sensitive data protection still apply. Publication follows the separate embedding policy. Authorized notes published by `import --embed` may be sent immediately.
 - Inspect `status`, `review_mode`, `review_reason`, `review_required` and `next_action`. Smart and auto reuse receipts for identical submissions. For imports and sync inspect individual `items`. Previews, failures and missing inputs have no publication receipt.
@@ -258,21 +258,43 @@ List drafts. For an ID or --batch, enter publish, reject REASON or quit. Other i
 
 Propose a revision while preserving the published version or update a draft.
 
-## dk rm
+## dk archive
 
-`dk rm ID [--restore] [--revision REV] [--yes]`
+`dk archive ID` · `dk list --archived` · `dk show ID --archived` · `dk unarchive ID`
 
-Move to trash or restore. Noninteractive confirmation requires a full ID and revision.
+Resolve pending drafts first. Noninteractive archive and unarchive require a full ID and revision with `--yes --revision REV`. Archiving removes search entries and revokes remote permissions. Unarchiving retains the ID and history without restoring grants. Existing archived notes are available in place. Use `archived_notes` for counts.
+
+## dk delete
+
+`dk delete ID --dry-run [--json]` previews the archived revision, history count and same-space references. To proceed, run `dk delete ID` in a terminal and retype the full ID. No unattended confirmation, MCP deletion or space purge. This deletes local history and derived data. Other documents, backups and source files survive. Sync can import a surviving file again. After interrupted cleanup, preview and confirm again.
+
+## dk issue list
+
+`dk issue list [-s SPACE] [--kind conflict|superseded|due|missing|source_changed|changed|unknown]`
+
+Smart holds a conflicting low-risk submission for review (`fact_conflict`). Rules compare explicit retry counts, review modes and simple numeric, Boolean or mode settings within one space and environment. They cannot establish arbitrary semantic contradictions. Published conflicts stay searchable with warnings. Context excludes both sides, including pinned notes. Scope-wide `excluded` counts may overlap. Run `dk sync` to detect missing or changed tracked files. A preview does not change validity.
+
+## dk supersede
+
+`dk supersede OLD NEW [--revision REV --new-revision REV]` retires OLD in favor of a published document in the same space. The relationship survives edits. Archiving or deleting NEW does not reactivate OLD. Use `dk supersede OLD --undo` to reverse it.
+
+## dk verify
+
+`dk verify ID --review-after YYYY-MM-DD --reason TEXT [--revision REV]` records local evidence and a future UTC review date (`next_review`) for the exact revision, preserving the original `review_after`. It cannot clear conflicts, supersession or source changes.
 
 ## dk ls
 
-`dk ls [SPACE...] [--draft | --stale | --trash] [--limit N] [--offset N] [--full-id]`
+Use `dk list -s web` for one space. `-s` is short for `--space`.
+
+`dk ls [SPACE...] [--draft | --stale | --archived] [--limit N] [--offset N] [--full-id]`
 
 List published notes with scope hints on empty results. Sort with `--sort updated` or `--sort title`.
 
 ## dk show
 
-`dk show ID [--raw | --links | --meta | --draft]`
+Use `dk show ID --meta` to inspect matches or add `--json` for `data.sensitivity`. For a draft include `--draft`. Each finding gives the field, type and zero-based Unicode code point range `[start,end)` in the original field. Metadata can itself contain private text. Keep the output local.
+
+`dk show ID [--raw | --links | --meta | --draft | --archived]`
 
 Read formatted Markdown, raw text, links, metadata or a draft.
 
@@ -286,7 +308,7 @@ With `--explain`, a requested mode of `smart` and an actual mode of `keyword` me
 
 `dk search QUERY [SPACE...] [--cache] [--auto | --smart | --mode keyword|vector|hybrid|rerank|auto|smart | --use-policy] [--limit N]`
 
-Use `--tags sensitive` to keep a note out of remote embedding and reranking, even with a grant. Local searches still find it. All retrieval modes check queries, note titles and full bodies for likely credentials and personal identifiers. Matching text stays local without redaction. Detection can miss sensitive material. Use `--keyword` for a confidential query.
+Use `--tags sensitive` to keep a note out of remote embedding and reranking, even with a grant. Local searches still find it. Queries with detected sensitive values stay local. Remote requests for authorized notes use masked content. Detection can miss sensitive material. Use `--keyword` for a confidential query.
 
 New libraries start with keyword search. Shortcuts are `--keyword`, `--vector`, `--hybrid` and `--rerank`. Rerank includes hybrid. Remote modes allow sending the query and reranking uses separately authorized snippets only. Check actual mode and warnings.
 

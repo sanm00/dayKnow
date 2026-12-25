@@ -9,8 +9,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/sanm00/dayKnow/internal/config"
-	"github.com/sanm00/dayKnow/internal/project"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,6 +17,9 @@ import (
 
 	_ "github.com/ncruces/go-sqlite3/driver"
 	_ "github.com/ncruces/go-sqlite3/embed"
+	"github.com/sanm00/dayKnow/internal/config"
+	"github.com/sanm00/dayKnow/internal/privacy"
+
 	"gopkg.in/yaml.v3"
 )
 
@@ -38,6 +39,9 @@ type Options struct {
 	IncludeDefault, IncludePersonal, AllSpaces bool
 }
 type Store struct {
+	scans       *privacy.Cache
+	facts       *claimCache
+	agentRead   bool
 	catalogOnly bool // never register a missing space from an agent request
 	merged      bool // the hub's all-space view remains read-only even in an empty library
 	background  *indexQueue
@@ -95,11 +99,19 @@ func (n *Note) setStatus(status string) {
 }
 
 type Note struct {
-	Action     string `yaml:"-" json:"action,omitempty"`
-	ReviewInfo `yaml:",inline"`
-	Origin     string `yaml:"origin,omitempty" json:"origin,omitempty"`
-	Space      string `yaml:"-" json:"space,omitempty"`
-	owner      string
+	VerificationReason string          `yaml:"-" json:"verification_reason,omitempty"`
+	Issues             []string        `yaml:"-" json:"issues,omitempty"`
+	Conflicts          []string        `yaml:"-" json:"conflicts,omitempty"`
+	SupersededBy       string          `yaml:"-" json:"superseded_by,omitempty"`
+	NextReview         string          `yaml:"-" json:"next_review,omitempty"`
+	VerifiedAt         string          `yaml:"-" json:"verified_at,omitempty"`
+	Sensitivity        *privacy.Report `yaml:"-" json:"sensitivity,omitempty"`
+	Redacted           bool            `yaml:"-" json:"redacted,omitempty"`
+	Action             string          `yaml:"-" json:"action,omitempty"`
+	ReviewInfo         `yaml:",inline"`
+	Origin             string `yaml:"origin,omitempty" json:"origin,omitempty"`
+	Space              string `yaml:"-" json:"space,omitempty"`
+	owner              string
 
 	Source     string `yaml:"source,omitempty" json:"source,omitempty"`
 	SourceKey  string `yaml:"source_key,omitempty" json:"-"`
@@ -132,7 +144,7 @@ func openLibrary(ctx context.Context, o Options, init bool) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{home: home, catalogOnly: o.RequireRegistered, background: newIndexQueue()}
+	s := &Store{scans: new(privacy.Cache), facts: new(claimCache), home: home, catalogOnly: o.RequireRegistered, background: newIndexQueue()}
 	if err := s.selectSpaces(ctx, o); err != nil {
 		return nil, err
 	}
@@ -283,7 +295,7 @@ func (s *Store) propose(ctx context.Context, p Proposal, once bool, origin strin
 			}
 			if prior := matches.duplicate; prior != nil {
 				// Never echo unrelated fields or the stored body of a pending draft.
-				n.ID, n.Revision, n.Status, n.Space = prior.ID, prior.Revision, prior.Status, prior.Space
+				n.ID, n.Revision, n.Status, n.Space, n.owner = prior.ID, prior.Revision, prior.Status, prior.Space, prior.owner
 				n.ReviewInfo, n.Origin, n.Action = prior.ReviewInfo, prior.Origin, "duplicate"
 				return nil
 			}
@@ -291,7 +303,7 @@ func (s *Store) propose(ctx context.Context, p Proposal, once bool, origin strin
 		var previous *Note
 		if policy.Mode == "smart" && policy.DetectConflict && policy.KeepHistory && matches.unique != nil {
 			candidate := matches.unique
-			if canExtend(*candidate, n) {
+			if canExtend(*candidate, n) && (origin != "agent" || !AgentNote(*candidate).Redacted) {
 				s.fresh(ctx, candidate)
 				if candidate.Freshness == "current" {
 					n.ID, n.Base = candidate.ID, candidate.Revision
@@ -336,6 +348,9 @@ func (s *Store) read(dir, key, id string) (Note, error) {
 	rev := hash(b)
 	if !draft {
 		receipt, e := os.ReadFile(s.path("approvals", key, id))
+		if dir == archiveDir && errors.Is(e, os.ErrNotExist) {
+			receipt, e = os.ReadFile(s.path("deleting", key, id))
+		}
 		if e != nil {
 			return Note{}, e
 		}
@@ -359,8 +374,8 @@ func (s *Store) decodeNote(dir, key, id string, b []byte, rev string) (Note, err
 	switch {
 	case dir == "drafts":
 		n.setStatus("draft")
-	case dir == "trash":
-		n.setStatus("trash")
+	case dir == archiveDir:
+		n.setStatus("archived")
 	default:
 		n.setStatus("published")
 	}
@@ -375,6 +390,18 @@ func (s *Store) List(ctx context.Context, scope string, draft bool) ([]Note, err
 	return s.list(ctx, scope, dir)
 }
 func (s *Store) list(ctx context.Context, scope, dir string) ([]Note, error) {
+	notes, err := s.rawList(ctx, scope, dir)
+	if s.agentRead {
+		for i := range notes {
+			notes[i] = s.visible(notes[i])
+		}
+	}
+	return notes, err
+}
+
+// Only compare verified metadata here. No excerpts or returned agent data.
+func (s *Store) rawList(ctx context.Context, scope, dir string) ([]Note, error) {
+	ctx = withValidity(ctx)
 	keys, err := s.scopes(scope)
 	if err != nil {
 		return nil, err
@@ -382,6 +409,9 @@ func (s *Store) list(ctx context.Context, scope, dir string) ([]Note, error) {
 	out := []Note{}
 	for _, k := range keys {
 		err := s.visitNotes(ctx, k, dir, func(n Note) bool {
+			if !s.agentRead {
+				s.scan(&n)
+			}
 			s.fresh(ctx, &n)
 			out = append(out, n)
 			return true
@@ -427,6 +457,14 @@ func (s *Store) visitNotes(ctx context.Context, k, dir string, visit func(Note) 
 }
 
 func (s *Store) Get(ctx context.Context, id, scope string) (Note, error) {
+	n, err := s.rawGet(ctx, id, scope)
+	if err != nil {
+		return Note{}, err
+	}
+	return s.visible(n), nil
+}
+
+func (s *Store) rawGet(ctx context.Context, id, scope string) (Note, error) {
 	keys, err := s.scopes(scope)
 	if err != nil {
 		return Note{}, err
@@ -440,17 +478,12 @@ func (s *Store) Get(ctx context.Context, id, scope string) (Note, error) {
 			continue
 		}
 		if e == nil {
+			if !s.agentRead {
+				s.scan(&n)
+			}
 			s.fresh(ctx, &n)
 		}
 		return n, e
 	}
 	return Note{}, ErrNotFound
-}
-
-func (s *Store) fresh(ctx context.Context, n *Note) {
-	commit := n.Commit
-	if n.Scope != "project" {
-		commit = ""
-	}
-	n.Freshness = project.Freshness(ctx, s.targets[n.owner].dir, n.ReviewAfter, commit, n.Files)
 }

@@ -54,9 +54,21 @@ func (c *cli) showNote(n store.Note) error {
 	fmt.Printf("%s · %s · %s\n%s\n", safe(location(n)), safe(n.Source), n.ID, safe(n.Title))
 	if !c.quiet {
 		fmt.Println(c.receiptLabel(n.Status, &n.ReviewInfo))
+		printIssues(n)
 		c.reviewHint(n)
+		if r := n.Sensitivity; r != nil && r.HasSensitive {
+			fmt.Printf(c.label("检测到 %d 处敏感信息，Agent 读取时自动脱敏\n", "Detected %d sensitive values, masked for agents\n"), len(r.Findings))
+			if c.meta {
+				for _, v := range r.Findings {
+					fmt.Printf("  %s  %s [%d,%d)\n", v.Type, v.Field, v.Start, v.End)
+				}
+			}
+		}
 	}
 	if c.meta {
+		if n.VerifiedAt != "" {
+			fmt.Printf("复核 %s · %s · %s\n", safe(n.VerifiedAt), safe(n.NextReview), safe(n.VerificationReason))
+		}
 		fmt.Printf("版本 %s · %s · %s · %s\n", n.Revision, safe(n.Type), safe(n.Freshness), safe(strings.Join(n.Tags, ", ")))
 		return nil
 	}
@@ -299,6 +311,7 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 			source += c.label(" · 调用示例 ", " · Example for ") + h.ExampleFor
 		}
 		fmt.Printf("\n%d. %s  [%s]\n   %s\n   %s\n", c.offset+i+1, mark(safe(h.Title)), c.noteID(h.Note), mark(safe(source)), mark(safe(strings.Join(strings.Fields(h.Snippet), " "))))
+		printIssues(h.Note)
 		if c.explain {
 			names := map[string]string{"title": "标题", "section": "章节", "tags": "标签", "body": "正文", "no_literal_match": "无字面匹配"}
 			var labels []string
@@ -372,8 +385,8 @@ func (c *cli) reviewLabel(status string) string {
 		return c.label("已驳回，需修改后重新送审", "Rejected, revise and resubmit")
 	case "published":
 		return c.label("已发布，无需审批", "Published, no review needed")
-	case "trash":
-		return c.label("已移入回收站", "In trash")
+	case "archived":
+		return c.label("已归档", "Archived")
 	}
 	return safe(status)
 }
@@ -395,7 +408,7 @@ func (c *cli) reviewHint(n store.Note) {
 
 func (c *cli) receiptLabel(status string, info *store.ReviewInfo) string {
 	label := c.reviewLabel(status)
-	if info == nil || info.ReviewMode == "" || status == "rejected" || status == "trash" {
+	if info == nil || info.ReviewMode == "" || status == "rejected" || status == "archived" {
 		return label
 	}
 	detail := info.ReviewReason
@@ -407,6 +420,8 @@ func (c *cli) receiptLabel(status string, info *store.ReviewInfo) string {
 			detail = "受保护标签"
 		case "required_tag":
 			detail = "标签要求审核"
+		case "fact_conflict":
+			detail = "同一空间存在相互矛盾的规则"
 		case "title_conflict":
 			detail = "同标题内容冲突"
 		case "maintained_note":

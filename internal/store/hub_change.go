@@ -22,7 +22,7 @@ type SpaceChange struct {
 }
 
 func newHubName(name string) bool {
-	return named(name) && hubSelector(name) == name && !strings.ContainsAny(name, "\\:") && len(name) <= 255
+	return named(name) && !isSpaceAlias(name) && hubSelector(name) == name && !strings.ContainsAny(name, "\\:") && len(name) <= 255
 }
 
 func (s *Store) ChangeHubSpace(ctx context.Context, action, space, revision, next string) (SpaceChange, error) {
@@ -59,7 +59,7 @@ func (s *Store) ChangeHubSpace(ctx context.Context, action, space, revision, nex
 
 // A lost catalog must not let create_space adopt old notes or outbound grants.
 func (s *Store) checkUnusedOwner(key string) error {
-	for _, dir := range []string{"notes", "drafts", "approvals", "trash", "grants", "imports", "sync", "history"} {
+	for _, dir := range []string{"notes", "drafts", "approvals", "deleting", archiveDir, "grants", "imports", "sync", "history"} {
 		_, err := os.Lstat(filepath.Join(s.home, dir, key))
 		if err == nil {
 			return fmt.Errorf("%w: unregistered data requires CLI review", ErrConflict)

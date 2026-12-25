@@ -84,11 +84,20 @@ func (s *Store) publishing(ctx context.Context, fn func(*Store) error) error {
 	return err
 }
 
+// Apply freshness and tag restrictions before enqueueing. Detection affects
+// review, while authorized indexing always uses masked chunks.
+func indexEligible(n Note, cfg config.Config) bool {
+	if cfg.Index.Embedding.Mode == "auto" {
+		return true
+	}
+	return n.Freshness == "current" && tagRisk(cfg.Review, n.Tags) == ""
+}
+
 func (s *Store) automaticAllowed(n Note, cfg config.Config) bool {
 	mode := cfg.Index.Embedding.Mode
 	return cfg.Remote == s.Config.Remote && mode != "manual" &&
 		s.spaceGrant(n.owner) == s.publication.grant &&
-		(mode == "auto" || n.Freshness == "current" && risk(cfg.Review, n) == "")
+		indexEligible(n, cfg)
 }
 
 // Load verified bytes again outside the writer lock. Failures leave the
@@ -122,5 +131,5 @@ func (s *Store) WillEmbed(n Note) bool {
 	mode := s.Config.Index.Embedding.Mode
 	return n.Status == "draft" && mode != "manual" && s.Config.Remote.Enabled &&
 		s.spaceGrant(n.owner) != "" && s.permitted(n, "embed") &&
-		(mode == "auto" || n.Freshness == "current" && risk(s.Config.Review, n) == "")
+		indexEligible(n, s.Config)
 }

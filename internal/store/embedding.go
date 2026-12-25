@@ -59,9 +59,9 @@ func (s *Store) SetSpaceGrant(ctx context.Context, purpose string, revoke bool) 
 	})
 }
 
-// Only scan the full record if a grant would otherwise allow sending it.
+// A protected tag forbids sending even a masked excerpt.
 func (s *Store) permitted(n Note, purpose string) bool {
-	return s.hasGrant(n, purpose) && !protectedNote(n)
+	return s.hasGrant(n, purpose) && !search.ProtectedTags(n.Tags)
 }
 
 // A note-level opt-out overrides any space grant, even after a new revision.
@@ -154,12 +154,12 @@ func (s *Store) progress(ctx context.Context) (EmbeddingStats, error) {
 			continue
 		}
 		hashes := map[string]bool{}
-		for _, chunk := range search.Chunks(n.Content) {
+		for _, chunk := range remoteChunks(n) {
 			hashes[hash([]byte(chunk))] = true
 		}
 		r.Total += len(hashes)
 		rows, err := s.db.QueryContext(ctx, `SELECT chunk,0 FROM vectors WHERE owner=?1 AND space=?2 AND id=?3 AND revision=?4
- UNION ALL SELECT chunk,1 FROM failed_chunks WHERE owner=?1 AND space=?2 AND id=?3 AND revision=?4`, k, s.space("embed"), n.ID, n.Revision)
+ UNION ALL SELECT chunk,1 FROM failed_chunks WHERE owner=?1 AND space=?2 AND id=?3 AND revision=?4`, k, s.vectorSpace(), n.ID, n.Revision)
 		if err != nil {
 			return r, err
 		}

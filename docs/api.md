@@ -4,6 +4,10 @@
 
 ## Go
 
+MCP 与 SDK 的笔记读取和提交回执默认脱敏。看到 `redacted=true` 表示命中的值已被 `[EMAIL]` 等占位符替换。请勿把展示内容当成完整原文提交。Agent 整篇修订已脱敏的笔记会返回 `ErrRedacted`，需由用户本地编辑。引用仍使用原 ID 和修订。[脱敏规则](remote.md#自动脱敏)。
+
+空间名命中规则时，统一入口和固定连接均返回稳定别名。统一入口请照抄 `list_spaces` 的 `space`，核验引用时原样传回 `source`。本地 CLI 和固定连接启动参数仍用原名。别名不授予权限。重命名、归档或恢复前重新获取当前选择值与修订。Agent 无法用占位符或被隐藏的原值筛选任务和标签。
+
 将 `github.com/sanm00/dayKnow` 导入为 `dk`。Go 模块路径区分大小写。目标版本发布 Git 标签前可用本地 Go workspace。[DevFlow 示例](../examples/devflow/context.go)会随测试编译。
 
 ```go
@@ -88,7 +92,7 @@ search 返回数组，show 和 review ID 返回单篇笔记，review 和 ls 返�
 
 YAML 文件头保存 id、title、type 和可选的 tags、task、commit、files、review_after、pinned、updated_at、base_revision、rejection、origin、review_mode、review_reason。归属取自父目录。revision 为原始文件字节的 SHA-256。导入的文件整体作为正文，原有文件头不能授予权限。approvals 中的审核记录绑定获批版本。
 
-驳回时保留理由，可修改后重新提交。发布修订默认归档上一版本，可用 `dk history ID` 核对。回收站保留笔记和审核记录，清除远程授权，可恢复。磁盘出错后重建索引。摘要不符的笔记不参与搜索。请恢复可信备份或导入新草稿，避免手改审核记录。
+驳回时保留理由，可修改后重新提交。发布修订默认归档上一版本，可用 `dk history ID` 核对。归档保留笔记和审核记录，撤销远程授权。只有交互式 CLI 可以永久删除已归档文档。磁盘出错后重建索引。摘要不符的笔记不参与搜索。请恢复可信备份或导入新草稿，避免手改审核记录。
 
 ## MCP
 
@@ -139,7 +143,9 @@ if err != nil {
 
 MCP 默认仅本地检索。只有用户允许外发任务查询时，才用 `dk mcp -space web --allow-hybrid` 启动，并在 `get_context` 或 `search_knowledge` 中传 `hybrid: true`。重排还需启动时加 `--allow-rerank` 且调用时传 `rerank: true`。仅已授权片段可参与重排。服务端拒绝超出启动权限的请求。
 
-`search_knowledge` 使用关键词模式时返回数组，混合模式返回 `mode/items/warnings`。Smart 还会返回 `decision`，即使本次实际使用 `keyword` 也一样。SDK 可调用 `Client.Hybrid` 或使用以下上下文选项。
+v1.4.0 所有 MCP 工具的成功结果均声明对象输出。对 `list_spaces`、`list_knowledge` 和 `search_knowledge`，从 `structuredContent.items` 读取列表，空列表返回 `{"items":[]}`。搜索还提供 `mode`，可能附带 `warnings` 和 Smart 的 `decision`。原来直接读取 v1.3.0 数组的客户端需迁移。引用搜索命中前检查 `issues`、`conflicts` 和 `superseded_by`。`get_context` 自动排除非当前文档，`excluded` 按原因统计整个筛选范围。
+
+SDK 可调用 `Client.Hybrid` 或使用以下上下文选项。
 
 ```go
 brief, err := client.BuildContext(ctx, dk.ContextOptions{

@@ -143,3 +143,11 @@ Run at the repository root. The temporary suite rejects real libraries, remote c
 - Any result for one of the 24 [negative queries](../scripts/benchmark/synthetic.go) counts as a false positive. V7.Missed and V7.FalsePositives use separate one-based case numbers. A higher false positive rate fails the quality check. Use the same size, queries and K for comparison.
 - Latency and allocation metrics cover the 312 positive queries. AllocBytesPerQuery uses the Go runtime total allocation delta. Peak memory may differ. RebuildMS measures only the FTS rebuild. The suite makes no model requests.
 - CI runs `TestSyntheticRegression` in the normal Go tests. With 100 notes and K=10, Guided requires Recall ≥ 0.95, MRR ≥ 0.90, Top1 ≥ 0.85 and a false positive rate ≤ 0.125. These synthetic regression checks do not predict quality on private libraries.
+
+## Privacy acceptance
+
+Run `make check-privacy` with temporary libraries, synthetic fixtures and simulated model responses. No API key is needed. Regular CI also covers the suite through Go tests and the MCP smoke test.
+
+The [shared dataset](../internal/privacy/testdata/acceptance.json) contains 21 positive and 7 negative examples. Every example has an exact expected output. Positive examples also specify a type. All cases must pass. False positives, misses, residual values, incorrect offsets and lost expected context fail the suite. Go checks Unicode code point ranges and actual embedding and reranking request text. MCP processes verify receipts, hub and fixed reads, and citations.
+
+Regression tests also cover chunk boundaries, truncation, local-only queries, protected tags and revocation, space aliases, stale revisions, false relations, draft conflicts and mixed-version index repair. Live Codex sessions and provider billing reconciliation are separate checks.

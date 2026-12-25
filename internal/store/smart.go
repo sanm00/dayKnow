@@ -112,7 +112,7 @@ func (s *Store) Smart(ctx context.Context, o SearchOptions, policy SmartPolicy) 
 		first := hits[0]
 		n, err := s.load(first.owner, first.ID, false)
 		if err == nil && n.Revision == first.Revision {
-			if name, line := search.LinkedExample(n.Content, first.Snippet); line != "" {
+			if name, line := search.LinkedExample(s.visible(n).Content, first.Snippet); line != "" {
 				result.Items = append(result.Items, Hit{Note: first.Note, Snippet: line, ExampleFor: name})
 			}
 		}

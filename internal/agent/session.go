@@ -2,12 +2,14 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 	dk "github.com/sanm00/dayKnow"
+	"github.com/sanm00/dayKnow/internal/privacy"
 )
 
 type Permissions struct {
@@ -91,7 +93,13 @@ func (s *session) add(name, desc string, fn handler, opts ...mcp.ToolOption) {
 }
 
 func (s *session) register(name, desc string, fn func(context.Context, request) (any, error), opts ...mcp.ToolOption) {
-	tool := mcp.NewTool(name, append(opts, mcp.WithDescription(desc))...)
+	// MCP structuredContent is a record, even for empty collections.
+	schema := `{"type":"object","additionalProperties":true}`
+	switch name {
+	case "list_spaces", "list_knowledge", "search_knowledge":
+		schema = `{"type":"object","required":["items"],"properties":{"items":{"type":"array","items":{"type":"object"}}},"additionalProperties":true}`
+	}
+	tool := mcp.NewTool(name, append(opts, mcp.WithDescription(desc), mcp.WithRawOutputSchema([]byte(schema)))...)
 	s.srv.AddTool(tool, func(ctx context.Context, r request) (*mcp.CallToolResult, error) {
 		if s.Hub {
 			if r.GetRawArguments() != nil && r.GetArguments() == nil {
@@ -107,7 +115,15 @@ func (s *session) register(name, desc string, fn func(context.Context, request) 
 		}
 		v, err := fn(ctx, r)
 		if err != nil {
-			return mcp.NewToolResultError(err.Error()), nil
+			if errors.Is(err, dk.ErrRedacted) {
+				return mcp.NewToolResultError(dk.ErrRedacted.Error()), nil
+			}
+			var pe *os.PathError
+			if errors.As(err, &pe) {
+				return mcp.NewToolResultError("local storage error"), nil
+			}
+			message, _ := privacy.Field("error", err.Error())
+			return mcp.NewToolResultError(message), nil
 		}
 		return mcp.NewToolResultJSON(v)
 	})
