@@ -22,7 +22,7 @@
 | `dk search SQLite --default --personal` | 默认库和私人库 |
 | `dk search SQLite --global --personal` | 全局范围加私人库 |
 
-普通浏览跨空间，写入单一空间。工作目录不会自动选择项目。`--space` 与 `-space` 等效，可重复，名称区分大小写，也可显式传 Git 路径。
+普通浏览跨空间，写入单一空间。项目绑定仅用于新增笔记。`--space` 与 `-space` 等效，可重复，名称区分大小写，也可显式传 Git 路径。
 
 ```sh
 dk ls
@@ -34,7 +34,7 @@ dk search "SQLite" --global --personal
 
 `--default` 仅默认库，`--personal` 仅私人库。`--global` 是默认库与所有活动命名空间的并集，排除归档、未认领目录和仅按 Git 路径访问的空间。它只可叠加 `--personal`。指定任意范围即替换隐式范围。写入拒绝全局及多目标。
 
-默认全局：`dk`、`ls`（别名 `list`）、`context`、`search`、`show`、`review`、`stats`、`status`。`edit`, `archive`, `unarchive`, `delete`, `verify`, `supersede` 按唯一 ID 定位原空间。默认单库：`new`、`add`、`import`、`index`、`doctor`、`export`。v1.3.0 `mcp` 默认启动统一知识中心。个人知识必须显式选择。整库备份是例外。
+默认全局：`dk`、`ls`（别名 `list`）、`context`、`search`、`show`、`review`、`stats`、`status`。`edit`, `archive`, `unarchive`, `delete`, `verify`, `supersede` 按唯一 ID 定位原空间。默认单库：`import`、`index`、`doctor`、`export`。v1.3.0 `mcp` 默认启动统一知识中心。个人知识必须显式选择。整库备份是例外。
 
 ## 通用参数与输出
 
@@ -54,7 +54,16 @@ JSON 信封包含 `schema_version`、`ok`、`data` 和 `warnings`，失败检查
 
 `dk [SPACE...]`
 
-终端中打开 TUI，宽屏并排显示空间、结果与预览，窄屏上下排列。`/` 实时搜索，↑↓ 选择，Enter 切换详情，PgUp/PgDn 翻页。`g` 全局、`d` 默认、`s` 私人、`p` 选择命名空间或 Git 路径。`t` 查看全库用量，`i` 诊断，`u` 更新当前范围索引。Tab 切换草稿，在详情按 a 并输入 publish 批准，按 r 输入驳回原因。q 退出。非交互显示帮助。
+终端中打开 TUI，非交互显示帮助。80 列起并排显示结果和预览，窄屏上下排列，列表下只保留简短预览，Enter 进入全屏。默认范围和归属与 `dk ls` 一致，包含归属未确认的旧记录。审核列表始终包含所选空间的所有归属。
+
+| 操作 | 按键和行为 |
+| --- | --- |
+| 搜索与阅读 | `/` 本地实时搜索，支持中文粘贴、←→ 编辑、Ctrl+U 清空。↑↓ 或列表中的 j/k 选择，Enter 打开详情，PgUp/PgDn 翻页，Home/End 到首尾。Esc 取消输入、退出详情或清除已提交的搜索。草稿和归档按标题及正文子串匹配。 |
+| 范围 | `p` 输入空间名筛选，↑↓ 选中后按 Enter，也可输入 Git 路径。切换后保留检索词，Esc 取消。单键 `g` 全局、`d` 默认、`s` 私人。`o` 在我的、Agent、全部归属间切换。 |
+| 新增与编辑 | `n` 预选项目绑定，未绑定时手动选择。确认页可用 `o` 切换新文档归属，默认归用户。Enter 启动 `$EDITOR`，未设置时使用 vi。首行作为标题，保存退出后按审核策略提交。空白或未修改则取消。`e` 编辑正文，保留原空间和归属。`h` 查看已发布文档的修订记录。已授权的项目发布后可能自动向量化。 |
+| 审核 | Tab 切换草稿。Enter 查看审核原因、修订差异与向量化提示，`v` 切换完整修订稿。详情中按 `a` 输入 `publish` 批准，按 `r` 输入理由驳回。已驳回的草稿用 `e` 修订重提。 |
+| 归档 | 知识列表按 `a` 输入 `yes` 归档。`A` 打开归档列表，`r` 输入 `yes` 恢复。归档详情中按大写 `D` 核对影响，输入完整文档 ID 才会永久删除。操作不可撤销。 |
+| 工具 | `?` 帮助，`:` 命令菜单，Ctrl+R 刷新，`t` 查看全库用量，`i` 诊断，`u` 更新当前范围索引，`q` 退出。 |
 
 `SPACE` 表示一个实际目标，`SPACE...` 表示可组合读取的范围。
 
@@ -125,7 +134,7 @@ agent:
 
 ## dk status
 
-`dk status [SPACE...]`
+`dk status [--project] [--json]`
 
 查看已发布、草稿、索引和向量进度。远程启用仅表示配置。
 
@@ -137,9 +146,13 @@ agent:
 
 ## dk space
 
-`dk space [NAME | create NAME | rename OLD NEW | archive NAME | unarchive NAME | claim NAME] [--archived]`
+`dk space [NAME | create NAME | rename OLD NEW | archive NAME | unarchive NAME | claim NAME | bind NAME | unbind | migrate common] [--archived]`
 
-无参数列出活动空间。`--personal` 查看私人库。写入可自动创建命名空间。archive 归档，unarchive 恢复，claim 按原名认领旧目录。
+无参数列出活动空间。`--personal` 查看私人库。显式批量导入可登记空间。archive 归档，unarchive 恢复，claim 按原名认领旧目录。
+
+在项目内运行 `dk space bind NAME` 绑定已有项目空间，`dk status --project --json` 检查匹配，`dk space unbind` 解除。Git worktree 共享绑定，嵌套仓库独立。非 Git 项目可绑定目录。绑定仅在本机有效，不随备份迁移。旧库先运行 `dk space migrate common --dry-run`，再运行 `dk space migrate common` 永久移除空的 common。存在数据、授权、同步计划或残留索引时停止。
+
+`new`（别名 `create`）和 `add` 支持 `--owner user|agent`，默认用项目绑定。通用知识用 `-s default` 或 `--default`。缺少目标时需选择已有空间，非交互返回 `space_required`。`ls`、`search` 默认显示用户和归属未确认的记录，`context` 默认包含全部归属。显式筛选用 `--owner user|agent|all`。修订保留原归属。`--agent` 仅标记提交渠道。
 
 ## dk stats
 

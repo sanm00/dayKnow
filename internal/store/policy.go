@@ -32,7 +32,7 @@ func (s *Store) currentConfig() (config.Config, error) {
 }
 
 func sameProposal(a, b Proposal) bool {
-	return a.Title == b.Title && a.Type == b.Type && a.Scope == b.Scope && a.Content == b.Content &&
+	return a.Owner == b.Owner && a.Title == b.Title && a.Type == b.Type && a.Scope == b.Scope && a.Content == b.Content &&
 		a.Task == b.Task && a.Commit == b.Commit && a.ReviewAfter == b.ReviewAfter && a.Pinned == b.Pinned &&
 		slices.Equal(a.Tags, b.Tags) && slices.Equal(a.Files, b.Files)
 }

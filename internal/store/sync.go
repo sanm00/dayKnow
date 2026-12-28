@@ -58,6 +58,7 @@ func SyncFiles(ctx context.Context, opts Options, dry bool) ([]SyncResult, error
 }
 
 type CopyInfo struct {
+	Owner    string `json:"owner"`
 	Location string `json:"location"`
 	ID       string `json:"id"`
 	Title    string `json:"title"`
@@ -76,7 +77,7 @@ func (s *Store) Duplicates(ctx context.Context) ([][]CopyInfo, error) {
 		if loc == "global" {
 			loc = "default"
 		}
-		groups[digest] = append(groups[digest], CopyInfo{loc, n.ID, n.Title, n.Source})
+		groups[digest] = append(groups[digest], CopyInfo{n.Owner, loc, n.ID, n.Title, n.Source})
 	}
 	out := [][]CopyInfo{}
 	for _, key := range slices.Sorted(maps.Keys(groups)) {

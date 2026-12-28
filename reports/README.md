@@ -1,6 +1,6 @@
 # DayKnow 离线检索验收
 
-Go 1.25.0 · macOS arm64 · 临时库 · [使用手册](../docs/benchmark.md) · [审核策略复验](review.md)
+Go 1.25.0 · macOS arm64 · 临时库 · [使用手册](../docs/benchmark.md) · [审核策略复验](review.md) · [1.5.0 项目与归属复验](ownership.md) · [TUI 复验](tui.md)
 
 ## 重构前后对照
 

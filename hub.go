@@ -49,3 +49,18 @@ func (h *Hub) ArchivedSpaces(ctx context.Context) ([]HubSpace, error) {
 func (h *Hub) ChangeSpace(ctx context.Context, action, space, revision, newName string) (SpaceChange, error) {
 	return h.root.ChangeHubSpace(ctx, action, space, revision, newName)
 }
+
+// SuggestedSpace resolves only an opaque local binding key, never a client path.
+func (h *Hub) SuggestedSpace(key string) (string, error) {
+	return h.root.SuggestedSpace(key)
+}
+
+// CheckedView pins a named-space revision and an optional project binding
+// through the write transaction. No scope expansion on mismatch.
+func (h *Hub) CheckedView(ctx context.Context, space, revision, key string) (*Client, error) {
+	v, err := h.root.CheckedView(ctx, space, revision, key)
+	if err != nil {
+		return nil, err
+	}
+	return &Client{s: v, borrowed: true}, nil
+}

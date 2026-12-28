@@ -104,6 +104,7 @@ with tempfile.TemporaryDirectory() as home:
         failure = subprocess.run([binary, *flags, "--json"], capture_output=True,
                                  text=True, timeout=15)
         assert failure.returncode and not json.loads(failure.stdout)["ok"]
+    run("space", "create", "first")
     draft = run("new", "Test", "-space", "first", "--file", "-", body="test")
     assert draft["review_required"] is True and draft["next_action"] == "await_human_review"
     run("-space", "first", "edit", draft["id"], "--draft", "--file", "-", body="updated")
@@ -273,10 +274,10 @@ with tempfile.TemporaryDirectory() as home:
     proposed = run("edit", first["id"], "--agent", "--file", "-", body="# Orange\nagent change")
     assert proposed["review_reason"] == "maintained_note" and proposed["review_required"]
     assert run("show", first["id"])["revision"] == restored["revision"]
-    flagged = run("add", "-", "--tags", "critical", body="# Flagged\nsynthetic")
+    flagged = run("add", "-", "--default", "--tags", "critical", body="# Flagged\nsynthetic")
     assert flagged["review_required"] and flagged["review_reason"] == "required_tag"
     assert run("config", "review.mode", "auto") == "auto"
-    assert run("add", "-", "--tags", "critical", body="# New\nsynthetic")["status"] == "published"
+    assert run("add", "-", "--default", "--tags", "critical", body="# New\nsynthetic")["status"] == "published"
     assert run("review", flagged["id"])["review_required"]
     assert len(run("review")) == 2
     print("Review policy, history and rollback passed")
@@ -291,6 +292,7 @@ with tempfile.TemporaryDirectory() as home:
     assert all(cfg[key] == "smart" for key in ("review.mode", "search.mode", "agent.retrieval"))
     assert cfg["search.smart.auto_rerank"] and not cfg["remote.enabled"]
     assert cfg["display.color"] == "auto" and cfg["agent.tokens"] == 2000
+    run("space", "create", "fixture")
     note = run("add", "-", "-space", "fixture", "--agent", body="# Sample\n" + "文" * 800)
     assert note["status"] == "published"
     brief = run("context", "Sample", "-space", "fixture", "--use-policy", "--tokens", "80")

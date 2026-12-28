@@ -4,440 +4,484 @@ package tui
 import (
 	"context"
 	"fmt"
-	"github.com/sanm00/dayKnow/internal/search"
 	"os"
 	"strings"
-	"unicode"
+	"sync"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/glamour"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/sanm00/dayKnow/internal/store"
 )
 
-const spaceMode = "↑↓ 选择空间或输入名称/路径（留空返回全局）"
+type section int
+
+const (
+	library section = iota
+	review
+	archive
+)
+
+type position struct {
+	query, id, location string
+	cursor, offset      int
+	detail, scrolled    bool
+}
+type editorFunc func(context.Context, string) ([]byte, error)
 
 type model struct {
-	plain, usage                                bool
-	effective                                   string
-	choices                                     []string
-	pick                                        int
-	ctx                                         context.Context
-	db                                          *store.Store
-	opts                                        store.Options
-	notes                                       []store.Note
-	cursor, width, height, offset               int
-	query, entry, mode, scope, message, preview string
-	drafts, detail                              bool
+	ctx           context.Context
+	db            *store.Store
+	opts          store.Options
+	editor        editorFunc
+	plain         bool
+	width, height int
+	project       store.ProjectBinding
+	section       section
+	owner         int
+	position
+	saved                    [3]position
+	before                   position
+	notes                    []store.Note
+	snippets                 map[string]string
+	effective, message       string
+	pending                  int
+	modal                    modal
+	scroll                   int
+	work                     sync.Mutex
+	cancel                   context.CancelFunc
+	seq                      uint64
+	loading, openAfter, busy bool
+	cache                    map[previewKey][]string
+	preview                  []string
+	form                     editForm
+	deletion                 store.DeletePreview
+	fullDraft                bool
+	editBuffer               string
 }
 
-func Run(ctx context.Context, opts store.Options, noColor bool) error {
-	s, e := store.Open(ctx, opts, false)
-	if e != nil {
-		return e
+func Run(ctx context.Context, opts store.Options, noColor bool, editor editorFunc) error {
+	db, err := store.Open(ctx, opts, false)
+	if err != nil {
+		return err
 	}
-	m := &model{plain: noColor || os.Getenv("NO_COLOR") != "" || s.Config.Display.Color == "never", ctx: ctx, db: s, opts: opts, width: 80, height: 24}
-	defer func() { m.db.Close() }()
-	m.inventory()
-	m.reload()
-	_, e = tea.NewProgram(m, tea.WithContext(ctx), tea.WithAltScreen()).Run()
-	return e
+	m := &model{ctx: ctx, db: db, opts: opts, editor: editor, width: 80, height: 24,
+		plain: noColor || os.Getenv("NO_COLOR") != "" || db.Config.Display.Color == "never"}
+	defer func() {
+		m.stopRead()
+		m.work.Lock()
+		defer m.work.Unlock()
+		m.db.Close()
+	}()
+	_, err = tea.NewProgram(m, tea.WithContext(ctx), tea.WithAltScreen()).Run()
+	return err
 }
-func (m *model) Init() tea.Cmd { return nil }
-func clean(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r != '\n' && !unicode.IsPrint(r) {
-			return '�'
-		}
-		return r
-	}, s)
+
+func (m *model) Init() tea.Cmd { return m.load(false) }
+
+var owners = []string{"我的", "Agent", "全部归属"}
+
+func filter(owner int) store.NoteFilter {
+	switch owner {
+	case 0:
+		return store.NoteFilter{Owner: store.OwnerUser, IncludeUnassigned: true}
+	case 1:
+		return store.NoteFilter{Owner: store.OwnerAgent}
+	default:
+		return store.NoteFilter{}
+	}
 }
-func (m *model) reload() {
-	m.cursor = 0
-	m.detail = false
-	m.offset = 0
-	m.notes = nil
-	m.message = ""
-	m.usage = false
-	m.effective = m.query
-	var e error
-	if m.query == "" || m.drafts {
-		m.notes, e = m.db.List(m.ctx, m.scope, m.drafts)
-	} else {
-		var hits []store.Hit
-		hits, _, m.effective, e = m.db.Guided(m.ctx, store.SearchOptions{Scope: m.scope, Query: m.query}, m.db.Config.Search.Typo)
-		if m.effective != m.query {
-			m.message = "本地检索词 · " + m.effective
+
+type result struct {
+	seq       uint64
+	notes     []store.Note
+	snippets  map[string]string
+	effective string
+	pending   int
+	err       error
+}
+
+func (r *result) read(ctx context.Context, db *store.Store, sec section, f store.NoteFilter, query string, refresh bool) error {
+	var drafts []store.Note
+	var err error
+	if refresh || sec == review {
+		drafts, err = db.List(ctx, "", true)
+		if err != nil {
+			return err
 		}
+		r.pending = 0
+		for _, n := range drafts {
+			if n.Status == "draft" {
+				r.pending++
+			}
+		}
+	}
+	switch {
+	case sec == review:
+		r.notes = drafts
+	case sec == archive:
+		r.notes, err = db.ArchivedNotes(ctx, "")
+	case query == "":
+		r.notes, err = db.List(ctx, "", false)
+	default:
+		hits, _, effective, e := db.Guided(ctx, store.SearchOptions{Query: query, Filter: f}, db.Config.Search.Typo)
+		if e != nil {
+			return e
+		}
+		r.effective = effective
+		r.snippets = make(map[string]string)
 		for _, h := range hits {
-			owner, err := m.db.Owner(h.Note)
-			if err != nil {
-				continue
+			one, e := db.Owner(h.Note)
+			if e != nil {
+				return e
 			}
-			n, err := owner.Get(m.ctx, h.ID, h.Scope)
-			if err == nil && n.Revision == h.Revision {
-				m.notes = append(m.notes, n)
+			n, e := one.Get(ctx, h.ID, h.Scope)
+			if e != nil {
+				return e
+			}
+			if n.Revision != h.Revision {
+				return store.ErrConflict
+			}
+			r.notes = append(r.notes, n)
+			r.snippets[n.Revision] = h.Snippet
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if sec != review {
+		r.notes = f.Select(r.notes)
+	}
+	if query != "" {
+		found := r.notes[:0]
+		for _, n := range r.notes {
+			if strings.Contains(strings.ToLower(n.Title+" "+n.Content), strings.ToLower(query)) {
+				found = append(found, n)
 			}
 		}
+		r.notes = found
 	}
-	if e != nil {
-		m.message = e.Error()
-	}
-	m.render()
+	return nil
 }
-func (m *model) render() {
-	m.preview = ""
-	if len(m.notes) == 0 {
+
+func (m *model) stopRead() {
+	if m.cancel != nil {
+		m.cancel()
+		m.cancel = nil
+	}
+	m.seq++
+	m.loading = false
+	m.openAfter = false
+}
+
+// Snapshot all inputs before dispatch. Old reads never change the current
+// selection, even when the terminal is resized or another scope is opened.
+func (m *model) load(debounce bool) tea.Cmd {
+	m.stopRead()
+	ctx, cancel := context.WithCancel(m.ctx)
+	m.cancel = cancel
+	m.loading = true
+	db, sec, f, q := m.db, m.section, filter(m.owner), strings.TrimSpace(m.query)
+	r := result{seq: m.seq, effective: q, pending: m.pending}
+	if !debounce {
+		m.project, _ = db.Project(m.ctx, ".")
+		m.cache = nil
+	}
+	return func() tea.Msg {
+		if debounce {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(110 * time.Millisecond):
+			}
+		}
+		m.work.Lock()
+		defer m.work.Unlock()
+		if ctx.Err() != nil {
+			return nil
+		}
+		r.err = r.read(ctx, db, sec, f, q, !debounce)
+		return r
+	}
+}
+
+func (m *model) accept(r result) {
+	if r.seq != m.seq {
 		return
 	}
+	open := m.openAfter
+	m.stopRead()
+	m.effective, m.pending, m.notes, m.snippets = r.effective, r.pending, r.notes, r.snippets
+	if r.err != nil {
+		m.message = r.err.Error()
+		m.notes = nil
+	}
+	if len(m.notes) == 0 {
+		m.position = position{query: m.query}
+		m.preview = nil
+		return
+	}
+	if m.id != "" {
+		for i, n := range m.notes {
+			if n.ID == m.id && n.Location() == m.location {
+				m.cursor = i
+				break
+			}
+		}
+	}
+	m.cursor = min(max(0, m.cursor), len(m.notes)-1)
 	n := m.notes[m.cursor]
-	width := m.previewWidth()
-	text := n.Content
-	if m.drafts {
-		text = fmt.Sprintf("原文 · %s · %s · %v · pin=%v\n任务 %s · %s · %v · %s\n驳回原因 %s\n%s", n.Title, n.Type, n.Tags, n.Pinned, n.Task, n.Commit, n.Files, n.ReviewAfter, n.Reason, text)
-		if n.Source != "" {
-			text = fmt.Sprintf("导入来源 %q\n%s", n.Source, text)
-		}
-		if n.Base != "" {
-			old, e := m.db.Get(m.ctx, n.ID, n.Scope)
-			if e == nil {
-				text = "已发布 · " + old.Title + "\n" + old.Content + "\n──── 修订稿 ────\n" + text
-			}
-		}
-		if m.db.WillEmbed(n) {
-			text = fmt.Sprintf("发布后自动向量化至 %q · %q\n%s", m.db.Config.Remote.BaseURL, m.db.Config.Remote.Embedding, text)
-		}
-		state := "待人工审批 · 本次内容尚未发布 · " + n.ReviewReason
-		if n.Status == "rejected" {
-			state = "已驳回 · 用 dk edit --draft 修改后重新送审"
-		}
-		m.preview = lipgloss.NewStyle().Width(width).Render(clean(state + "\n" + text))
-	} else if m.plain || !m.db.Config.Display.Markdown {
-		m.preview = lipgloss.NewStyle().Width(width).Render(clean(text))
+	same := m.id == n.ID && m.location == n.Location()
+	if !same {
+		m.offset = 0
+		m.detail = false
+	}
+	m.detail = m.detail || open
+	m.selectNote(!same)
+}
+
+func (m *model) selectNote(jump bool) {
+	n := m.notes[m.cursor]
+	m.id, m.location = n.ID, n.Location()
+	if jump {
+		m.scrolled = false
+	}
+	m.render(jump)
+}
+
+func (m *model) change(sec section) tea.Cmd {
+	m.saved[m.section] = m.position
+	m.section = sec
+	m.position = m.saved[sec]
+	m.fullDraft = false
+	return m.load(false)
+}
+
+func (m *model) switchScope(opts store.Options, selector string) tea.Cmd {
+	m.stopRead()
+	m.work.Lock()
+	defer m.work.Unlock()
+	var next *store.Store
+	var err error
+	if selector != "" {
+		next, err = m.db.HubView(m.ctx, selector)
 	} else {
-		r, e := glamour.NewTermRenderer(glamour.WithStandardStyle("dark"), glamour.WithWordWrap(width-2))
-		if e == nil {
-			m.preview, _ = r.Render(clean(text))
-		}
-		if m.preview == "" {
-			m.preview = clean(text)
-		}
-	}
-}
-func (m *model) submit() {
-	var e error
-	switch m.mode {
-	case spaceMode:
-		opts := m.opts
-		opts.Spaces = nil
-		opts.IncludeDefault = false
-		opts.IncludePersonal = false
-		opts.AllSpaces = m.entry == ""
-		if m.entry != "" {
-			opts.Spaces = []string{m.entry}
-		}
-		var next *store.Store
-		next, e = store.Open(m.ctx, opts, false)
-		if e == nil {
+		next, err = store.Open(m.ctx, opts, false)
+		if err == nil {
 			m.db.Close()
-			m.db = next
-			m.opts = opts
-			m.scope = ""
-			m.query = ""
-		}
-	case "输入 publish":
-		if m.entry == "publish" {
-			var owner *store.Store
-			owner, e = m.db.Owner(m.notes[m.cursor])
-			if e == nil {
-				e = owner.Approve(m.ctx, m.notes[m.cursor])
-			}
-		}
-	case "驳回理由":
-		var owner *store.Store
-		owner, e = m.db.Owner(m.notes[m.cursor])
-		if e == nil {
-			e = owner.Reject(m.ctx, m.notes[m.cursor], m.entry)
 		}
 	}
-	m.mode = ""
-	m.entry = ""
-	m.reload()
-	if e != nil {
-		m.message = e.Error()
+	if err != nil {
+		m.message = err.Error()
+		return m.load(false)
 	}
+	m.db, m.opts = next, opts
+	for i, p := range m.saved {
+		m.saved[i] = position{query: p.query}
+	}
+	m.position = position{query: m.query}
+	return m.load(false)
 }
+
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch k := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width = k.Width
-		m.height = k.Height
-		m.render()
+		m.width, m.height = max(1, k.Width), max(1, k.Height)
+		if !m.loading && !m.busy && len(m.notes) > 0 {
+			m.render(false)
+		}
+	case result:
+		m.accept(k)
+	case outcome:
+		m.busy = false
+		m.message = k.message
+		if k.err != nil {
+			m.message = k.err.Error()
+			if m.editBuffer != "" {
+				m.info("提交未确认 · 请复制保留下方内容", m.message+"\n核对原文后再修改，Esc 关闭并丢弃缓冲。\n\n"+m.editBuffer)
+				m.message = ""
+			}
+		}
+		m.editBuffer = ""
+		m.detail = false
+		m.fullDraft = false
+		return m, m.load(false)
+	case edited:
+		return m, m.finishEdit(k)
 	case tea.KeyMsg:
-		key := k.String()
-		if m.usage && key != "ctrl+c" && key != "q" {
-			m.usage = false
+		if m.busy {
 			return m, nil
 		}
-		if key == "ctrl+c" {
+		if k.String() == "ctrl+c" {
 			return m, tea.Quit
 		}
-		if m.mode != "" {
-			switch key {
-			case "esc":
-				m.mode = ""
-				m.entry = ""
-				m.query = ""
-				m.reload()
-				return m, nil
-			case "enter":
-				m.submit()
-				return m, nil
-			case "up", "down":
-				if m.mode == spaceMode && len(m.choices) > 0 {
-					if key == "down" {
-						m.pick = (m.pick + 1) % len(m.choices)
-					} else if m.pick <= 0 {
-						m.pick = len(m.choices) - 1
-					} else {
-						m.pick--
-					}
-					m.entry = m.choices[m.pick]
-				}
-			case " ":
-				m.entry += " "
-			case "backspace":
-				if r := []rune(m.entry); len(r) > 0 {
-					m.entry = string(r[:len(r)-1])
-				}
-			default:
-				m.entry += string(k.Runes)
-			}
-			if m.mode == "搜索" {
-				m.query = m.entry
-				m.reload()
-			}
+		if (m.height < 6 || m.width < 26) && k.String() != "esc" && k.String() != "q" {
 			return m, nil
 		}
-		switch key {
-		case "q":
-			return m, tea.Quit
-		case "esc":
-			if m.detail {
-				m.detail = false
-				m.offset = 0
-				m.render()
-				return m, nil
-			}
-			m.query = ""
-			m.reload()
-		case "/":
-			m.drafts = false
-			m.mode = "搜索"
-			m.entry = m.query
-			m.reload()
-		case "p":
-			m.inventory()
-			m.pick = -1
-			m.mode = spaceMode
-		case "t":
-			m.usage = !m.usage
-		case "g", "d", "s":
-			opts := store.Options{Home: m.opts.Home, AllSpaces: key == "g", IncludeDefault: key == "d", IncludePersonal: key == "s"}
-			m.switchScope(opts)
-		case "tab":
-			m.drafts = !m.drafts
-			m.query = ""
-			m.reload()
-		case "i":
-			m.message = m.db.Diagnostics(m.ctx)
-		case "u":
-			sources, e := m.db.Sources()
-			for _, one := range sources {
-				if e = one.Index(m.ctx, "", false); e != nil {
-					break
-				}
-			}
-			m.reload()
-			if e != nil {
-				m.message = e.Error()
-			} else {
-				m.message = "索引已更新"
-			}
-		case "enter":
-			m.detail = !m.detail && len(m.notes) > 0
-			m.render()
-			m.offset = 0
-		case "a", "r":
-			if m.drafts && len(m.notes) > 0 && m.detail && m.notes[m.cursor].Status == "draft" {
-				m.mode = "输入 publish"
-				if key == "r" {
-					m.mode = "驳回理由"
-				}
-			}
-		case "pgdown", "pgup":
-			step := max(m.height-7, 1)
-			if key == "pgup" {
-				step = -step
-			}
-			m.offset = max(0, min(m.offset+step, m.maxOffset()))
-		case "down", "j", "up", "k":
-			d := 1
-			if key == "up" || key == "k" {
-				d = -1
-			}
-			if m.detail {
-				m.offset = max(0, min(m.offset+d, m.maxOffset()))
-			} else if len(m.notes) > 0 {
-				m.cursor = max(0, min(len(m.notes)-1, m.cursor+d))
-				m.offset = 0
-				m.render()
-			}
+		if m.modal.kind != "" {
+			return m, m.input(k)
+		}
+		if !k.Paste {
+			return m, m.key(k.String())
 		}
 	}
 	return m, nil
 }
 
-func (m *model) inventory() {
-	items, err := m.db.Inventory(m.ctx, false, false)
+func (m *model) key(key string) tea.Cmd {
+	m.message = ""
+	switch key {
+	case "q":
+		return tea.Quit
+	case "esc":
+		if m.detail {
+			m.detail = false
+			m.fullDraft = false
+			if len(m.notes) > 0 && !m.loading {
+				m.render(false)
+			}
+			return nil
+		}
+		if m.query != "" {
+			m.position = position{}
+			return m.load(false)
+		}
+		if m.section != library {
+			return m.change(library)
+		}
+	case "/":
+		m.before = m.position
+		m.detail = false
+		m.modal = modal{kind: searchMode, text: m.query, pos: len([]rune(m.query))}
+		if len(m.notes) > 0 && !m.loading {
+			m.render(false)
+		}
+	case "tab":
+		if m.section == review {
+			return m.change(library)
+		}
+		return m.change(review)
+	case "A":
+		if m.section == archive {
+			return m.change(library)
+		}
+		return m.change(archive)
+	case "o":
+		if m.section != review {
+			m.owner = (m.owner + 1) % len(owners)
+			m.position = position{query: m.query}
+			return m.load(false)
+		}
+	case "p", "n":
+		m.picker(key == "n")
+	case "g", "d", "s":
+		return m.switchScope(store.Options{Home: m.opts.Home, AllSpaces: key == "g", IncludeDefault: key == "d", IncludePersonal: key == "s"}, "")
+	case "ctrl+r":
+		if m.opts.AllSpaces {
+			// Reload the catalog as well as the notes. The old scope may
+			// refer to a project renamed or archived by another client.
+			pos, saved := m.position, m.saved
+			cmd := m.switchScope(m.opts, "")
+			m.position, m.saved = pos, saved
+			return cmd
+		}
+		return m.load(false)
+	case "?":
+		m.info("快捷键", help)
+	case ":":
+		m.modal = modal{kind: commands, items: commandsList}
+	default:
+		if m.loading {
+			return nil
+		}
+		switch key {
+		case "i":
+			cfg := m.db.Config
+			m.info("状态", fmt.Sprintf("%s\n范围 %s\n审核 %s · 自动向量化 %s\nTUI 本地检索 · 拼写纠正 %t · 高亮 %t\n项目绑定 %s %s", m.db.Diagnostics(m.ctx), m.scopeLabel(), cfg.Review.Mode, cfg.Index.Embedding.Mode, cfg.Search.Typo, cfg.Search.Highlight, m.project.Status, m.project.Selector))
+		case "t":
+			m.usage()
+		case "u":
+			return m.index()
+		case "enter":
+			if len(m.notes) > 0 {
+				m.detail = !m.detail
+				m.render(false)
+			}
+		case "up", "k", "down", "j", "pgup", "pgdown", "home", "end":
+			m.move(key)
+		default:
+			if len(m.notes) > 0 {
+				return m.noteKey(key, m.notes[m.cursor])
+			}
+		}
+	}
+	return nil
+}
+
+func delta(key string, step int) int {
+	switch key {
+	case "up", "k":
+		return -1
+	case "down", "j":
+		return 1
+	case "pgup":
+		return -step
+	case "pgdown":
+		return step
+	case "home":
+		return -1 << 30
+	case "end":
+		return 1 << 30
+	}
+	return 0
+}
+
+func (m *model) move(key string) {
+	if len(m.notes) == 0 || m.loading {
+		return
+	}
+	if m.detail || key == "pgup" || key == "pgdown" {
+		m.scrolled = true
+		m.offset = clamp(m.offset+delta(key, m.rows()), len(m.preview)-m.rows())
+		return
+	}
+	i := clamp(m.cursor+delta(key, 1), len(m.notes)-1)
+	if i != m.cursor {
+		m.cursor = i
+		m.fullDraft = false
+		m.selectNote(true)
+	}
+}
+
+func clamp(n, limit int) int { return max(0, min(n, limit)) }
+
+func (m *model) scopeLabel() string {
+	var labels []string
+	if m.opts.AllSpaces {
+		labels = append(labels, "全部空间")
+	} else if m.opts.IncludeDefault {
+		labels = append(labels, "default")
+	}
+	labels = append(labels, m.opts.Spaces...)
+	if m.opts.IncludePersonal {
+		labels = append(labels, "私人")
+	}
+	if len(labels) == 0 {
+		return "default"
+	}
+	return strings.Join(labels, " + ")
+}
+
+func (m *model) usage() {
+	u, err := m.db.Usage(m.ctx)
 	if err != nil {
 		m.message = err.Error()
 		return
 	}
-	m.choices = nil
-	for _, i := range items {
-		if i.Kind == "space" {
-			m.choices = append(m.choices, i.Name)
-		}
+	var b strings.Builder
+	for _, path := range []string{"/embeddings", "/rerank"} {
+		v := u[path]
+		fmt.Fprintf(&b, "%s · 请求 %d · 未报告 %d · token %d\n", path, v.Requests, v.Requests-v.Reported, v.Tokens)
 	}
-}
-func (m *model) switchScope(o store.Options) {
-	next, e := store.Open(m.ctx, o, false)
-	if e != nil {
-		m.message = e.Error()
-		return
-	}
-	m.db.Close()
-	m.db = next
-	m.opts = o
-	m.query = ""
-	m.scope = ""
-	m.reload()
-}
-func (m *model) wide() bool { return !m.detail && m.width >= 108 }
-func (m *model) previewWidth() int {
-	if m.wide() {
-		return m.width - 59
-	}
-	return max(12, m.width-2)
-}
-func (m *model) maxOffset() int { return max(0, strings.Count(m.preview, "\n")+1-m.rows()) }
-func (m *model) rows() int {
-	h := max(1, m.height-4)
-	if !m.wide() && !m.detail {
-		return max(1, h-min(len(m.notes), h/3, 6))
-	}
-	return h
-}
-
-func (m *model) View() string {
-	w, h := max(1, m.width-1), max(1, m.height-4)
-	style := lipgloss.NewStyle().MaxWidth(w).MaxHeight(1)
-	title := style
-	if !m.plain {
-		title = title.Bold(true).Foreground(lipgloss.Color("87"))
-	}
-	var scope []string
-	if m.opts.AllSpaces {
-		scope = append(scope, "全局")
-	} else if m.opts.IncludeDefault {
-		scope = append(scope, "默认")
-	}
-	scope = append(scope, m.opts.Spaces...)
-	if m.opts.IncludePersonal {
-		scope = append(scope, "私人")
-	}
-	tab := "已发布"
-	if m.drafts {
-		tab = "草稿"
-	}
-	header := fmt.Sprintf(" DayKnow · %s (%d) · %s   %s", tab, len(m.notes), strings.Join(scope, " + "), m.query)
-	prompt := m.message
-	if m.mode != "" {
-		prompt = m.mode + " > " + m.entry + "▏"
-	}
-	footer := "/ 搜索  ↑↓ 选择  Enter 详情  Tab 审核  p 空间  d 默认  g 全局  s 私人  t 用量  i 状态  u 索引  q 退出"
-	if m.detail {
-		footer = "↑↓ / PgUp PgDn 滚动 · Enter 返回"
-		if m.drafts && len(m.notes) > 0 && m.notes[m.cursor].Status == "draft" {
-			footer += " · a 批准 · r 驳回"
-		}
-	}
-	rows := m.rows()
-	lines := strings.Split(m.preview, "\n")
-	offset := min(m.offset, m.maxOffset())
-	body := strings.Join(lines[offset:min(len(lines), offset+rows)], "\n")
-	if len(m.notes) == 0 {
-		body = "暂无内容 · Tab 查看草稿"
-		if m.query != "" {
-			body = "无匹配 · Esc 清除搜索"
-		}
-	}
-	if !m.detail {
-		count, col := h-rows, w
-		if m.wide() {
-			count, col = h, 36
-		}
-		start := max(0, m.cursor-count+1)
-		mark := search.Highlighter(m.effective, !m.plain && m.db.Config.Search.Highlight)
-		var list []string
-		for i := start; i < min(len(m.notes), start+count); i++ {
-			n := m.notes[i]
-			prefix := "  "
-			if i == m.cursor {
-				prefix = "› "
-			}
-			if m.drafts {
-				if n.Status == "rejected" {
-					prefix += "[已驳回] "
-				} else {
-					prefix += "[待审批] "
-				}
-			}
-			line := prefix + mark(strings.ReplaceAll(clean(n.Title), "\n", " ")) + " · " + clean(n.Location())
-			list = append(list, style.MaxWidth(col).Render(line))
-		}
-		results := strings.Join(list, "\n")
-		if m.wide() {
-			spaces := []string{"g 全局", "d 默认", "s 私人", "p 命名空间"}
-			first := max(0, m.pick-max(1, h-4)+1)
-			for i := first; i < min(len(m.choices), first+max(0, h-4)); i++ {
-				prefix := "  "
-				if m.mode == spaceMode && m.pick == i {
-					prefix = "› "
-				}
-				spaces = append(spaces, prefix+clean(m.choices[i]))
-			}
-			pane := func(width int, s string) string {
-				return lipgloss.NewStyle().Width(width).MaxWidth(width).Height(h).MaxHeight(h).Render(s)
-			}
-			body = lipgloss.JoinHorizontal(lipgloss.Top, pane(17, strings.Join(spaces, "\n")), " │ ", pane(col, results), " │ ", pane(m.previewWidth()-1, body))
-		} else if results != "" {
-			body = results + "\n" + body
-		}
-	}
-	if m.usage {
-		body = "全库累计 · 服务报告用量\n"
-		u, e := m.db.Usage(m.ctx)
-		if e != nil {
-			body = clean(e.Error())
-		} else {
-			for _, path := range []string{"/embeddings", "/rerank"} {
-				v := u[path]
-				body += fmt.Sprintf("\n%s · 请求 %d · 未报告 %d · token %d", path, v.Requests, v.Requests-v.Reported, v.Tokens)
-			}
-		}
-		footer = "任意键返回 · q 退出"
-	}
-	return title.Render(clean(header)) + "\n" + lipgloss.NewStyle().Height(h).MaxHeight(h).MaxWidth(w).Render(body) + "\n" + title.Render(clean(prompt)) + "\n" + style.Render(footer)
+	m.info("全库累计 · 服务报告用量", b.String())
 }

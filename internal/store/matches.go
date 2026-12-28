@@ -82,7 +82,7 @@ func (s *Store) reviewMatches(ctx context.Context, key string, n Note, once, sma
 	count := 0
 	for _, dir := range []string{"notes", "drafts"} {
 		err := s.visitNotes(ctx, key, dir, func(old Note) bool {
-			if old.ID == n.ID {
+			if old.ID == n.ID || old.Owner != n.Owner {
 				return true
 			}
 			if once && !smart && old.Content == n.Content && old.Task == n.Task {

@@ -16,6 +16,9 @@ import (
 
 func (c *cli) writing(cmd *cobra.Command) {
 	f := cmd.Flags()
+	if cmd.Name() != "edit" {
+		f.StringVar(&c.owner, "owner", "user", "知识归属 user | agent，默认归用户")
+	}
 	f.BoolVar(&c.agentWrite, "agent", false, "标记 Agent 提交，按自动化来源审核")
 	f.StringVar(&c.kind, "type", "", "知识类型")
 	f.StringSliceVar(&c.tags, "tags", nil, "标签")
@@ -46,6 +49,7 @@ func (c *cli) compose(cmd *cobra.Command, s *store.Store, arg string) (store.Not
 		}
 	} else {
 		n.Scope = c.scope
+		n.Owner = c.owner
 	}
 	if c.agentWrite && n.Scope == "personal" {
 		return store.Note{}, store.ErrInvalid
@@ -114,6 +118,13 @@ func (c *cli) compose(cmd *cobra.Command, s *store.Store, arg string) (store.Not
 	}
 	if c.agentWrite {
 		n = store.AgentNote(n)
+	}
+	n.SpaceReason = c.spaceReason
+	if cmd.Name() == "edit" {
+		n.SpaceReason = "original"
+	}
+	if n.Scope == "global" {
+		n.Space = "default"
 	}
 	n.Content = ""
 	return n, e

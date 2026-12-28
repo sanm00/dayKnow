@@ -12,14 +12,14 @@ DayKnow 是面向人和 AI Agent 的本地优先知识库。用 Markdown 保存�
 
 ## 安装
 
-### 下载 [v1.4.0](https://github.com/sanm00/dayKnow/releases/tag/v1.4.0)（推荐）
+### 下载 [v1.5.0](https://github.com/sanm00/dayKnow/releases/tag/v1.5.0)（推荐）
 
-无需 Go。按系统和处理器选择安装包，使用 [SHA256SUMS](https://github.com/sanm00/dayKnow/releases/download/v1.4.0/SHA256SUMS) 校验下载内容。解压后将 `dk` 放入 PATH 中的目录，或展开下方命令直接安装。
+无需 Go。按系统和处理器选择安装包，使用 [SHA256SUMS](https://github.com/sanm00/dayKnow/releases/download/v1.5.0/SHA256SUMS) 校验下载内容。解压后将 `dk` 放入 PATH 中的目录，或展开下方命令直接安装。
 
 | | Apple Silicon / ARM64 | Intel / AMD64 |
 | --- | --- | --- |
-| macOS | [darwin-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.4.0/dayknow_1.4.0_darwin_arm64.tar.gz) | [darwin-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.4.0/dayknow_1.4.0_darwin_amd64.tar.gz) |
-| Linux | [linux-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.4.0/dayknow_1.4.0_linux_arm64.tar.gz) | [linux-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.4.0/dayknow_1.4.0_linux_amd64.tar.gz) |
+| macOS | [darwin-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.5.0/dayknow_1.5.0_darwin_arm64.tar.gz) | [darwin-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.5.0/dayknow_1.5.0_darwin_amd64.tar.gz) |
+| Linux | [linux-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.5.0/dayknow_1.5.0_linux_arm64.tar.gz) | [linux-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.5.0/dayknow_1.5.0_linux_amd64.tar.gz) |
 
 <details>
 <summary>自动选择平台、校验并安装到 ~/.local/bin</summary>
@@ -37,8 +37,8 @@ DayKnow 是面向人和 AI Agent 的本地优先知识库。用 Markdown 保存�
     x86_64|amd64)  arch=amd64 ;;
     *) echo "Unsupported CPU" >&2; exit 1 ;;
   esac
-  base=https://github.com/sanm00/dayKnow/releases/download/v1.4.0
-  file="dayknow_1.4.0_${os}_${arch}.tar.gz"
+  base=https://github.com/sanm00/dayKnow/releases/download/v1.5.0
+  file="dayknow_1.5.0_${os}_${arch}.tar.gz"
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   cd "$tmp"
@@ -72,7 +72,7 @@ dk --version
 使用 Go 1.25+ 安装指定版本，无需克隆仓库。
 
 ```sh
-CGO_ENABLED=0 go install -trimpath github.com/sanm00/dayKnow/cmd/dk@v1.4.0
+CGO_ENABLED=0 go install -trimpath github.com/sanm00/dayKnow/cmd/dk@v1.5.0
 ```
 
 开发时可从当前工作区安装，已有仓库只需在根目录运行 `make install`。
@@ -89,11 +89,11 @@ make install
 
 沿用原安装方式更新同一路径下的程序，保留 `~/.dayknow`。用 `command -v dk` 确认路径，运行 `dk --version` 和 `dk doctor`。已接入 MCP 的客户端需要重启。升级后普通写入默认自动发布，需逐条审核请设置 `dk config review.mode manual`。详见[更新记录](CHANGELOG.md)。
 
-正式版本由 [GitHub Actions](docs/distribution.md#通过-github-actions-发版) 发布。Homebrew 配方锁定的 1.0.0 尚无批量导入功能。需要 `dk import` 时，请安装上面的 v1.4.0。使用 Git 路径选择空间时需要支持 `--path-format=absolute` 的 Git。详见[安装与发布](docs/distribution.md)。
+正式版本由 [GitHub Actions](docs/distribution.md#通过-github-actions-发版) 发布。Homebrew 配方锁定的 1.0.0 尚无批量导入功能。需要 `dk import` 时，请安装上面的 v1.5.0。使用 Git 路径选择空间时需要支持 `--path-format=absolute` 的 Git。详见[安装与发布](docs/distribution.md)。
 
 **升级提示**　默认启用 `index.embedding.mode=smart`。若已开启远程服务并授予空间向量化权限，后续发布可能外发正文并产生费用。若要保留手动流程，升级后先执行 `dk config index.embedding.mode manual`，再写入或同步。
 
-**MCP 升级提示**　v1.4.0 的 `dk mcp` 默认读写全部活动命名空间与默认库，并支持管理命名空间。若要保留旧版默认库只读权限，请在升级前改用 `dk mcp --default`。请查看[迁移说明](docs/agents.md#统一知识中心)和[本版验收范围](CHANGELOG.md#140)。
+**MCP 升级提示**　v1.5.0 的 `dk mcp` 默认读写全部活动命名空间与默认库，并支持管理命名空间。若要保留旧版默认库只读权限，请在升级前改用 `dk mcp --default`。请查看[迁移说明](docs/agents.md#统一知识中心)和[本版验收范围](CHANGELOG.md#150)。
 
 ## 五分钟上手
 
@@ -122,9 +122,9 @@ dk context '写锁' --tokens 400 --json
 dk
 ```
 
-直接运行 `dk` 打开 TUI。按 `/` 搜索，方向键选择，Enter 查看，Tab 切换审核，详情页按 a 批准或 r 驳回。按 g 回全局、d 选默认、s 选私人、t 看用量、PgUp/PgDn 翻页，p 输入空间名或 Git 路径，留空回到全局，i 查看索引与配置摘要，u 更新索引，q 退出。
+直接运行 `dk` 打开 TUI。默认在全部活动空间浏览我的知识，保留归属未确认的记录。`/` 本地搜索，↑↓ 选择，Enter 阅读，Esc 逐层返回。`p` 选空间，`o` 切换归属，`n` 新增，`e` 编辑。Tab 切换审核，`A` 查看归档，u 更新索引，`?` 查看快捷键，`:` 打开命令菜单，`q` 退出。详见[终端操作](docs/cli.md#dk)。
 
-宽屏 TUI 同时显示空间、结果和预览。本地搜索支持拼写纠正，“如何使用”类问题优先显示入门章节。`--exact` 跳过改写，`--no-color` 关闭高亮。`dk search` 现在默认使用 `search.mode`。旧版仅在指定 `--use-policy` 时生效。升级后，已有非关键词模式配置在开启远程服务时可能外发查询。需要离线的脚本请显式加 `--keyword`。
+TUI 在 80 列及以上并排显示列表和预览，空间选择器按需展开。本地搜索支持拼写纠正，“如何使用”类问题优先显示入门章节。`--exact` 跳过改写，`--no-color` 关闭高亮。`dk search` 现在默认使用 `search.mode`。旧版仅在指定 `--use-policy` 时生效。升级后，已有非关键词模式配置在开启远程服务时可能外发查询。需要离线的脚本请显式加 `--keyword`。
 
 ```sh
 dk search "如何使用 DayKnow" --limit 3
@@ -176,7 +176,19 @@ dk config remote.enabled
 | `dk search SQLite --default --personal` | 默认库和私人库 |
 | `dk search SQLite --global --personal` | 全局范围加私人库 |
 
-`dk ls`、`dk search` 和 `dk show` 默认读取默认库和全部活动命名空间（`--global`）。仅默认库用 `--default`。v1.4.0 CLI 的 `context` 也默认全局读取。未指定目标的写入选择默认库。v1.3.0 `mcp` 默认启动统一知识中心。旧版 `--global` 写入命令需改用 `--default`。不自动识别工作目录。
+**知识归属与项目绑定**　`default` 是唯一通用空间。`dk ls`、`dk search` 默认显示我的知识及归属未确认的旧记录。`--owner user` 只看我的，`--owner agent` 只看 Agent 的，`--owner all` 查看全部。检索空间仍覆盖通用空间和全部活动项目。项目绑定只影响新增。
+
+```bash
+dk space create web                  # 尚无该项目空间时由用户创建
+dk space bind web                    # 在项目目录确认一次
+dk status --project --json           # 查看当前绑定
+dk new "发布步骤"                     # 自动选 web，默认归我
+dk new "自检清单" --owner agent       # 在 web 中归 Agent
+dk new "通用偏好" -s default         # 只在本次选通用空间
+dk list -s web --owner all
+```
+
+`new`（别名 `create`）和 `add` 未指定空间且找不到绑定时，交互终端提示选择，非交互返回 `space_required`。原先依赖默认写入的脚本请显式传 `--default`。Agent 代存的知识仍归用户，只有用户明确授权保存具体内容后才能提交。详见[项目识别和归属](docs/knowledge-ownership.md)。
 
 ```sh
 dk import ./docs -space web --dry-run
@@ -199,7 +211,7 @@ dk show ID -space web
 
 ## 空间管理与同步
 
-首次写入会记录空间名。`dk space` 列出空间，`dk space web` 查看详情，`dk stats` 汇总全局和活动空间。旧版空间若只显示哈希，可用 `dk space claim web` 按原名认领。
+显式指定空间的批量导入会记录空间名。`dk space` 列出空间，`dk space web` 查看详情，`dk stats` 汇总全局和活动空间。旧版空间若只显示哈希，可用 `dk space claim web` 按原名认领。
 
 ```sh
 dk import ./docs -space web --sync

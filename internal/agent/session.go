@@ -64,6 +64,10 @@ func (s *session) add(name, desc string, fn handler, opts ...mcp.ToolOption) {
 		fields := []mcp.PropertyOption{mcp.Description("Exact space selector from list_spaces. Omit for merged reads.")}
 		if write {
 			fields = append(fields, mcp.Required())
+			opts = append(opts, mcp.WithString("space_revision", mcp.Description("Current named space revision from list_spaces. Required with project.")))
+			if name == "propose_knowledge" {
+				opts = append(opts, mcp.WithString("project", mcp.Description("Recheck the opaque binding key for an automatically selected project.")))
+			}
 		}
 		opts = append(opts, mcp.WithString("space", fields...))
 	}
@@ -86,6 +90,12 @@ func (s *session) add(name, desc string, fn handler, opts ...mcp.ToolOption) {
 		v, err := fn(ctx, client, r)
 		if n, ok := v.(dk.Note); s.Hub && write && ok {
 			n.Space = r.GetString("space", "")
+			n.SpaceReason = "explicit"
+			if name == "propose_update" {
+				n.SpaceReason = "original"
+			} else if r.GetString("project", "") != "" {
+				n.SpaceReason = "project_binding"
+			}
 			v = n
 		}
 		return v, err
@@ -101,6 +111,13 @@ func (s *session) register(name, desc string, fn func(context.Context, request) 
 	}
 	tool := mcp.NewTool(name, append(opts, mcp.WithDescription(desc), mcp.WithRawOutputSchema([]byte(schema)))...)
 	s.srv.AddTool(tool, func(ctx context.Context, r request) (*mcp.CallToolResult, error) {
+		for _, key := range []string{"project", "space_revision", "owner"} {
+			if _, ok := r.GetArguments()[key]; ok {
+				if _, allowed := tool.InputSchema.Properties[key]; !allowed || r.GetString(key, "") == "" {
+					return mcp.NewToolResultError("invalid " + key), nil
+				}
+			}
+		}
 		if s.Hub {
 			if r.GetRawArguments() != nil && r.GetArguments() == nil {
 				return mcp.NewToolResultError("expected an argument object"), nil
@@ -134,6 +151,9 @@ func (s *session) selectView(ctx context.Context, r request, write bool) (*dk.Cl
 	space := r.GetString("space", "")
 	if (provided || write) && space == "" {
 		return nil, fmt.Errorf("%w: choose one space from list_spaces", dk.ErrInvalid)
+	}
+	if write {
+		return s.hub.CheckedView(ctx, space, r.GetString("space_revision", ""), r.GetString("project", ""))
 	}
 	return s.hub.View(ctx, space)
 }

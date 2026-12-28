@@ -20,6 +20,12 @@ func (c *cli) label(zh, en string) string {
 	}
 	return zh
 }
+func ownerLabel(n store.Note) string {
+	if n.Owner == store.OwnerUnknown || n.Owner == "" {
+		return "unknown"
+	}
+	return n.Owner
+}
 func location(n store.Note) string {
 	if n.Space != "" {
 		return n.Space
@@ -51,7 +57,7 @@ func (c *cli) showNote(n store.Note) error {
 		}
 		return nil
 	}
-	fmt.Printf("%s · %s · %s\n%s\n", safe(location(n)), safe(n.Source), n.ID, safe(n.Title))
+	fmt.Printf("%s · %s · %s\n%s\n", safe(location(n))+" · "+ownerLabel(n), safe(n.Source), n.ID, safe(n.Title))
 	if !c.quiet {
 		fmt.Println(c.receiptLabel(n.Status, &n.ReviewInfo))
 		printIssues(n)
@@ -297,7 +303,7 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 			if h.ExampleFor != "" {
 				continue
 			}
-			fmt.Printf("%s  %s\n", c.noteID(h.Note), safe(h.Title))
+			fmt.Printf("%s  %s\n", c.noteID(h.Note), ownerLabel(h.Note)+" · "+safe(h.Title))
 			continue
 		}
 		source := location(h.Note)
@@ -310,7 +316,7 @@ func (c *cli) searchNotes(ctx context.Context, s *store.Store, q string) error {
 		if h.ExampleFor != "" {
 			source += c.label(" · 调用示例 ", " · Example for ") + h.ExampleFor
 		}
-		fmt.Printf("\n%d. %s  [%s]\n   %s\n   %s\n", c.offset+i+1, mark(safe(h.Title)), c.noteID(h.Note), mark(safe(source)), mark(safe(strings.Join(strings.Fields(h.Snippet), " "))))
+		fmt.Printf("\n%d. %s  [%s]\n   %s\n   %s\n", c.offset+i+1, mark(safe(h.Title)), c.noteID(h.Note), ownerLabel(h.Note)+" · "+mark(safe(source)), mark(safe(strings.Join(strings.Fields(h.Snippet), " "))))
 		printIssues(h.Note)
 		if c.explain {
 			names := map[string]string{"title": "标题", "section": "章节", "tags": "标签", "body": "正文", "no_literal_match": "无字面匹配"}
@@ -361,7 +367,9 @@ func (c *cli) reviewCommand(n store.Note) string {
 		return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
 	}
 	scope := "--default"
-	if n.Space != "" {
+	if n.Scope == "project" && n.Space == "default" {
+		scope = "--space 'space=default'"
+	} else if n.Space != "" && n.Scope != "global" {
 		scope = "--space " + quote(n.Space)
 	} else if n.Scope == "personal" {
 		scope = "--personal"

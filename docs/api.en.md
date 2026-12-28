@@ -4,6 +4,8 @@
 
 ## Go
 
+`Proposal.Owner` accepts `user` (default) or `agent`. Edits retain ownership. Use `NoteFilter.Owner` with `user`, `agent`, or `all`. Unassigned legacy entries report `unknown`. `Citation.Owner` is verified when supplied. For project writes, resolve a local key with `Hub.SuggestedSpace` and use `Hub.CheckedView(ctx, space, revision, key)` to recheck the binding on submission.
+
 MCP and SDK note reads and write receipts mask detected values by default. When `redacted=true`, placeholders such as `[EMAIL]` replace values. Do not use the displayed text as a full replacement. An agent revision of a masked note returns `ErrRedacted` and requires local editing. Original citation IDs and revisions remain valid. [Masking details](remote.en.md#automatic-masking).
 
 Sensitive space names appear as stable aliases in hub and fixed responses. In the hub, copy `space` from `list_spaces` and pass each citation’s `source` back unchanged. Local CLI and fixed connection startup arguments still use original names. Aliases grant no permissions. Refresh the selector and revision before renaming, archiving or restoring a space. Agent task and tag filters cannot select hidden values by guessing their originals or using placeholders.
@@ -218,8 +220,10 @@ MCP `get_context` and `search_knowledge` accept a task ID (`task`), a commit pre
 {"name":"get_context","arguments":{"task":"T42","limit":3,"tokens":600}}
 ```
 
+The next example assumes explicit consent and a fixed project connection. In hub mode also supply the exact `space` and recheck the project binding.
+
 ```json
-{"name":"propose_knowledge","arguments":{"task":"T42","type":"solution","tags":["sqlite"],"files":["store.go"],"content":"# SQLite\nKeep network calls outside write transactions."}}
+{"name":"propose_knowledge","arguments":{"owner":"user","task":"T42","type":"solution","tags":["sqlite"],"files":["store.go"],"content":"# SQLite\nKeep network calls outside write transactions."}}
 ```
 
 ## DevFlow task memory

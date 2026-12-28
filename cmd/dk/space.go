@@ -45,6 +45,28 @@ func (c *cli) selection() string {
 }
 func (c *cli) selectTarget(cmd *cobra.Command, args []string) error {
 	name := cmd.Name()
+	if (name == "new" || name == "add") && !store.ValidOwner(c.owner) {
+		return store.ErrInvalid
+	}
+	if cmd.Flags().Changed("owner") && name != "new" && name != "add" && c.filter.Owner != "all" && !store.ValidOwner(c.filter.Owner) {
+		return store.ErrInvalid
+	}
+	if (name == "ls" || name == "search") && c.filter.Owner == "" {
+		c.filter.Owner = store.OwnerUser
+		c.filter.IncludeUnassigned = true
+	}
+	var spaces []string
+	for _, space := range c.spaces {
+		switch space {
+		case "default":
+			c.def = true
+		case "space=default":
+			spaces = append(spaces, "default")
+		default:
+			spaces = append(spaces, space)
+		}
+	}
+	c.spaces = spaces
 	if c.global && (c.def || len(c.spaces) > 0) {
 		return fmt.Errorf("%w: --global 只能与 --personal 组合", store.ErrInvalid)
 	}

@@ -137,6 +137,10 @@ func (s *Store) revise(ctx context.Context, id, rev string, p Proposal, draft bo
 			n.Base = n.Revision
 		}
 		n.Reason = ""
+		if p.Owner != "" && p.Owner != n.Owner {
+			return fmt.Errorf("%w: owner is immutable", ErrInvalid)
+		}
+		p.Owner = n.Owner
 		p.Scope = n.Scope
 		if p.Title == "" {
 			p.Title = n.Title

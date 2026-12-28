@@ -39,20 +39,23 @@ type Options struct {
 	IncludeDefault, IncludePersonal, AllSpaces bool
 }
 type Store struct {
-	scans       *privacy.Cache
-	facts       *claimCache
-	agentRead   bool
-	catalogOnly bool // never register a missing space from an agent request
-	merged      bool // the hub's all-space view remains read-only even in an empty library
-	background  *indexQueue
-	publication *indexPlan
-	Config      config.Config
-	home        string
-	keys        []string
-	targets     map[string]target
-	db          *sql.DB
+	spaceRevision, bindingKey string
+	scans                     *privacy.Cache
+	facts                     *claimCache
+	agentRead                 bool
+	catalogOnly               bool // never register a missing space from an agent request
+	merged                    bool // the hub's all-space view remains read-only even in an empty library
+	background                *indexQueue
+	publication               *indexPlan
+	Config                    config.Config
+	home                      string
+	keys                      []string
+	targets                   map[string]target
+	db                        *sql.DB
 }
 type Proposal struct {
+	// Owner is the knowledge attribution. Note.owner is the internal storage key.
+	Owner       string   `yaml:"owner,omitempty" json:"owner"`
 	Tags        []string `yaml:"tags,omitempty" json:"tags,omitempty"`
 	Task        string   `yaml:"task,omitempty" json:"task,omitempty"`
 	Commit      string   `yaml:"commit,omitempty" json:"commit,omitempty"`
@@ -99,6 +102,7 @@ func (n *Note) setStatus(status string) {
 }
 
 type Note struct {
+	SpaceReason        string          `yaml:"-" json:"space_reason,omitempty"`
 	VerificationReason string          `yaml:"-" json:"verification_reason,omitempty"`
 	Issues             []string        `yaml:"-" json:"issues,omitempty"`
 	Conflicts          []string        `yaml:"-" json:"conflicts,omitempty"`
@@ -257,6 +261,12 @@ func (s *Store) propose(ctx context.Context, p Proposal, once bool, origin strin
 	if err := s.singleTarget(); err != nil {
 		return Note{}, err
 	}
+	if p.Owner == "" {
+		p.Owner = OwnerUser
+	}
+	if !ValidOwner(p.Owner) {
+		return Note{}, ErrInvalid
+	}
 	if p.Scope == "" {
 		p.Scope = "project"
 	}
@@ -365,6 +375,12 @@ func (s *Store) decodeNote(dir, key, id string, b []byte, rev string) (Note, err
 	header, body, ok := bytes.Cut(b, []byte("\n---\n"))
 	var n Note
 	if !ok || !bytes.HasPrefix(header, []byte("---\n")) || yaml.Unmarshal(header[4:], &n) != nil || n.ID != id {
+		return Note{}, ErrConflict
+	}
+	if n.Owner == "" {
+		n.Owner = OwnerUnknown
+	}
+	if !ValidOwner(n.Owner) && n.Owner != OwnerUnknown {
 		return Note{}, ErrConflict
 	}
 	n.Content = string(body)

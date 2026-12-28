@@ -20,7 +20,7 @@ This version includes breaking changes. Audit scripts before upgrading. Replace 
 | `dk search SQLite --default --personal` | Default and personal |
 | `dk search SQLite --global --personal` | Global plus personal |
 
-Browse across spaces and write to one destination. The working directory never selects a project. Repeat `-space` or `--space` with case-sensitive names or explicit Git paths.
+Browse across spaces and write to one destination. Project bindings apply only to new notes. Repeat `-space` or `--space` with case-sensitive names or explicit Git paths.
 
 ```sh
 dk ls
@@ -32,7 +32,7 @@ dk search "SQLite" --global --personal
 
 `--default` selects default storage and `--personal` selects private notes. `--global` includes default and registered active named spaces, excluding archives, unclaimed folders and path-only Git spaces. Combine it only with `--personal`. Any explicit selector replaces the implicit scope. Writes reject global and multiple destinations.
 
-Global by default for `dk`, `ls` (alias `list`), `context`, `search`, `show`, `review`, `stats` and `status`. `edit`, `archive`, `unarchive`, `delete`, `verify`, `supersede` locate the owner by unique ID. `new`, `add`, `import`, `index`, `doctor` and `export` start in default storage. Version 1.3.0 starts `mcp` in hub mode. Private notes require opt-in except for full backups.
+Global by default for `dk`, `ls` (alias `list`), `context`, `search`, `show`, `review`, `stats` and `status`. `edit`, `archive`, `unarchive`, `delete`, `verify`, `supersede` locate the owner by unique ID. `import`, `index`, `doctor` and `export` start in default storage. Version 1.3.0 starts `mcp` in hub mode. Private notes require opt-in except for full backups.
 
 ## Common flags and output
 
@@ -52,7 +52,16 @@ JSON envelopes contain `schema_version`, `ok`, `data` and `warnings`. Check `err
 
 `dk [SPACE...]`
 
-The TUI shows spaces, results and preview side by side on wide terminals and stacks results and preview on narrow ones. Use `/` for live search, arrows to select, Enter for details, PgUp/PgDn to scroll. Use `g` for global, `d` for default, `s` for personal, `p` for a name or Git path, `t` for library usage, `i` for diagnostics and `u` to refresh selected indexes. Tab opens drafts. In details press a and type publish to approve, or r and enter a rejection reason. Press q to exit. Non-interactive runs print help.
+In a terminal, `dk` opens the TUI. Non-interactive runs print help. The TUI shows results and preview side by side from 80 columns up and stacks results and preview on narrow terminals. Enter opens full-screen reading. The initial view matches `dk ls`, including unassigned records. Review includes all owners in the selected scope.
+
+| Task | Keys and behavior |
+| --- | --- |
+| Search and read | `/` searches locally. Paste text, edit with left/right or clear with Ctrl+U. Use arrows or j/k in the list, Enter to read, PgUp/PgDn to scroll and Home/End to jump. Esc cancels input, leaves details or clears a committed query. Drafts and archives use substring matches in titles and bodies. |
+| Scope | `p` filters spaces by name. Select with the arrows and Enter or enter a Git path. Queries survive scope changes. Use `g` for global, `d` for default, `s` for personal and `o` for user, agent or all owners. |
+| Write | `n` suggests the project binding. Choose explicitly when unbound. On confirmation `o` changes the new owner from user to agent or back. Enter opens `$EDITOR` or vi. The first line supplies the title. Saving and exiting submits under the review policy. Blank or unchanged text cancels. `e` edits the body in place with its original owner. `h` lists revisions. Publication may trigger authorized embedding. |
+| Review | Tab opens drafts. Enter shows the reason, revision diff and embedding notice. Use `v` to toggle the full revision. In details press `a` and type `publish` to approve or `r` and give a rejection reason. Edit rejected drafts with `e` to resubmit. |
+| Archive | Press `a` on published notes and enter `yes` to archive. Use `A` to browse archives, then `r` and `yes` to restore. In archived details only, press uppercase `D`, inspect the impact and enter the full document ID to delete permanently. This cannot be undone. |
+| Tools | Use `?` for help, `:` for commands, Ctrl+R to reload, `t` for library usage, `i` for diagnostics, `u` to refresh selected indexes and `q` to quit. |
 
 `SPACE` means one physical target. `SPACE...` denotes a combined read selection.
 
@@ -123,7 +132,7 @@ agent:
 
 ## dk status
 
-`dk status [SPACE...]`
+`dk status [--project] [--json]`
 
 Inspect notes, drafts, index and vector readiness. Enabled is a configuration state.
 
@@ -135,9 +144,13 @@ Check settings, key presence, SQLite and FTS locally. Only `--remote` sends fixe
 
 ## dk space
 
-`dk space [NAME | create NAME | rename OLD NEW | archive NAME | unarchive NAME | claim NAME] [--archived]`
+`dk space [NAME | create NAME | rename OLD NEW | archive NAME | unarchive NAME | claim NAME | bind NAME | unbind | migrate common] [--archived]`
 
-List active spaces or inspect private storage with `--personal`. Writes can create spaces. Archive with archive, recover with unarchive or claim an unmapped folder by original name.
+List active spaces or inspect private storage with `--personal`. Bulk imports can register a name. Archive with archive, recover with unarchive or claim an unmapped folder by original name.
+
+From the project directory use `dk space bind NAME` for an existing project, `dk status --project --json` to verify it and `dk space unbind` to remove the mapping. Git worktrees share a binding. Nested repositories resolve independently. Outside Git, bind a directory. Bindings stay on this machine and are omitted from backups. To retire an empty legacy space, run `dk space migrate common --dry-run` then `dk space migrate common`. This removes the empty registration permanently. Data, grants, sync plans and unresolved index rows block removal.
+
+`new` (alias `create`) and `add` accept `--owner user|agent` and use the binding unless given an explicit destination. Choose `-s default` or `--default` for shared notes. Missing bindings require selection, or return `space_required` without an interactive terminal. `ls` and `search` default to user and unassigned notes, `context` to all. Filter with `--owner user|agent|all`. Revisions retain ownership. `--agent` marks the submission channel only.
 
 ## dk stats
 

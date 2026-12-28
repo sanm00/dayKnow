@@ -29,6 +29,8 @@ Use 0700 for directories and 0600 for files. Markdown stores content and metadat
 
 `spaces.json` maps names and archive status to stable directory keys. On first write a bare `-space` name defaults to `project-name-` plus its SHA-256 digest. Only explicit Git paths use the legacy key derived from the canonical Git common directory. Combined reads filter by the selected owners before applying the result limit. All writes require a single destination.
 
+In 1.5.0, `bindings.json` maps opaque local project keys to stable space IDs. CLI creation targets registered names. `owner` in note metadata means user or agent. The internal SQLite owner key still identifies storage.
+
 ### Managed Markdown example
 
 ```markdown

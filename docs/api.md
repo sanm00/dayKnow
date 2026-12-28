@@ -4,6 +4,8 @@
 
 ## Go
 
+`Proposal.Owner` 支持 `user`（默认）或 `agent`。修订保留原归属。`NoteFilter.Owner` 支持 `user`、`agent`、`all`。归属未确认的旧记录返回 `unknown`。传入 `Citation.Owner` 时一并核验。项目写入用 `Hub.SuggestedSpace` 解析本机绑定键，再用 `Hub.CheckedView(ctx, space, revision, key)` 在提交时重新核对绑定。
+
 MCP 与 SDK 的笔记读取和提交回执默认脱敏。看到 `redacted=true` 表示命中的值已被 `[EMAIL]` 等占位符替换。请勿把展示内容当成完整原文提交。Agent 整篇修订已脱敏的笔记会返回 `ErrRedacted`，需由用户本地编辑。引用仍使用原 ID 和修订。[脱敏规则](remote.md#自动脱敏)。
 
 空间名命中规则时，统一入口和固定连接均返回稳定别名。统一入口请照抄 `list_spaces` 的 `space`，核验引用时原样传回 `source`。本地 CLI 和固定连接启动参数仍用原名。别名不授予权限。重命名、归档或恢复前重新获取当前选择值与修订。Agent 无法用占位符或被隐藏的原值筛选任务和标签。
@@ -191,8 +193,10 @@ MCP 的 `get_context` 和 `search_knowledge` 支持按 `task` 任务 ID、`commi
 {"name":"get_context","arguments":{"task":"T42","limit":3,"tokens":600}}
 ```
 
+下例假定用户已明确授权，且连接固定到一个项目。统一入口还须传入准确的 `space`，自动选择项目时一并核验绑定。
+
 ```json
-{"name":"propose_knowledge","arguments":{"task":"T42","type":"solution","tags":["sqlite"],"files":["store.go"],"content":"# SQLite\nKeep network calls outside write transactions."}}
+{"name":"propose_knowledge","arguments":{"owner":"user","task":"T42","type":"solution","tags":["sqlite"],"files":["store.go"],"content":"# SQLite\nKeep network calls outside write transactions."}}
 ```
 
 ## DevFlow 任务记忆

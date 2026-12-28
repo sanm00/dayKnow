@@ -1,6 +1,6 @@
 ## DayKnow task memory
 
-Use the approved DayKnow space `web` only. Replace this example name before installing.
+The CLI example is restricted to the authorized `web` space. Replace it with your approved project. For the multi-project MCP hub follow the selection rules below.
 Use local knowledge only when the user has authorized this client to receive it.
 
 1. At task start run `dk context -space web --task T42 --limit 3 --tokens 600 --json` using the actual task ID. If there is no ID, use the task description as a positional query and omit `--task`.
@@ -10,6 +10,8 @@ Use local knowledge only when the user has authorized this client to receive it.
 
 Over MCP, verify sources with `get_context` and `get_knowledge`, then check `search_knowledge` for duplicates. Use `propose_knowledge` for additions and `propose_update` with the current revision for corrections. Report `action`, space, full ID and review status. Respect read-only connections and use only advertised tools.
 
-When MCP offers `list_spaces`, check available destinations and search within the permitted scope. Pass one exact `space` selector for submissions. Keep updates in the original space. Ask if unsure.
+When authorized to write, use `default` for general knowledge. For project work, run `dk status --project --json` in the current workspace with the same executable and library as MCP. Pass the opaque `data.key` as `project` to `list_spaces`. Match `suggested_space` to a writable item. Echo `project`, the exact `space` and the item's `revision` as `space_revision` to `propose_knowledge`. Without a binding use only a confirmed mapping or ask. Never infer a destination from the server directory. Ask before creating a space.
 
-If create_space is available, check active and archived lists first. Create only for a clearly identified project. Rename, archive or restore only on explicit user request, using a manageable selector and its current space revision. Refresh list_spaces after changes or conflicts.
+Default to `owner=user` even when recording on the user's behalf. Only set `owner=agent` when explicitly asked to keep something for the agent. Check for duplicates globally and within the target. Only reuse duplicates with matching space and owner. Keep the original space and ownership on edits. `list_knowledge`, `search_knowledge` and `get_context` accept `owner` as `user`, `agent` or `all` (default).
+
+Check active and archived spaces and ask before creating any space. Rename, archive or restore only on explicit request. Refresh the list after conflicts.

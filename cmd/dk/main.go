@@ -34,6 +34,8 @@ type cli struct {
 	statsTags, statsTypes, statsVectors, usage         bool
 	format                                             string
 	filter                                             store.NoteFilter
+	projectOnly                                        bool
+	owner, spaceReason                                 string
 	sortBy                                             string
 	dryRun                                             bool
 	snippet, candidates                                int
@@ -84,6 +86,8 @@ func main() {
 	}
 	code, name := 1, "failure"
 	switch {
+	case errors.Is(err, store.ErrSpaceRequired):
+		code, name = 2, "space_required"
 	case errors.Is(err, store.ErrArchiveRequired):
 		code, name = 4, "archive_required"
 	case errors.Is(err, store.ErrInvalid):
@@ -125,7 +129,7 @@ func (c *cli) root() *cobra.Command {
 			}
 			return cmd.Help()
 		}
-		return tui.Run(cmd.Context(), c.options(), c.noColor)
+		return tui.Run(cmd.Context(), c.options(), c.noColor, editor)
 	}
 	r.PersistentFlags().BoolVar(&c.quiet, "quiet", false, "精简列表和搜索，关闭进度提示")
 	r.PersistentFlags().BoolVar(&c.verbose, "verbose", false, "在标准错误输出命令与范围")
@@ -164,7 +168,8 @@ func (c *cli) root() *cobra.Command {
 	ex.Flags().StringVar(&c.format, "format", "markdown", "markdown | json")
 	ex.Flags().StringSliceVar(&c.filter.Tags, "tags", nil, "包含所有指定标签")
 	ex.Flags().BoolVar(&c.dryRun, "dry-run", false, "只统计导出篇数")
-	space := add("space [NAME | create NAME | rename OLD NEW | archive NAME | unarchive NAME | claim NAME]", "列出、查看或管理空间", 0, 3)
+	space := add("space [NAME | create NAME | rename OLD NEW | archive NAME | unarchive NAME | claim NAME | bind NAME | unbind | migrate common]", "列出、查看或管理空间", 0, 3)
+	space.Flags().BoolVar(&c.dryRun, "dry-run", false, "仅核验空 common 空间迁移条件")
 	space.Flags().BoolVar(&c.archived, "archived", false, "列出已归档空间")
 	stats := add("stats", "查看总览或指定统计项", 0, 0)
 	stats.Flags().BoolVar(&c.statsTags, "tags", false, "按标签统计")
@@ -178,11 +183,12 @@ func (c *cli) root() *cobra.Command {
 	add("cache clear", "清除本库全部查询向量和命中计数", 1, 1)
 	add("init", "初始化知识库", 0, 0)
 	add("config [KEY [VALUE]]", "查看或修改本地配置", 0, 2)
-	add("status", "查看知识库、索引与向量状态", 0, 0)
+	add("status", "查看知识库、索引与向量状态", 0, 0).Flags().BoolVar(&c.projectOnly, "project", false, "仅显示项目匹配和 MCP 选择值")
 	a := add("add FILE|-", "按审核策略写入 Markdown", 1, 1)
 	a.Flags().StringVar(&c.title, "title", "", "默认取首行")
 	c.writing(a)
 	newCmd := add("new TITLE", "按审核策略创建笔记", 1, 1)
+	newCmd.Aliases = []string{"create"}
 	edit := add("edit ID", "按审核策略提交修订", 1, 1)
 	edit.Flags().BoolVar(&c.draft, "draft", false, "修改待审或已驳回的草稿")
 	edit.Flags().StringVar(&c.title, "title", "", "修改标题")
@@ -277,6 +283,9 @@ func (c *cli) root() *cobra.Command {
 	mcp.Flags().BoolVar(&c.hybrid, "allow-hybrid", false, "允许工具显式选择远程查询向量化")
 	mcp.Flags().BoolVar(&c.rerank, "allow-rerank", false, "允许工具显式选择远程重排，需 --allow-hybrid")
 	con := add("context [QUERY]", "生成带引用的上下文", 0, 1)
+	for _, cmd := range []*cobra.Command{con, list, search} {
+		cmd.Flags().StringVar(&c.filter.Owner, "owner", "", "知识归属 user | agent | all")
+	}
 	con.Flags().BoolVar(&c.usePolicy, "use-policy", false, "本次任务使用 agent.retrieval 配置，可能外发查询和已授权片段")
 	con.Flags().BoolVar(&c.hybrid, "hybrid", false, "允许远程向量化本次任务查询")
 	con.Flags().BoolVar(&c.rerank, "rerank", false, "允许重排查询与已授权片段，需 --hybrid")
@@ -302,6 +311,17 @@ func (c *cli) root() *cobra.Command {
 
 func (c *cli) run(cmd *cobra.Command, args []string) error {
 	ctx := cmd.Context()
+	if c.projectOnly {
+		p, err := store.ProjectStatus(ctx, c.home)
+		if err != nil {
+			return err
+		}
+		if c.json {
+			return c.print(object{"key": p.Key, "status": p.Status, "selector": p.Selector, "revision": p.Revision})
+		}
+		fmt.Printf("%s %q %s\n", p.Status, p.Selector, p.Key)
+		return nil
+	}
 	if cmd.Name() == "sync" {
 		return c.syncFiles(ctx)
 	}
@@ -331,7 +351,11 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 	if cmd.Name() == "config" && (len(c.spaces) > 0 || c.global) {
 		return store.ErrInvalid
 	}
-	s, err := store.Open(ctx, c.options(), cmd.Name() == "init")
+	opts := c.options()
+	if (cmd.Name() == "new" || cmd.Name() == "add") && len(c.spaces) > 0 {
+		opts.RequireRegistered = true
+	}
+	s, err := store.Open(ctx, opts, cmd.Name() == "init")
 	if err != nil {
 		if cmd.Name() == "doctor" {
 			return fmt.Errorf("检查数据目录、config.yaml 和 index.sqlite，首次使用请运行 dk init: %w", err)
@@ -339,6 +363,18 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	defer s.Close()
+	if cmd.Name() == "new" || cmd.Name() == "add" {
+		c.spaceReason = "explicit"
+		if !c.def && !c.personal && len(c.spaces) == 0 {
+			if cmd.Name() == "add" && args[0] == "-" {
+				c.file = "-"
+			}
+			s, err = c.projectTarget(ctx, s)
+			if err != nil {
+				return err
+			}
+		}
+	}
 	ctx = s.TrackUsage(ctx)
 	cmd.SetContext(ctx)
 	c.fullID = c.fullID || !s.Config.Display.ShortID
@@ -666,7 +702,7 @@ func (c *cli) print(v any) error {
 	}
 	show := func(n store.Note) {
 		defer printIssues(n)
-		fmt.Printf("%s  %-14s  %s  %s\n", c.noteID(n), safe(location(n)), safe(n.Title), c.receiptLabel(n.Status, &n.ReviewInfo))
+		fmt.Printf("%s  %-14s  %s  %s\n", c.noteID(n), safe(location(n))+" · "+ownerLabel(n), safe(n.Title), c.receiptLabel(n.Status, &n.ReviewInfo))
 	}
 	switch x := v.(type) {
 	case store.Relations:

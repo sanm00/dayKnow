@@ -26,6 +26,7 @@ type ContextOptions struct {
 	Budget    int // Maximum Unicode code points, including citations.
 }
 type Citation struct {
+	Owner    string `json:"owner"`
 	ID       string `json:"id"`
 	Revision string `json:"revision"`
 	Source   string `json:"source"`
@@ -212,7 +213,7 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 			}
 			b.WriteRune(r)
 			if b.Len()-start == len(heading) {
-				result.Sources = append(result.Sources, Citation{ID: n.ID, Revision: n.Revision, Source: n.Location()})
+				result.Sources = append(result.Sources, Citation{Owner: n.Owner, ID: n.ID, Revision: n.Revision, Source: n.Location()})
 			}
 			o.Budget--
 			units += cost

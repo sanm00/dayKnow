@@ -6,14 +6,27 @@ import (
 	"unicode"
 )
 
+const (
+	OwnerUser    = "user"
+	OwnerAgent   = "agent"
+	OwnerUnknown = "unknown"
+)
+
+func ValidOwner(owner string) bool { return owner == OwnerUser || owner == OwnerAgent }
+
 // NoteFilter applies before limiting results or sending rerank candidates.
 type NoteFilter struct {
+	Owner                    string
+	IncludeUnassigned        bool
 	Tags, Files              []string
 	Type, Task, Commit, Lang string
 	Stale, CurrentOnly       bool
 }
 
 func (f NoteFilter) Match(n Note) bool {
+	if f.Owner != "" && f.Owner != "all" && f.Owner != n.Owner && !(f.IncludeUnassigned && f.Owner == OwnerUser && n.Owner == OwnerUnknown) {
+		return false
+	}
 	if f.CurrentOnly && n.Freshness != "current" {
 		return false
 	}

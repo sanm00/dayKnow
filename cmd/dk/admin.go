@@ -53,9 +53,17 @@ func (c *cli) status(ctx context.Context, s *store.Store) error {
 	if e != nil {
 		return e
 	}
+	project, err := s.Project(ctx, ".")
+	if err != nil {
+		return err
+	}
 	cfg := s.Config.Remote
 	if c.json {
-		return c.print(object{"home": s.Home(), "totals": r, "review_mode": s.Config.Review.Mode, "embedding_mode": s.Config.Index.Embedding.Mode, "remote_enabled": cfg.Enabled, "embedding": cfg.Embedding, "rerank": cfg.Rerank})
+		return c.print(object{"project": project, "home": s.Home(), "totals": r, "review_mode": s.Config.Review.Mode, "embedding_mode": s.Config.Index.Embedding.Mode, "remote_enabled": cfg.Enabled, "embedding": cfg.Embedding, "rerank": cfg.Rerank})
+	}
+	fmt.Printf("当前项目 %q · %s · 项目写入空间 %q · 通用空间 default\n", project.Name, project.Status, project.Space)
+	if project.Candidate != "" {
+		fmt.Printf("候选空间 %q，确认后可用 dk space bind NAME 绑定\n", project.Candidate)
 	}
 	fmt.Printf("范围  %s · 审核策略 %s · 向量化策略 %s\n", c.selection(), s.Config.Review.Mode, s.Config.Index.Embedding.Mode)
 	fmt.Printf("DayKnow  %q\n空间 %d · 已发布 %d · 草稿 %d · 全文索引 %d\n授权分块 %d · 向量就绪 %d · 待处理 %d（其中失败 %d）\n远程启用 %t · Embedding %q · Rerank %q\n", s.Home(), r.Spaces, r.Notes, r.Drafts, r.Indexed, r.Chunks, r.Embedded, r.Pending, r.Failed, cfg.Enabled, cfg.Embedding, cfg.Rerank)

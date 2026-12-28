@@ -14,6 +14,42 @@ import (
 )
 
 func (c *cli) spacesCommand(ctx context.Context, s *store.Store, args []string, stats bool) error {
+	if !stats && c.dryRun && (len(args) != 2 || args[0] != "migrate" || args[1] != "common") {
+		return store.ErrInvalid
+	}
+	if !stats && !c.archived {
+		if len(args) == 2 && args[0] == "migrate" && args[1] == "common" {
+			if e := s.RetireCommon(ctx, c.dryRun); e != nil {
+				return e
+			}
+			if c.json {
+				return c.print(object{"space": "default", "source": "common", "removed": !c.dryRun, "dry_run": c.dryRun, "notes": 0})
+			}
+			if c.dryRun {
+				fmt.Println("common 为空，可以移除。通用空间为 default。")
+			} else {
+				fmt.Println("已移除空 common，通用空间为 default。")
+			}
+			return nil
+		}
+		if len(args) == 1 && args[0] == "unbind" || len(args) == 2 && args[0] == "bind" {
+			name := ""
+			if len(args) == 2 {
+				name = args[1]
+				if name == "" {
+					return store.ErrInvalid
+				}
+			}
+			if e := s.Bind(ctx, ".", name); e != nil {
+				return e
+			}
+			if c.json {
+				return c.print(object{"action": args[0], "space": name})
+			}
+			fmt.Printf("%s %q\n", args[0], name)
+			return nil
+		}
+	}
 	if stats && len(c.spaces) == 1 && !c.def && !c.personal {
 		r, e := s.EmbeddingProgress(ctx)
 		if e != nil {
@@ -31,6 +67,16 @@ func (c *cli) spacesCommand(ctx context.Context, s *store.Store, args []string, 
 	if len(args) == 1 {
 		if c.archived {
 			return store.ErrInvalid
+		}
+		if args[0] == "default" {
+			rows, err := s.SelectedInventory(ctx)
+			if err != nil {
+				return err
+			}
+			if c.json {
+				return c.print(rows[0])
+			}
+			return table(rows)
 		}
 		db, e := store.Open(ctx, store.Options{Home: c.home, Spaces: args}, false)
 		if e != nil {
@@ -54,6 +100,9 @@ func (c *cli) spacesCommand(ctx context.Context, s *store.Store, args []string, 
 		next := ""
 		if op == "rename" {
 			next = args[2]
+		}
+		if (op == "create" && (name == "common" || name == "default")) || next == "common" || next == "default" {
+			return fmt.Errorf("%w: 通用空间请使用 --default", store.ErrInvalid)
 		}
 		action := op
 		switch op {
@@ -196,4 +245,32 @@ func approveImports(ctx context.Context, s *store.Store, notes []store.Note) err
 		fmt.Println("已发布", n.ID)
 	}
 	return nil
+}
+
+func (c *cli) projectTarget(ctx context.Context, s *store.Store) (*store.Store, error) {
+	p, err := s.Project(ctx, ".")
+	if err != nil {
+		return nil, err
+	}
+	if p.Status != "bound" {
+		if c.json || c.agentWrite || c.file == "-" || !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+			return nil, store.ErrSpaceRequired
+		}
+		fmt.Printf("当前项目 %q 未绑定可写空间，候选 %q。输入已有空间名（通用为 default，留空取消）> ", p.Name, p.Candidate)
+		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil {
+			return nil, err
+		}
+		space := strings.TrimSpace(line)
+		if space == "" {
+			return nil, store.ErrSpaceRequired
+		}
+		if space != "default" {
+			c.scope = ""
+		}
+		return s.HubView(ctx, space)
+	}
+	c.scope = ""
+	c.spaceReason = "project_binding"
+	return s.CheckedView(ctx, p.Selector, p.Revision, p.Key)
 }

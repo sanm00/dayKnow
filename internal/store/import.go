@@ -200,7 +200,7 @@ func (s *Store) Import(ctx context.Context, paths []string, o ImportOptions) (Im
 				if n.SourceKey != "" {
 					b.sources[n.SourceKey] = sourceRecord{id, n.Revision, n.SourceHash, n.Status, n.ReviewInfo}
 				}
-				if !o.AllowDuplicates {
+				if !o.AllowDuplicates && n.Owner == OwnerUser {
 					b.contents[digest] = contentRecord{id, n.Status, n.ReviewInfo}
 				}
 			}
@@ -394,7 +394,7 @@ func parseImport(data []byte, name string, o ImportOptions) (Proposal, error) {
 	if strings.TrimSpace(text) == "" {
 		return Proposal{}, errors.New("empty Markdown")
 	}
-	p := Proposal{Content: string(data), Scope: o.Scope, Title: strings.TrimSpace(meta.Title), Type: meta.Type}
+	p := Proposal{Owner: OwnerUser, Content: string(data), Scope: o.Scope, Title: strings.TrimSpace(meta.Title), Type: meta.Type}
 	if o.Type != "" {
 		p.Type = o.Type
 	}
@@ -494,6 +494,7 @@ func (b *batch) file(file, name string) error {
 			return ErrConflict
 		}
 		previous = &old
+		p.Owner = old.Owner
 		p.Task, p.Commit, p.Files, p.ReviewAfter, p.Pinned = old.Task, old.Commit, old.Files, old.ReviewAfter, old.Pinned
 	}
 	n := Note{Origin: "import", Proposal: p, Source: name, SourceKey: source, SourceHash: digest, ID: prev.id, Base: prev.revision}
@@ -503,7 +504,7 @@ func (b *batch) file(file, name string) error {
 			rand.Read(id[:])
 			n.ID = fmt.Sprintf("%x", id)
 		}
-		conflict := slices.ContainsFunc(b.titles[titleKey(n.Title)], func(record titleRecord) bool {
+		conflict := slices.ContainsFunc(b.titles[n.Owner+"/"+titleKey(n.Title)], func(record titleRecord) bool {
 			return record.id != n.ID && record.digest != digest
 		})
 		saved, err := b.store.submitLocked(b.ctx, b.key, n, false, b.policy, previous, conflict)
@@ -512,7 +513,7 @@ func (b *batch) file(file, name string) error {
 		}
 		item.receipt(saved.Status, saved.ReviewInfo)
 		if previous != nil && saved.Status == "published" {
-			key := titleKey(previous.Title)
+			key := previous.Owner + "/" + titleKey(previous.Title)
 			b.titles[key] = slices.DeleteFunc(b.titles[key], func(r titleRecord) bool { return r.id == n.ID })
 		}
 		b.trackTitle(n, digest)
@@ -564,7 +565,7 @@ type titleRecord struct{ id, digest string }
 
 func (b *batch) trackTitle(n Note, digest string) {
 	if b.policy.Mode == "smart" && b.policy.DetectConflict {
-		key := titleKey(n.Title)
+		key := n.Owner + "/" + titleKey(n.Title)
 		b.titles[key] = append(b.titles[key], titleRecord{n.ID, digest})
 	}
 }

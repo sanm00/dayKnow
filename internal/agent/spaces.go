@@ -13,6 +13,9 @@ func (s *session) canManage() bool {
 
 func (s *session) registerSpaces() {
 	opts := []mcp.ToolOption{mcp.WithReadOnlyHintAnnotation(true), mcp.WithOpenWorldHintAnnotation(false)}
+	if !s.ReadOnly {
+		opts = append(opts, mcp.WithString("project", mcp.Description("Opaque project key from dk status --project --json. Never pass a path.")))
+	}
 	if s.canManage() {
 		opts = append(opts, mcp.WithBoolean("archived", mcp.Description("True lists only archived names and revisions for restore.")))
 	}
@@ -75,5 +78,21 @@ func (s *session) listSpaces(ctx context.Context, r request) (any, error) {
 	for _, item := range spaces {
 		out = append(out, entry{item, !s.ReadOnly && !item.Archived, s.canManage() && item.Source != "global"})
 	}
-	return map[string]any{"items": out}, nil
+	result := map[string]any{"items": out}
+	if raw, ok := r.GetArguments()["project"]; ok {
+		key, valid := raw.(string)
+		if !valid || key == "" || s.ReadOnly || r.GetBool("archived", false) {
+			return nil, dk.ErrInvalid
+		}
+		suggestion, err := s.hub.SuggestedSpace(key)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range out {
+			if suggestion == item.Space && item.Writable {
+				result["suggested_space"] = suggestion
+			}
+		}
+	}
+	return result, nil
 }

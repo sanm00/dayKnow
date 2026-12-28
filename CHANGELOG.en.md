@@ -2,6 +2,16 @@
 
 [简体中文](CHANGELOG.md) | **English**
 
+## 1.5.0
+
+- The TUI adds scope and owner filters, asynchronous local search, creation, editing, revision diffs and archive management. Press `?` for shortcuts.
+- Use `default` for shared notes. Bind projects once with `dk space bind NAME`. Unbound non-interactive submissions require an explicit target.
+- Track user and agent ownership across CLI, SDK and MCP. Agent submissions default to user ownership. Filter results with `--owner`.
+
+**Upgrade**  Scripts that write to shared storage must pass `--default` when calling `dk add` or `dk new` without a project binding. Use `dk space migrate common --dry-run` before removing an empty legacy space. The command refuses to remove a nonempty space.
+
+**Validation**  Synthetic notes passed live Codex cross-session checks. Moark billing remains unverified. See the [ownership checks](reports/ownership.md) and [terminal checks](reports/tui.md).
+
 ## 1.4.0
 
 - Added conflict checks, reversible supersession, revision-specific verification and source checks on sync. CLI context now includes all active named spaces by default. Use `--default` to restrict it.

@@ -79,3 +79,16 @@ func TestCompoundSupportInProse(t *testing.T) {
 		}
 	}
 }
+
+func TestRelaxedQuestionRequiresTechnicalAcronyms(t *testing.T) {
+	q := passageFor("Which SAML settings control Atlas accounts")
+	if q.Supported("Atlas account settings", "Edit your account settings.", nil) {
+		t.Fatal("missing protocol")
+	}
+	if !q.Supported("Atlas account settings", "See SAML settings.", nil) {
+		t.Fatal("protocol present")
+	}
+	if q.Supported("Atlas account settings", "See SAMLite settings.", nil) {
+		t.Fatal("partial name")
+	}
+}

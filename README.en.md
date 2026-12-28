@@ -12,14 +12,14 @@ DayKnow is a local-first knowledge base for people and AI agents. Markdown store
 
 ## Install
 
-### Download [v1.4.0](https://github.com/sanm00/dayKnow/releases/tag/v1.4.0) (recommended)
+### Download [v1.5.0](https://github.com/sanm00/dayKnow/releases/tag/v1.5.0) (recommended)
 
-No Go toolchain is required. Choose the archive for your platform and verify it with [SHA256SUMS](https://github.com/sanm00/dayKnow/releases/download/v1.4.0/SHA256SUMS). Extract `dk` into a directory on PATH, or expand the commands below to install it automatically.
+No Go toolchain is required. Choose the archive for your platform and verify it with [SHA256SUMS](https://github.com/sanm00/dayKnow/releases/download/v1.5.0/SHA256SUMS). Extract `dk` into a directory on PATH, or expand the commands below to install it automatically.
 
 | | Apple Silicon / ARM64 | Intel / AMD64 |
 | --- | --- | --- |
-| macOS | [darwin-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.4.0/dayknow_1.4.0_darwin_arm64.tar.gz) | [darwin-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.4.0/dayknow_1.4.0_darwin_amd64.tar.gz) |
-| Linux | [linux-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.4.0/dayknow_1.4.0_linux_arm64.tar.gz) | [linux-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.4.0/dayknow_1.4.0_linux_amd64.tar.gz) |
+| macOS | [darwin-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.5.0/dayknow_1.5.0_darwin_arm64.tar.gz) | [darwin-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.5.0/dayknow_1.5.0_darwin_amd64.tar.gz) |
+| Linux | [linux-arm64](https://github.com/sanm00/dayKnow/releases/download/v1.5.0/dayknow_1.5.0_linux_arm64.tar.gz) | [linux-amd64](https://github.com/sanm00/dayKnow/releases/download/v1.5.0/dayknow_1.5.0_linux_amd64.tar.gz) |
 
 <details>
 <summary>Detect the platform, verify the archive and install to ~/.local/bin</summary>
@@ -37,8 +37,8 @@ No Go toolchain is required. Choose the archive for your platform and verify it 
     x86_64|amd64)  arch=amd64 ;;
     *) echo "Unsupported CPU" >&2; exit 1 ;;
   esac
-  base=https://github.com/sanm00/dayKnow/releases/download/v1.4.0
-  file="dayknow_1.4.0_${os}_${arch}.tar.gz"
+  base=https://github.com/sanm00/dayKnow/releases/download/v1.5.0
+  file="dayknow_1.5.0_${os}_${arch}.tar.gz"
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   cd "$tmp"
@@ -72,7 +72,7 @@ dk --version
 With Go 1.25+, install a specific release without cloning the repository.
 
 ```sh
-CGO_ENABLED=0 go install -trimpath github.com/sanm00/dayKnow/cmd/dk@v1.4.0
+CGO_ENABLED=0 go install -trimpath github.com/sanm00/dayKnow/cmd/dk@v1.5.0
 ```
 
 For development, install the current checkout. If you already have the repository, run `make install` from its root.
@@ -89,11 +89,11 @@ Both methods use `go install`. Add `GOBIN` to PATH, or use the `bin` directory u
 
 Use the same installation method to replace the executable at the same path. Keep `~/.dayknow`. Check the path with `command -v dk`, then run `dk --version` and `dk doctor`. Restart connected MCP clients. Ordinary writes publish automatically by default after an upgrade. Run `dk config review.mode manual` to require individual approval. See the [changelog](CHANGELOG.en.md).
 
-Releases are published through [GitHub Actions](docs/distribution.en.md#release-with-github-actions). The pinned Homebrew 1.0.0 formula predates bulk import. Install v1.4.0 above to use `dk import`. Selecting a Git path requires Git with `--path-format=absolute` support. See [installation and distribution](docs/distribution.en.md).
+Releases are published through [GitHub Actions](docs/distribution.en.md#release-with-github-actions). The pinned Homebrew 1.0.0 formula predates bulk import. Install v1.5.0 above to use `dk import`. Selecting a Git path requires Git with `--path-format=absolute` support. See [installation and distribution](docs/distribution.en.md).
 
 **Upgrade notice**  The new default is `index.embedding.mode=smart`. With remote access and existing space embedding grants, future publications may send content and incur charges. To keep manual indexing, run `dk config index.embedding.mode manual` after upgrading and before writing or syncing.
 
-**MCP upgrade notice**  In v1.4.0, `dk mcp` reads and writes default storage and all active named spaces and can manage named spaces. To keep the earlier read-only scope, switch to `dk mcp --default` before upgrading. See [migration instructions](docs/agents.en.md#knowledge-hub) and [validation scope](CHANGELOG.en.md#140).
+**MCP upgrade notice**  In v1.5.0, `dk mcp` reads and writes default storage and all active named spaces and can manage named spaces. To keep the earlier read-only scope, switch to `dk mcp --default` before upgrading. See [migration instructions](docs/agents.en.md#knowledge-hub) and [validation scope](CHANGELOG.en.md#150).
 
 ## Quick start
 
@@ -122,9 +122,9 @@ dk context 'locks' --tokens 400 --json
 dk
 ```
 
-The CLI prompts and TUI labels are currently in Chinese. In the TUI, press / to search, arrows to navigate, Enter for details and Tab for review. In draft details use a to approve or r to reject. Use g for global, d for default, s for personal, t for usage, PgUp/PgDn to scroll, p to enter a space name or Git path (blank returns to global), i for diagnostics, u to refresh the index and q to quit.
+Run `dk` to open the TUI. CLI prompts and TUI labels are in Chinese. The default view includes user-owned and unassigned notes across active spaces. Use / for local search, arrows to navigate, Enter to read, Esc to go back and Tab for review. Use p to select a space, o to change ownership filters, n to create, e to edit, A for archives, u to refresh the index, ? for help, : for commands and q to quit. See the [terminal guide](docs/cli.en.md#dk).
 
-On wide terminals the TUI shows spaces, results and preview together. Local searches correct unambiguous spelling errors and prioritize introductory sections for “how to use” queries. Use `--exact` to skip rewriting or `--no-color` to disable highlighting. `dk search` now uses `search.mode` automatically. Older versions applied it only with `--use-policy`. Existing non-keyword preferences can now send queries when remote access is enabled. Use `--keyword` to keep a search local.
+At 80 columns or more the TUI shows results and previews side by side. The space picker opens on demand. Local searches correct unambiguous spelling errors and prioritize introductory sections for “how to use” queries. Use `--exact` to skip rewriting or `--no-color` to disable highlighting. `dk search` now uses `search.mode` automatically. Older versions applied it only with `--use-policy`. Existing non-keyword preferences can now send queries when remote access is enabled. Use `--keyword` to keep a search local.
 
 ```sh
 dk search "如何使用 DayKnow" --limit 3
@@ -176,7 +176,19 @@ dk config remote.enabled
 | `dk search SQLite --default --personal` | Default and personal |
 | `dk search SQLite --global --personal` | Global plus personal |
 
-`dk ls`, `dk search` and `dk show` span default storage and active named spaces (`--global`). Select only default storage with `--default`. CLI `context` uses the same global read scope in v1.4.0. Writes start in default storage. Version 1.3.0 starts `mcp` in hub mode. Replace old `--global` writes with `--default`. The current directory never selects a space.
+**Ownership and project bindings**  Use `default` for shared knowledge. CLI lists and searches show your notes and unassigned legacy notes by default. Use `--owner user`, `--owner agent` or `--owner all` to filter explicitly. Reads still span default storage and active projects. Bindings only affect new notes.
+
+```bash
+dk space create web                 # Only if the space does not exist
+dk space bind web                   # Confirm once in the project directory
+dk status --project --json
+dk new "Release procedure"          # Yours, in web
+dk new "Agent checklist" --owner agent
+dk new "General preference" -s default
+dk list -s web --owner all
+```
+
+Without a destination or binding, `new` (alias `create`) and `add` prompt in a terminal or return `space_required`. Scripts targeting shared storage should pass `--default`. Delegated writes belong to the user by default. Agents need explicit permission for the specific content. See [space selection](docs/cli.en.md#dk-space).
 
 ```sh
 dk import ./docs -space web --dry-run
@@ -199,7 +211,7 @@ dk show ID -space web
 
 ## Space management and sync
 
-The first write records the space name. Use `dk space` to list spaces, `dk space web` for details and `dk stats` for global and active space totals. If an older space shows only a hash, run `dk space claim web` with its original name.
+An explicit bulk import can register a space name. Use `dk space` to list spaces, `dk space web` for details and `dk stats` for global and active space totals. If an older space shows only a hash, run `dk space claim web` with its original name.
 
 ```sh
 dk import ./docs -space web --sync

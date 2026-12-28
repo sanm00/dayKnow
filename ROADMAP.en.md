@@ -13,6 +13,7 @@
 | 1.2.0 | Incremental embedding, duplicate and conflict detection, standard MCP setup and tool guidance |
 | 1.3.0 | Single-process MCP hub, space management, access controls and audit records |
 | 1.4.0 | Local privacy scans, masking, conflict detection, supersession, verification and archival |
+| 1.5.0 | Shared default space, ownership filters, project bindings, MCP write checks and interactive terminal management |
 
 See the [changelog](CHANGELOG.en.md) for delivered features and limitations.
 

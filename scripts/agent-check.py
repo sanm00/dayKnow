@@ -408,7 +408,7 @@ def privacy_corpus():
     for cmd in ((DK, "mcp", "--read-only"), (DK, "mcp", "--space", raw_space, "--read-only")):
         with session(*cmd) as p:
             for i, (ident, revision, content) in enumerate(refs):
-                ref = dict(id=ident, revision=revision, source="space=" + alias)
+                ref = dict(id=ident, revision=revision, owner="user", source="space=" + alias)
                 doc = call(p, "get_knowledge", **ref)
                 assert doc["space"] == alias and doc["content"] == content
                 query = f"PrivacyCorpus{i:03}"
@@ -509,6 +509,75 @@ def management_workflow():
     print("Conflict, replacement, scoped context, archive and human-only deletion passed")
 
 
+def project_workflow():
+    """One MCP connection must not carry the last project into the next task."""
+    def cli(cwd, *args, body=None, error=None):
+        result = subprocess.run([DK, *args, "--json"], cwd=cwd, env=env,
+                                input=body, capture_output=True, text=True, timeout=15)
+        obj = json.loads(result.stdout)
+        if error:
+            assert result.returncode and obj["error"]["code"] == error, obj
+            return
+        assert result.returncode == 0, obj
+        return obj["data"]
+
+    projects = [home / name for name in ("alpha", "beta", "unknown")]
+    for project in projects:
+        project.mkdir()
+    a, b, unknown = projects
+    cli(unknown, "add", "-", body="# Unknown", error="space_required")
+    cli(unknown, "space", "create", "common", error="invalid_input")
+    cli(unknown, "add", "-", "-s", "typo", body="blocked", error="invalid_input")
+    assert not any(x["name"] == "typo" for x in cli(unknown, "space"))
+    for project in (a, b):
+        cli(project, "space", "create", project.name)
+        cli(project, "space", "bind", project.name)
+    note = cli(a, "create", "SharedFixture", "--agent", "--file", "-", body="# SharedFixture")
+    assert note["owner"] == "user" and note["space_reason"] == "project_binding"
+    common = cli(a, "add", "-", "-s", "default", body="# ProjectGeneral")
+    assert common["space"] == "default" and common["owner"] == "user"
+    cli(a, "add", "-", "--owner", "all", body="invalid", error="invalid_input")
+    with session(DK, "mcp") as client:
+        def invoke(name, **params):
+            return rpc(client, "tools/call", dict(name=name, arguments=params), 20)
+
+        def target(project):
+            ident = cli(project, "status", "--project")["key"]
+            data = invoke("list_spaces", project=ident)["structuredContent"]
+            if project == unknown:
+                assert "suggested_space" not in data
+                return {}
+            assert data["suggested_space"] == project.name
+            row = next(s for s in data["items"] if s["space"] == project.name)
+            return dict(project=ident, space=project.name, space_revision=row["revision"])
+
+        first, second = target(a), target(b)
+        for location in (first, second):
+            receipt = call(client, "propose_knowledge", **location, owner="agent", content="# SharedFixture")
+            assert receipt["owner"] == "agent" and receipt["space"] == location["space"]
+            assert receipt["space_reason"] == "project_binding" and receipt["id"] != note["id"]
+        target(unknown)
+        for bad in (dict(first, space="default"), dict(first, project=second["project"]),
+                    dict(first, space_revision="0" * 64), dict(first, owner="all"), dict(first, owner=None)):
+            assert invoke("propose_knowledge", content="denied", **bad)["isError"]
+        assert invoke("list_spaces", project="/tmp")["isError"]
+        for name in ("list_knowledge", "get_context", "search_knowledge"):
+            assert invoke(name, owner="other", space="alpha")["isError"]
+        assert len(call(client, "list_knowledge", owner="agent", space="alpha")) == 1
+        refs = call(client, "get_context", query="SharedFixture", owner="agent")["sources"]
+        assert {r["source"] for r in refs} == {"space=alpha", "space=beta"}
+        assert all(r["owner"] == "agent" for r in refs)
+        assert invoke("get_knowledge", **dict(refs[0], owner="user"))["isError"]
+        cli(a, "space", "unbind")
+        assert invoke("propose_knowledge", content="unbound", **first)["isError"]
+        cli(a, "add", "-", body="unbound", error="space_required")
+    assert [x["owner"] for x in cli(b, "ls", "-s", "alpha")] == ["user"]
+    assert len(cli(a, "list", "-s", "alpha", "--owner", "all")) == 2
+    assert len(cli(b, "search", "SharedFixture", "--owner", "agent", "--keyword", "-s", "alpha")) == 1
+    assert not cli(a, "search", "SharedFixture", "--keyword", "-s", "default")
+    print("Project selection, delegated writes, owner filters and stale bindings passed")
+
+
 def clients(names):
     for name in names:
         run("bash", str(ROOT / "skills/install.sh"), name, str(home))
@@ -549,4 +618,5 @@ if __name__ == "__main__":
         privacy_workflow()
         privacy_corpus()
         management_workflow()
+        project_workflow()
         clients(args.clients)

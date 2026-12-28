@@ -22,7 +22,7 @@ type SpaceChange struct {
 }
 
 func newHubName(name string) bool {
-	return named(name) && !isSpaceAlias(name) && hubSelector(name) == name && !strings.ContainsAny(name, "\\:") && len(name) <= 255
+	return name != "common" && named(name) && !isSpaceAlias(name) && hubSelector(name) == name && !strings.ContainsAny(name, "\\:") && len(name) <= 255
 }
 
 func (s *Store) ChangeHubSpace(ctx context.Context, action, space, revision, next string) (SpaceChange, error) {

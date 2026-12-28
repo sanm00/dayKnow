@@ -85,6 +85,18 @@ func (s *Store) checkSpaces(register bool) error {
 		if t.dir != "" {
 			continue
 		}
+		if s.spaceRevision != "" && namedHubSpace(key, c[key]).Revision != s.spaceRevision {
+			return ErrConflict
+		}
+		if s.bindingKey != "" {
+			b, err := s.bindings()
+			if err != nil {
+				return err
+			}
+			if b[s.bindingKey] != key {
+				return ErrConflict
+			}
+		}
 		if s.catalogOnly {
 			// Rechecked under the writer lock. Never follow a rename or
 			// register an old name when a tool uses a stale selection.
@@ -98,6 +110,9 @@ func (s *Store) checkSpaces(register bool) error {
 			return fmt.Errorf("%w: space changed, reopen client", ErrConflict)
 		}
 		if register && c[k].Name == "" {
+			if t.name == "common" || t.name == "default" {
+				return fmt.Errorf("%w: use --default for shared knowledge", ErrInvalid)
+			}
 			c[k] = entry{Name: t.name}
 			dirty = true
 		}

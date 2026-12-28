@@ -63,6 +63,8 @@ func copyLibrary(ctx context.Context, src, dst string, rebuild bool) error {
 				return e
 			}
 			root, _, nested := strings.Cut(name, string(filepath.Separator))
+			// Project bindings describe paths on this machine. Restored libraries
+			// require explicit local confirmation before project writes resume.
 			switch root {
 			case "config.yaml", "spaces.json", "space-audit.jsonl":
 				if nested || d.IsDir() {

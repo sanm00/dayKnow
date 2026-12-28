@@ -24,7 +24,7 @@ type PassageQuery struct {
 	quantity, length, env, run, sdk bool
 	how, function                   bool
 	unit                            string
-	identifiers                     []string
+	identifiers, acronyms           []string
 }
 
 var quantityQuestion = regexp.MustCompile(`几位|最短|最长|至多|上限|多少|多久|几个|最少|最多|下限|几天|几次`)
@@ -71,6 +71,17 @@ func NewPassageQuery(query string, terms []string) PassageQuery {
 		capitalized := w[0] >= 'A' && w[0] <= 'Z' && (w[1] >= 'a' && w[1] <= 'z' || w[1] >= '0' && w[1] <= '9')
 		if (span[0] > 0 || han && len(name) >= 5) && capitalized && concepts[name] == nil && !stop(name) {
 			p.names = append(p.names, strings.ToLower(w))
+		}
+	}
+	// In mixed-case questions an unrecognized uppercase technical term
+	// can be the only thing distinguishing a product question from an
+	// unrelated integration. Preserve standalone terms on relaxed matches.
+	if strings.IndexFunc(query, unicode.IsLower) >= 0 {
+		for _, a := range acronym.FindAllString(query, 32) {
+			word := strings.ToLower(a)
+			if len(word) >= 3 && concepts[word] == nil && !stop(word) && slices.Contains(p.words, word) {
+				p.acronyms = append(p.acronyms, word)
+			}
 		}
 	}
 	lower := strings.ToLower(query)
@@ -347,8 +358,13 @@ func (p PassageQuery) Supported(text, body string, aliases []string) bool {
 	}
 	original := text
 	text = strings.ToLower(text)
-	if len(p.names) > 0 {
+	if len(p.names) > 0 || len(p.acronyms) > 0 {
 		lower := strings.ToLower(body)
+		for _, term := range p.acronyms {
+			if !containsWord(lower, term) && !containsWord(text, term) {
+				return false
+			}
+		}
 		for _, name := range p.names {
 			if !containsWord(lower, name) && !containsWord(text, name) {
 				return false

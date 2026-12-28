@@ -74,7 +74,9 @@ See the [CLI permissions table](cli.en.md#dk-mcp). Use `--read-only` for queries
 
 1. `list_spaces` returns `space`, citation `source` and `writable`. Default storage uses selector `default` and source `global`. Named spaces normally use their name. Copy the exact selector for reserved or conflicting names.
 2. Omit `space` on the five other read tools to merge sources, or pass one selector. Verify citations using the original ID, revision and source with `get_knowledge`. Identical content in different spaces retains both sources.
-3. Check for duplicates across spaces and verify the target. Respect explicit destinations. Edit in the original space. Use an existing `common` for general knowledge and the matching project for project-specific findings. Ask if unsure. The server validates the destination and never creates a space as a side effect of submission.
+3. When authorized to write, use `default` for general knowledge. For project work, run `dk status --project --json` in the current workspace with the same executable and library as MCP. Pass the opaque `data.key` as `project` to `list_spaces`. Match `suggested_space` to a writable item. Echo `project`, the exact `space` and the item's `revision` as `space_revision` to `propose_knowledge`. Without a binding use only a confirmed mapping or ask. Never infer a destination from the server directory. Ask before creating a space.
+
+   Default to `owner=user` even when recording on the user's behalf. Only set `owner=agent` when explicitly asked to keep something for the agent. Check for duplicates globally and within the target. Only reuse duplicates with matching space and owner. Keep the original space and ownership on edits. `list_knowledge`, `search_knowledge` and `get_context` accept `owner` as `user`, `agent` or `all` (default).
 4. Both `propose_knowledge` and `propose_update` require `space`. Updates also require the original ID, current revision and complete body. Example submission arguments are `{"space":"web","content":"# Caching\nClear old entries after changing settings."}`. Refresh spaces and citations after conflicts. Review and authorized embedding policies still apply.
 
 The [space management tools](api.en.md#managing-spaces) support creation for a clear project after checking active and archived spaces. Follow client approval rules. Rename, archive or restore only on explicit user request.
@@ -147,8 +149,10 @@ MCP `get_context` and `search_knowledge` accept a task ID (`task`), a commit pre
 {"name":"get_context","arguments":{"task":"T42","limit":3,"tokens":600}}
 ```
 
+The next example assumes explicit consent and a fixed project connection. In hub mode also supply the exact `space` and recheck the project binding.
+
 ```json
-{"name":"propose_knowledge","arguments":{"task":"T42","type":"solution","tags":["sqlite"],"files":["store.go"],"content":"# SQLite\nKeep network calls outside write transactions."}}
+{"name":"propose_knowledge","arguments":{"owner":"user","task":"T42","type":"solution","tags":["sqlite"],"files":["store.go"],"content":"# SQLite\nKeep network calls outside write transactions."}}
 ```
 
 ## Agent acceptance checks

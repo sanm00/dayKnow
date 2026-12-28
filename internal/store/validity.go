@@ -276,6 +276,7 @@ func (v *validity) conflicts(ctx context.Context, s *Store, n Note, facts map[st
 					if value == "" {
 						continue
 					}
+					key = other.Owner + "\x00" + key
 					if v.claims[key] == nil {
 						v.claims[key] = map[string]string{}
 					}
@@ -293,7 +294,7 @@ func (v *validity) conflicts(ctx context.Context, s *Store, n Note, facts map[st
 		if val == "" {
 			continue
 		}
-		for id, other := range v.claims[k] {
+		for id, other := range v.claims[n.Owner+"\x00"+k] {
 			if id != n.ID && val != other {
 				ids = append(ids, id)
 			}
@@ -361,6 +362,9 @@ func (s *Store) Replace(ctx context.Context, old, next Note, undo bool) error {
 			b, e := s.Get(ctx, next.ID, next.Scope)
 			if e != nil {
 				return e
+			}
+			if a.Owner != b.Owner {
+				return ErrInvalid
 			}
 			if b.Revision != next.Revision || entry.Retired || d[b.ID].Retired || b.Freshness != "current" && b.Freshness != "conflict" {
 				return ErrConflict

@@ -86,7 +86,7 @@ func Init(ctx context.Context, o Options) error {
 	return s.Close()
 }
 
-const Version = "1.4.0"
+const Version = "1.5.0"
 
 // ProposeUpdate takes the current revision and the complete replacement proposal.
 // Fetch the existing note and edit its Proposal to preserve metadata.
@@ -190,7 +190,7 @@ func (c *Client) VerifyCitation(ctx context.Context, ref Citation) (Note, error)
 	if e != nil {
 		return Note{}, e
 	}
-	if n.Revision != ref.Revision || n.Freshness != "current" || ref.Source != "" && n.Location() != ref.Source {
+	if ref.Owner != "" && ref.Owner != n.Owner || n.Revision != ref.Revision || n.Freshness != "current" || ref.Source != "" && n.Location() != ref.Source {
 		return Note{}, ErrConflict
 	}
 	return n, nil
