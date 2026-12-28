@@ -51,6 +51,11 @@ def session(*cmd):
             assert ("use_policy" in proc.guidance) == ("--allow-hybrid" in cmd)
             rpc(proc, "notifications/initialized", {}, None)
             for tool in rpc(proc, "tools/list", {}, 48)["tools"]:
+                if tool["name"] in WRITE_TOOLS:
+                    assert "only when the user explicitly identifies that specific knowledge as useful" in proc.guidance
+                    assert "never authorize a write" in proc.guidance
+                    assert "At task completion" not in proc.guidance
+                    assert "the user explicitly identifies as useful" in tool["description"]
                 schema = tool["outputSchema"]
                 assert schema["type"] == "object"
                 if tool["name"] in ("list_spaces", "list_knowledge", "search_knowledge"):

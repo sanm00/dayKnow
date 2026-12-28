@@ -28,7 +28,7 @@ func (s *session) instructions() string {
 	if s.ReadOnly {
 		return guidance + ` This connection is read-only. Do not attempt to save or bypass this restriction.`
 	}
-	return guidance + ` At task completion, when authorized, save explicitly requested knowledge or verified reusable fixes, decisions and project conventions. Skip routine edits, speculation, secrets and chat logs. Use search_knowledge first and verify matches. Skip duplicates. Use propose_update with the current id, revision and complete Markdown for corrections. Re-read on conflict, never overwrite blindly. Use propose_knowledge for new findings with a stable Markdown heading, evidence, relevant files, tags and a real task ID when available. Publication may trigger authorized embedding. Report space, full id, action, status, review_mode and review_reason. Only published confirms publication. For review_required report next_action to the user. Never claim success without a receipt.`
+	return guidance + ` Create or revise a note only when the user explicitly identifies that specific knowledge as useful or asks to save, remember or update it. Task completion, passing tests, general praise and your own judgment never authorize a write. Otherwise skip drafts and do not routinely ask whether to save. Skip routine edits, speculation, secrets and chat logs. Use search_knowledge first and verify matches. Skip duplicates. Use propose_update with the current id, revision and complete Markdown for corrections. Re-read on conflict, never overwrite blindly. Use propose_knowledge for new findings with a stable Markdown heading, evidence, relevant files, tags and a real task ID when available. Publication may trigger authorized embedding. Report space, full id, action, status, review_mode and review_reason. Only published confirms publication. For review_required report next_action to the user. Never claim success without a receipt.`
 }
 
 func (s *session) registerTools() {
@@ -166,7 +166,7 @@ func (s *session) registerTools() {
 		return map[string]any{"items": notes}, e
 	})
 	if !s.ReadOnly {
-		add("propose_knowledge", "Save a verified reusable finding after checking for duplicates. Published notes may trigger authorized embedding. Report id, space, status, review_reason and next_action. Only published confirms publication. If review_required, ask the user to review. Never approve.", func(ctx context.Context, c *dk.Client, r request) (any, error) {
+		add("propose_knowledge", "Only save specific knowledge the user explicitly identifies as useful or asks to remember. Check for duplicates first. Published notes may trigger authorized embedding. Report id, space, status, review_reason and next_action. Only published confirms publication. If review_required, ask the user to review. Never approve.", func(ctx context.Context, c *dk.Client, r request) (any, error) {
 			if _, _, e := taskFilter(r); e != nil {
 				return nil, e
 			}
@@ -180,7 +180,7 @@ func (s *session) registerTools() {
 			}
 			return submit(ctx, dk.Proposal{Content: r.GetString("content", ""), Scope: scope, Task: r.GetString("task", ""), Commit: r.GetString("commit", ""), Type: r.GetString("type", "note"), Files: r.GetStringSlice("files", nil), Tags: r.GetStringSlice("tags", nil), ReviewAfter: r.GetString("review_after", "")})
 		}, body, mcp.WithString("task"), mcp.WithString("commit"), mcp.WithString("type"), mcp.WithString("review_after"), mcp.WithArray("files", mcp.WithStringItems()), mcp.WithArray("tags", mcp.WithStringItems()))
-		add("propose_update", "Revise a verified match using its current revision and complete replacement Markdown. Published notes may trigger authorized embedding. Report status and review_reason. If review_required, tell the user the id and space for human review. The previous version remains visible until approval.", func(ctx context.Context, c *dk.Client, r request) (any, error) {
+		add("propose_update", "Only revise specific knowledge the user explicitly identifies as useful or asks to update. Use the current revision and complete replacement Markdown. Published notes may trigger authorized embedding. Report status and review_reason. If review_required, tell the user the id and space for human review. The previous version remains visible until approval.", func(ctx context.Context, c *dk.Client, r request) (any, error) {
 			n, e := c.Get(ctx, r.GetString("id", ""))
 			if e != nil {
 				return nil, e

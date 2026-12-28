@@ -426,7 +426,7 @@ MCP 默认仅本地检索。只有用户允许外发任务查询时，才用 `dk
 
 **统一知识中心（v1.3.0）**　当 `dk mcp --help` 包含 `--no-space-management` 时，受信客户端只需 `"args": ["mcp"]`。**升级前检查已有配置**，裸命令现在允许检索默认库和所有活动命名空间、指定目标提交，并创建、改名、归档和恢复命名空间。保留旧版默认库只读范围请用 `--default`。禁用空间管理用 `--no-space-management`，全库只读用 `--read-only`。个人空间始终排除。下方单空间示例也适用于正式版 v1.2.0。[迁移与权限](docs/agents.md#统一知识中心)
 
-MCP 初始化响应中的 `instructions` 会随连接权限变化。只读连接提示先调用 `get_context` 并核验引用。可写连接还会提示在任务结束时保存已验证、可复用的结论或用户明确要求记住的内容。先用 `search_knowledge` 查重，新增用 `propose_knowledge`，纠正已有结论用 `propose_update`。客户端决定是否遵循指引。发布可能触发已授权的向量化，查询权限与写入后的索引策略分别控制。
+MCP 初始化响应中的 `instructions` 会随连接权限变化。只读连接提示先调用 `get_context` 并核验引用。可写连接默认只检索和核实。只有用户明确表示某条具体知识有用，或要求保存、记住或更新它时，Agent 才应提交这条知识。任务完成或测试通过不会自动触发保存。先用 `search_knowledge` 查重，新增用 `propose_knowledge`，纠正已有结论用 `propose_update`。客户端决定是否遵循指引。发布可能触发已授权的向量化，查询权限与写入后的索引策略分别控制。
 
 执行 `dk init` 后，若只开放已有项目（缺少时先运行 `dk space create dayknow`），在任意支持 MCP stdio 的客户端添加本地服务。将命令设为 `dk`，参数设为 `mcp --space dayknow`。客户端负责启动服务，无需在终端单独运行。使用 `mcpServers` 的客户端可合并以下配置。
 
