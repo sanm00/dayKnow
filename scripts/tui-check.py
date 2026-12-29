@@ -45,6 +45,10 @@ fi
     cli("space", "bind", "demo")
     cli("add", "-", "--default", content="# 通用回复偏好\n使用中文")
     cli("add", "-", "-s", "demo", "--owner", "agent", content="# 自动化回归检查\n测试索引")
+    cli("add", "-", "-s", "demo", "--owner", "agent", content="# 导航检查\n测试预览")
+    agents = cli("ls", "-s", "demo", "--owner", "agent")
+    bodies = {"自动化回归检查": "测试索引", "导航检查": "测试预览"}
+    first, second = (bodies[n["title"]] for n in agents)
     if args.scale:
         docs = root / "synthetic"
         docs.mkdir()
@@ -87,7 +91,15 @@ fi
             expect("\x1b", "知识 1001")
         else:
             expect("", "通用回复偏好")
-        expect("o", "自动化回归检查")
+        # Send the arrow in the same burst as the transition. Only the
+        # right-hand preview contains the body, never the list of titles.
+        expect("o\x1b[B", second)
+        expect("\x1b[A", first)
+        expect("p", "预览 · 全部空间 · 2 篇")
+        expect("\x1b[B", "预览 · demo · 2 篇")
+        expect("\r\x1b[B", second)
+        expect("\x1b[A", first)
+        expect("g\x1b[B", second)
         expect("o", "全部归属")
         expect("n", "项目绑定 · demo")
         expect("\r", "打开编辑器")
@@ -104,11 +116,21 @@ fi
         proc.send_signal(signal.SIGWINCH)
         expect("?", "快捷键")
         expect("\x1b", "QueryBeacon")
-        os.write(master, b"q")
-        assert proc.wait(timeout=5) == 0
         notes = cli("ls", "-s", "demo")
         assert len(notes) == 1 and notes[0]["base_revision"] and notes[0]["owner"] == "user"
-        print("Terminal ownership, project binding, editor, search, history and resize passed")
+        expect("a", "归档后按 A")
+        expect("yes\r", "已归档 · 按 A")
+        expect("A", "Enter 详情 → D 永久删除")
+        expect("\r", "D 永久删除  r 恢复")
+        expect("D", "永久删除 › 输入 yes")
+        expect("\x1b", "QueryBeacon")
+        assert cli("ls", "-s", "demo", "--archived")[0]["id"] == notes[0]["id"]
+        expect("D", "不可撤销")
+        expect("yes\r", "已永久删除")
+        os.write(master, b"q")
+        assert proc.wait(timeout=5) == 0
+        assert not cli("ls", "-s", "demo", "--archived")
+        print("Terminal ownership, project binding, editor, search, history, resize and deletion passed")
     finally:
         if proc.poll() is None:
             proc.terminate()

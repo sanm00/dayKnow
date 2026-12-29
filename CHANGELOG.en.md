@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Note lists highlight the selected title and show the space and owner beneath it, with status labels aligned to the right of the title.
+- Use ↑↓ immediately after a space, owner or section change to select notes and update the preview. The space picker now previews matching titles.
+- The TUI shows archive and delete shortcuts. In archived note details, press `D`, type `yes` and press `Enter` to delete permanently. The `dk delete` command still requires the full ID.
 - Agents use DayKnow as their default long-term knowledge base. MCP `propose_knowledge` now defaults to `owner=agent` for automatic saves. Clients must pass `owner=user` for explicit user requests. Existing notes and CLI and SDK defaults are unchanged.
 
 ## 1.5.0

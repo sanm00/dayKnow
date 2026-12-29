@@ -51,6 +51,7 @@ type model struct {
 	cancel                   context.CancelFunc
 	seq                      uint64
 	loading, openAfter, busy bool
+	listMoves                []int
 	cache                    map[previewKey][]string
 	preview                  []string
 	form                     editForm
@@ -67,6 +68,7 @@ func Run(ctx context.Context, opts store.Options, noColor bool, editor editorFun
 	m := &model{ctx: ctx, db: db, opts: opts, editor: editor, width: 80, height: 24,
 		plain: noColor || os.Getenv("NO_COLOR") != "" || db.Config.Display.Color == "never"}
 	defer func() {
+		m.modal.stopScopePreview()
 		m.stopRead()
 		m.work.Lock()
 		defer m.work.Unlock()
@@ -172,6 +174,7 @@ func (m *model) stopRead() {
 	m.seq++
 	m.loading = false
 	m.openAfter = false
+	m.listMoves = nil
 }
 
 // Snapshot all inputs before dispatch. Old reads never change the current
@@ -209,7 +212,7 @@ func (m *model) accept(r result) {
 	if r.seq != m.seq {
 		return
 	}
-	open := m.openAfter
+	open, moves := m.openAfter, m.listMoves
 	m.stopRead()
 	m.effective, m.pending, m.notes, m.snippets = r.effective, r.pending, r.notes, r.snippets
 	if r.err != nil {
@@ -229,7 +232,11 @@ func (m *model) accept(r result) {
 			}
 		}
 	}
-	m.cursor = min(max(0, m.cursor), len(m.notes)-1)
+	m.cursor = clamp(m.cursor, len(m.notes)-1)
+	// Apply each step at the new list's boundaries, then render just once.
+	for _, step := range moves {
+		m.cursor = clamp(m.cursor+step, len(m.notes)-1)
+	}
 	n := m.notes[m.cursor]
 	same := m.id == n.ID && m.location == n.Location()
 	if !same {
@@ -250,6 +257,11 @@ func (m *model) selectNote(jump bool) {
 }
 
 func (m *model) change(sec section) tea.Cmd {
+	// Remember the selected note, but never re-enter a full-screen reader
+	// when returning from another section.
+	if m.detail {
+		m.detail, m.scrolled, m.offset = false, false, 0
+	}
 	m.saved[m.section] = m.position
 	m.section = sec
 	m.position = m.saved[sec]
@@ -289,6 +301,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = max(1, k.Width), max(1, k.Height)
 		if !m.loading && !m.busy && len(m.notes) > 0 {
 			m.render(false)
+		}
+	case scopePreview:
+		if m.modal.kind == scopeMode && k.ctx.Err() == nil {
+			m.modal.scopeLines = k.lines
+			m.modal.stopScopePreview()
 		}
 	case result:
 		m.accept(k)
@@ -374,6 +391,9 @@ func (m *model) key(key string) tea.Cmd {
 		}
 	case "p", "n":
 		m.picker(key == "n")
+		if m.modal.kind == scopeMode {
+			return m.previewSpace()
+		}
 	case "g", "d", "s":
 		return m.switchScope(store.Options{Home: m.opts.Home, AllSpaces: key == "g", IncludeDefault: key == "d", IncludePersonal: key == "s"}, "")
 	case "ctrl+r":
@@ -390,6 +410,15 @@ func (m *model) key(key string) tea.Cmd {
 		m.info("快捷键", help)
 	case ":":
 		m.modal = modal{kind: commands, items: commandsList}
+	case "up", "k", "down", "j", "pgup", "pgdown", "home", "end":
+		m.move(key)
+	case "enter":
+		if m.loading {
+			m.openAfter = !m.detail
+		} else if len(m.notes) > 0 {
+			m.detail = !m.detail
+			m.render(false)
+		}
 	default:
 		if m.loading {
 			return nil
@@ -402,13 +431,6 @@ func (m *model) key(key string) tea.Cmd {
 			m.usage()
 		case "u":
 			return m.index()
-		case "enter":
-			if len(m.notes) > 0 {
-				m.detail = !m.detail
-				m.render(false)
-			}
-		case "up", "k", "down", "j", "pgup", "pgdown", "home", "end":
-			m.move(key)
 		default:
 			if len(m.notes) > 0 {
 				return m.noteKey(key, m.notes[m.cursor])
@@ -437,7 +459,14 @@ func delta(key string, step int) int {
 }
 
 func (m *model) move(key string) {
-	if len(m.notes) == 0 || m.loading {
+	if m.loading {
+		// Only buffer list navigation for this read, never actions on notes.
+		if !m.detail && !m.openAfter && key != "pgup" && key != "pgdown" {
+			m.listMoves = append(m.listMoves, delta(key, 1))
+		}
+		return
+	}
+	if len(m.notes) == 0 {
 		return
 	}
 	if m.detail || key == "pgup" || key == "pgdown" {

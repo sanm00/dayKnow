@@ -124,7 +124,9 @@ dk
 
 Run `dk` to open the TUI. CLI prompts and TUI labels are in Chinese. The default view includes user-owned and unassigned notes across active spaces. Use / for local search, arrows to navigate, Enter to read, Esc to go back and Tab for review. Use p to select a space, o to change ownership filters, n to create, e to edit, A for archives, u to refresh the index, ? for help, : for commands and q to quit. See the [terminal guide](docs/cli.en.md#dk).
 
-At 80 columns or more the TUI shows results and previews side by side. The space picker opens on demand. Local searches correct unambiguous spelling errors and prioritize introductory sections for “how to use” queries. Use `--exact` to skip rewriting or `--no-color` to disable highlighting. `dk search` now uses `search.mode` automatically. Older versions applied it only with `--use-policy`. Existing non-keyword preferences can now send queries when remote access is enabled. Use `--keyword` to keep a search local.
+**Delete a note in the TUI**  Press `a` on the selected note, type `yes` and press `Enter` to archive it. Press `A` to open the archive, select the note and press `Enter` for details. Press uppercase `D` to review the impact, then type `yes` and press `Enter` to permanently delete it, or press `Esc` to cancel. Deletion cannot be undone.
+
+Each list entry shows the title above the space and owner. After switching spaces, owners, review or archives, use ↑↓ immediately to select a note and update its preview. Press `p` and use ↑↓ to preview titles in each space, Enter to switch or Esc to cancel. Lists and previews appear side by side at 80 columns or more and stack on narrower screens. Local searches correct unambiguous spelling errors and prioritize introductory sections for “how to use” queries. Use `--exact` to skip rewriting or `--no-color` to disable highlighting. `dk search` now uses `search.mode` automatically. Older versions applied it only with `--use-policy`. Existing non-keyword preferences can now send queries when remote access is enabled. Use `--keyword` to keep a search local.
 
 ```sh
 dk search "如何使用 DayKnow" --limit 3

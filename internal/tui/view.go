@@ -6,6 +6,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sanm00/dayKnow/internal/search"
+	"github.com/sanm00/dayKnow/internal/store"
 )
 
 func color(text, style string) string { return "\033[" + style + "m" + text + "\033[0m" }
@@ -52,6 +53,42 @@ func pad(s string, w int) string {
 	return s + strings.Repeat(" ", max(0, w-ansi.StringWidth(s)))
 }
 
+func (m *model) listTitle(n store.Note, w int, selected bool, mark func(string) string) string {
+	title := line(n.Title)
+	prefix, style := "  ", "1"
+	if selected {
+		prefix, style = "› ", "1;7"
+	} else {
+		title = mark(title)
+	}
+	badge := ""
+	if f := flags(n); f != "" {
+		badge = " [" + ansi.Truncate(line(f), w/3, "…") + "]"
+	}
+	row := pad(prefix+title, w-ansi.StringWidth(badge)) + badge
+	if m.plain {
+		return row
+	}
+	return color(row, style)
+}
+
+func (m *model) listMetadata(n store.Note, w int) string {
+	prefix, gap := "  └ 空间 ", "  归属 "
+	if w < 29 {
+		// Fit "default" plus the longest owner label in 25 cells.
+		prefix, gap = "└空间 ", " 归属 "
+	}
+	// Keep the owner column aligned even for mixed-width space names.
+	spaceWidth := min(20, w-ansi.StringWidth(prefix+gap+"未确认"))
+	space := pad(line(spaceName(n)), spaceWidth)
+	owner := strings.TrimPrefix(ownerName(n), "归属")
+	row := prefix + space + gap + owner
+	if m.plain {
+		return row
+	}
+	return color(row, "2")
+}
+
 func (m *model) body() []string {
 	if m.busy {
 		return nil
@@ -84,14 +121,9 @@ func (m *model) body() []string {
 	for j := start; j < min(start+count, len(m.notes)); j++ {
 		n := m.notes[j]
 		pos := (j - start) * stride
-		title := line(n.Title)
-		if j == m.cursor {
-			list[pos] = m.accent("› " + title)
-		} else {
-			list[pos] = "  " + mark(title)
-		}
+		list[pos] = m.listTitle(n, w, j == m.cursor, mark)
 		if stride == 2 {
-			list[pos+1] = "  " + line(metadata(n))
+			list[pos+1] = m.listMetadata(n, w)
 		}
 	}
 	if !m.split() {
@@ -107,9 +139,19 @@ func (m *model) body() []string {
 	return list
 }
 
+// Keep the next step visible even when the terminal cannot fit all shortcuts.
+func (m *model) shortcuts(primary string, extra ...string) string {
+	for _, hint := range extra {
+		if ansi.StringWidth(primary)+2+ansi.StringWidth(hint) <= m.cols() {
+			primary += "  " + hint
+		}
+	}
+	return primary
+}
+
 func (m *model) footer() string {
 	if m.loading {
-		return "检索中…  / 搜索  Esc 返回"
+		return "↑↓ 选择  / 搜索  Esc 返回"
 	}
 	if m.busy {
 		return "正在处理，请稍候…"
@@ -118,26 +160,29 @@ func (m *model) footer() string {
 		s := "Esc 返回  ↑↓ 滚动  "
 		switch m.section {
 		case archive:
-			return s + "r 恢复  D 永久删除  ? 帮助"
+			return m.shortcuts("D 永久删除  r 恢复", "Esc 返回", "? 帮助", "↑↓ 滚动")
 		case review:
 			if len(m.notes) > 0 && m.notes[m.cursor].Status == "draft" {
 				s += "a 批准  r 驳回  "
 			}
 			return s + "v 对比  e 编辑  ? 帮助"
 		default:
-			return s + "e 编辑  a 归档  h 历史  ? 帮助"
+			return m.shortcuts("a 归档  A 归档与删除", "Esc 返回", "? 帮助", "e 编辑", "h 历史", "↑↓ 滚动")
 		}
 	}
 	switch m.section {
 	case review:
-		return "/ 搜索  Enter 审核  Tab 知识  p 空间  ? 帮助"
+		return m.shortcuts("↑↓ 选择  Enter 审核", "/ 搜索", "Tab 知识", "p 空间", "? 帮助")
 	case archive:
-		return "/ 搜索  Enter 详情  r 恢复  Esc 返回  ? 帮助"
+		if len(m.notes) == 0 {
+			return "Esc 返回  o 归属  ? 帮助"
+		}
+		return m.shortcuts("Enter 详情 → D 永久删除", "↑↓ 选择", "r 恢复", "Esc 返回", "? 帮助", "/ 搜索")
 	}
-	if m.width < 80 {
-		return "/ 搜索  Enter 阅读  p 空间  o 归属  ? 帮助"
+	if len(m.notes) == 0 {
+		return m.shortcuts("A 归档与删除  ? 帮助", "n 新增", "p 空间", "o 归属", "Tab 审核", ": 命令", "q 退出")
 	}
-	return "/ 搜索  Enter 阅读  p 空间  o 归属  n 新增  Tab 审核  : 命令  ? 帮助  q 退出"
+	return m.shortcuts("a 归档  A 归档与删除", "↑↓ 选择", "Enter 阅读", "/ 搜索", "p 空间", "o 归属", "? 帮助", "n 新增", "Tab 审核", ": 命令", "q 退出")
 }
 
 func (m *model) prompt() string {
@@ -145,12 +190,10 @@ func (m *model) prompt() string {
 	r := []rune(d.text)
 	label := string(d.kind) + " › "
 	switch d.kind {
-	case move, restore:
+	case move, restore, remove:
 		label += "输入 yes "
 	case approve:
 		label += "输入 publish "
-	case remove:
-		label += "输入完整 ID "
 	case reject:
 		label += "理由 "
 	}
@@ -161,10 +204,10 @@ func (m *model) prompt() string {
 	return prefix + "▏" + string(r[d.pos:])
 }
 
-func (m *model) menu() (lines []string, status, footer string) {
+func (m *model) menu(height int) (lines []string, status, footer string) {
 	d := m.modal
 	choices := d.choices()
-	count := max(1, m.heightBody()-1)
+	count := max(1, height-1)
 	if d.kind == targetMode {
 		if m.project.Selector == "" {
 			lines = append(lines, "项目未绑定可用空间，请明确选择")
@@ -203,9 +246,12 @@ func (m *model) confirmation() string {
 	n := m.notes[m.cursor]
 	s := string(m.modal.kind) + " · " + metadata(n) + "\n" + n.ID + "\n"
 	switch m.modal.kind {
+	case move:
+		return s + line(n.Title) + "\n归档后按 A 打开归档列表，可恢复或永久删除。"
 	case remove:
 		p := m.deletion
-		s += fmt.Sprintf("不可撤销 · 清除文档、历史 %d 版、索引和向量\n其他引用 %d 处及外部备份保留，源文件可能重新导入。\n", p.History, p.References)
+		return fmt.Sprintf("永久删除 · 不可撤销\n%s\n%s\nID %s\n将清除文档、历史 %d 版、索引和向量。\n保留其他引用 %d 处及外部备份，源文件可能重新导入。",
+			line(n.Title), metadata(n), n.ID, p.History, p.References)
 	case approve:
 		s += m.reviewInfo(n) + "\n"
 	}
@@ -251,21 +297,26 @@ func (m *model) View() string {
 		status = fmt.Sprintf("%d/%d", start+len(body), len(lines))
 		footer = "↑↓ 滚动  Esc 返回"
 	case scopeMode, targetMode, commands:
-		body, status, footer = m.menu()
-		if m.width >= 120 && m.modal.kind == scopeMode {
-			// Keep the document visible while filtering the space drawer.
-			current := m.body()
+		menuHeight := h
+		preview := m.modal.scopeLines
+		if len(preview) > 0 && m.width < 80 {
+			menuHeight -= min(4, h/3)
+		}
+		body, status, footer = m.menu(menuHeight)
+		if len(preview) > 0 && m.width >= 80 {
 			side := make([]string, h)
 			for i := range side {
 				if i < len(body) {
 					side[i] = body[i]
 				}
 				side[i] = pad(side[i], 30) + " │ "
-				if i < len(current) {
-					side[i] += current[i]
+				if i < len(preview) {
+					side[i] += preview[i]
 				}
 			}
 			body = side
+		} else if len(preview) > 0 {
+			body = append(body, preview...)
 		}
 	case searchMode:
 		body = m.body()

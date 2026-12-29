@@ -52,15 +52,15 @@ JSON envelopes contain `schema_version`, `ok`, `data` and `warnings`. Check `err
 
 `dk [SPACE...]`
 
-In a terminal, `dk` opens the TUI. Non-interactive runs print help. The TUI shows results and preview side by side from 80 columns up and stacks results and preview on narrow terminals. Enter opens full-screen reading. The initial view matches `dk ls`, including unassigned records. Review includes all owners in the selected scope.
+In a terminal, `dk` opens the TUI. Non-interactive runs print help. The TUI shows results and preview side by side from 80 columns up and stacks results and preview on narrow terminals. Enter opens full-screen reading. Switching spaces, owners or sections returns focus to the list. Arrow keys pressed during loading apply in order when the new list is ready. The preview follows the selection. The initial view matches `dk ls`, including unassigned records. Review includes all owners in the selected scope.
 
 | Task | Keys and behavior |
 | --- | --- |
 | Search and read | `/` searches locally. Paste text, edit with left/right or clear with Ctrl+U. Use arrows or j/k in the list, Enter to read, PgUp/PgDn to scroll and Home/End to jump. Esc cancels input, leaves details or clears a committed query. Drafts and archives use substring matches in titles and bodies. |
-| Scope | `p` filters spaces by name. Select with the arrows and Enter or enter a Git path. Queries survive scope changes. Use `g` for global, `d` for default, `s` for personal and `o` for user, agent or all owners. |
+| Scope | `p` filters spaces by name. Use ↑↓ to preview matching titles in each space and Enter to switch, or enter a Git path. Queries survive scope changes. Use `g` for global, `d` for default, `s` for personal and `o` for user, agent or all owners. |
 | Write | `n` suggests the project binding. Choose explicitly when unbound. On confirmation `o` changes the new owner from user to agent or back. Enter opens `$EDITOR` or vi. The first line supplies the title. Saving and exiting submits under the review policy. Blank or unchanged text cancels. `e` edits the body in place with its original owner. `h` lists revisions. Publication may trigger authorized embedding. |
 | Review | Tab opens drafts. Enter shows the reason, revision diff and embedding notice. Use `v` to toggle the full revision. In details press `a` and type `publish` to approve or `r` and give a rejection reason. Edit rejected drafts with `e` to resubmit. |
-| Archive | Press `a` on published notes and enter `yes` to archive. Use `A` to browse archives, then `r` and `yes` to restore. In archived details only, press uppercase `D`, inspect the impact and enter the full document ID to delete permanently. This cannot be undone. |
+| Archive | Press `a` on published notes and enter `yes` to archive. Use `A` to browse archives, then `r` and `yes` to restore. Select an archived note, press `Enter` for details, then uppercase `D` to review the impact. Type `yes` and press `Enter` to delete permanently, or press `Esc` to cancel. Deletion cannot be undone. |
 | Tools | Use `?` for help, `:` for commands, Ctrl+R to reload, `t` for library usage, `i` for diagnostics, `u` to refresh selected indexes and `q` to quit. |
 
 `SPACE` means one physical target. `SPACE...` denotes a combined read selection.

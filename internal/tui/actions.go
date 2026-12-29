@@ -59,7 +59,15 @@ func (m *model) noteKey(key string, n store.Note) tea.Cmd {
 			m.modal = modal{kind: reject}
 		}
 	case "D":
-		if m.section != archive || !m.detail {
+		if m.section != archive {
+			m.message = "永久删除需先归档 · A 打开归档列表"
+			if m.section == library {
+				m.message = "先按 a 归档，再按 A 打开归档列表"
+			}
+			return nil
+		}
+		if !m.detail {
+			m.message = "先按 Enter 打开详情，再按 D 永久删除"
 			return nil
 		}
 		one, err := m.db.Owner(n)
@@ -119,14 +127,12 @@ func (m *model) confirm(d modal) tea.Cmd {
 	answer := strings.TrimSpace(d.text)
 	var expected string
 	switch d.kind {
-	case move, restore:
+	case move, restore, remove:
 		expected = "yes"
 	case approve:
 		expected = "publish"
 	case reject:
 		expected = answer
-	case remove:
-		expected = n.ID
 	default:
 		return nil
 	}
@@ -143,8 +149,10 @@ func (m *model) confirm(d modal) tea.Cmd {
 	ctx, preview := m.ctx, m.deletion
 	return m.run("正在处理…", func() (string, error) {
 		switch d.kind {
-		case move, restore:
-			return "已" + string(d.kind) + " · " + n.Title, one.Move(ctx, n.ID, n.Scope, n.Revision, d.kind == restore)
+		case move:
+			return "已归档 · 按 A 查看归档，可恢复或永久删除 · " + n.Title, one.Move(ctx, n.ID, n.Scope, n.Revision, false)
+		case restore:
+			return "已恢复 · " + n.Title, one.Move(ctx, n.ID, n.Scope, n.Revision, true)
 		case approve:
 			return "已批准并发布 · " + n.Title, one.Approve(ctx, n)
 		case reject:

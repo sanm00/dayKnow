@@ -7,6 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/sanm00/dayKnow/internal/store"
 )
 
@@ -111,6 +112,47 @@ func TestBrowser(t *testing.T) {
 	}
 	press(m, "?", "esc", ":", "i", "enter")
 	contains(t, m, "FTS5")
+}
+
+func TestArticleListHierarchy(t *testing.T) {
+	m := fixture(t)
+	m.notes = []store.Note{
+		{Proposal: store.Proposal{Title: "索引维护", Owner: "user", Scope: "global"}},
+		{Proposal: store.Proposal{Title: "索引维护", Owner: "agent"}, Space: "研发团队-Operations-长空间名"},
+		{Proposal: store.Proposal{Title: strings.Repeat("长标题", 12)}, Space: "db", Status: "draft"},
+	}
+	for _, width := range []int{26, 54, 80, 120} {
+		m.width = width
+		for _, plain := range []bool{true, false} {
+			m.plain = plain
+			m.cursor = 1
+			rows := m.body()
+			col := -1
+			for i, want := range []string{"我的", "Agent", "未确认"} {
+				title, _, _ := strings.Cut(rows[2*i], " │ ")
+				meta, _, _ := strings.Cut(rows[2*i+1], " │ ")
+				if plain && strings.Contains(title+meta, "\x1b") {
+					t.Fatal("unexpected styling in plain mode")
+				}
+				if !plain && (strings.Contains(title, "\x1b[1;7m") != (i == 1) || !strings.Contains(meta, "\x1b[2m")) {
+					t.Fatalf("unexpected title or metadata style: %q %q", title, meta)
+				}
+				title, meta = ansi.Strip(title), ansi.Strip(meta)
+				prefix, owner, ok := strings.Cut(meta, " 归属 ")
+				if !ok || strings.TrimSpace(owner) != want || !strings.Contains(prefix, "空间 ") ||
+					strings.HasPrefix(title, "› ") != (i == 1) || ansi.StringWidth(title) > m.listWidth() || ansi.StringWidth(meta) > m.listWidth() {
+					t.Fatalf("width %d: %q %q", width, title, meta)
+				}
+				if col >= 0 && col != ansi.StringWidth(prefix) {
+					t.Fatalf("misaligned owner at width %d: %q", width, meta)
+				}
+				col = ansi.StringWidth(prefix)
+			}
+			if !strings.Contains(rows[1], "空间 default") || !strings.Contains(rows[3], "…") || !strings.Contains(rows[4], "[待审批]") {
+				t.Fatalf("missing truncation or status: %q", rows)
+			}
+		}
+	}
 }
 
 func TestOwnerAndStaleQueries(t *testing.T) {
@@ -241,7 +283,13 @@ func TestArchiveConfirm(t *testing.T) {
 	m := fixture(t)
 	n := add(t, m, "# Lifecycle\ntest", "user")
 	send(m, m.Init())
-	press(m, "enter", "D", "a", "esc")
+	contains(t, m, "a 归档")
+	contains(t, m, "A 归档与删除")
+	press(m, "enter", "D")
+	contains(t, m, "先按 a 归档")
+	press(m, "a")
+	contains(t, m, "归档后按 A")
+	press(m, "esc")
 	if m.modal.kind != "" || !m.detail {
 		t.Fatal(m.View())
 	}
@@ -249,13 +297,31 @@ func TestArchiveConfirm(t *testing.T) {
 	if m.id != n.ID {
 		t.Fatal(m.View())
 	}
-	press(m, "a", "yes", "enter", "A", "D")
+	press(m, "a", "yes", "enter")
+	contains(t, m, "已归档 · 按 A")
+	press(m, "A")
+	contains(t, m, "Enter 详情 → D 永久删除")
+	press(m, "D")
+	contains(t, m, "先按 Enter")
 	if m.modal.kind != "" {
 		t.Fatal("deletion allowed without details")
 	}
-	press(m, "enter", "D", n.ID[:8], "enter")
-	contains(t, m, "未执行")
-	press(m, "esc", "D", n.ID, "enter")
+	press(m, "enter")
+	contains(t, m, "D 永久删除")
+	press(m, "D")
+	for _, hint := range []string{"不可撤销", n.Title, n.ID, "历史", "输入 yes", "Enter 确认", "Esc 取消"} {
+		contains(t, m, hint)
+	}
+	for _, invalid := range []string{"", "y", "YES", n.ID} {
+		press(m, "ctrl+u", invalid, "enter")
+		contains(t, m, "未执行")
+	}
+	press(m, "ctrl+u", "yes", "esc")
+	if m.modal.kind != "" || !m.detail || m.id != n.ID {
+		t.Fatal(m.View())
+	}
+	press(m, "D", "yes", "enter")
+	contains(t, m, "已永久删除")
 	if len(m.notes) > 0 {
 		t.Fatal(m.View())
 	}
@@ -264,13 +330,29 @@ func TestArchiveConfirm(t *testing.T) {
 	}
 }
 
+func TestArchiveHintsNarrow(t *testing.T) {
+	m := fixture(t)
+	add(t, m, "# 窄屏\n测试记录", "user")
+	send(m, m.Init())
+	m.Update(tea.WindowSizeMsg{Width: 26, Height: 24})
+	contains(t, m, "a 归档")
+	contains(t, m, "A 归档与删除")
+	press(m, "a", "yes", "enter", "A")
+	contains(t, m, "Enter 详情 → D 永久删除")
+	press(m, "enter")
+	contains(t, m, "D 永久删除")
+	press(m, "D")
+	contains(t, m, "输入 yes")
+	contains(t, m, "Esc 取消")
+}
+
 func TestSmallTerminalAndRevisionRace(t *testing.T) {
 	m := fixture(t)
 	n := add(t, m, "# 删除确认\n测试记录", "user")
 	send(m, m.Init())
 	press(m, "a", "yes", "enter", "A", "enter", "D")
 	m.Update(tea.WindowSizeMsg{Width: 42, Height: 7})
-	press(m, n.ID, "enter")
+	press(m, "yes", "enter")
 	contains(t, m, "PgDn")
 	if m.modal.kind != remove {
 		t.Fatal("accepted clipped confirmation")
@@ -278,9 +360,9 @@ func TestSmallTerminalAndRevisionRace(t *testing.T) {
 	press(m, "esc")
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 	press(m, "D")
-	// A concurrent restore invalidates the preview even if the user typed the exact ID.
+	// A concurrent restore invalidates the preview even after confirmation.
 	must(t, m.db.Move(m.ctx, n.ID, n.Scope, n.Revision, true))
-	press(m, n.ID, "enter")
+	press(m, "yes", "enter")
 	if _, err := m.db.Get(m.ctx, n.ID, n.Scope); err != nil {
 		t.Fatal("removed a restored note", err)
 	}
@@ -329,7 +411,7 @@ func TestConcurrentScopeChange(t *testing.T) {
 	}
 	send(m, m.Init())
 	press(m, "down", "down", "enter", "tab", "tab")
-	if m.cursor != 2 || !m.detail {
+	if m.cursor != 2 || m.detail {
 		t.Fatal(m.View())
 	}
 	for range 4 {
@@ -342,6 +424,140 @@ func TestConcurrentScopeChange(t *testing.T) {
 			t.Fatal(m.View())
 		}
 	}
+}
+
+func checkSelection(t *testing.T, m *model, index int) {
+	t.Helper()
+	if m.loading || m.detail || m.modal.kind != "" || index >= len(m.notes) || m.cursor != index {
+		t.Fatalf("expected list selection %d, got %d\n%s", index, m.cursor, m.View())
+	}
+	n := m.notes[index]
+	left, right := "", ""
+	for _, row := range m.body() {
+		list, preview, _ := strings.Cut(row, " │ ")
+		left += list + "\n"
+		right += preview + "\n"
+	}
+	if n.ID != m.id || !strings.Contains(left, "› "+n.Title) || !strings.Contains(right, "body-"+n.Title) {
+		t.Fatalf("selection and preview disagree\n%s", m.View())
+	}
+}
+
+func TestListNavigationDuringLoad(t *testing.T) {
+	m := fixture(t)
+	for _, owner := range []string{"user", "agent"} {
+		for _, title := range []string{"One", "Two", "Three"} {
+			name := owner + title
+			add(t, m, "# "+name+"\nbody-"+name+" NavigationFixture", owner)
+		}
+	}
+	// Send keys before the read runs. The first up must clamp at zero.
+	cmd := m.Init()
+	press(m, "up", "down", "down", "up")
+	send(m, cmd)
+	checkSelection(t, m, 1)
+	press(m, "enter")
+	_, cmd = m.Update(key("o"))
+	press(m, "down")
+	send(m, cmd)
+	checkSelection(t, m, 1)
+	if m.notes[m.cursor].Owner != "agent" {
+		t.Fatal(m.View())
+	}
+	press(m, "up")
+	checkSelection(t, m, 0)
+
+	// A second switch supersedes both the first result and its pending keys.
+	_, old := m.Update(key("g"))
+	press(m, "down", "down")
+	stale := old()
+	press(m, "p", "default")
+	_, cmd = m.Update(key("enter"))
+	press(m, "j")
+	m.Update(stale)
+	send(m, cmd)
+	checkSelection(t, m, 1)
+	press(m, "down")
+	checkSelection(t, m, 2)
+
+	press(m, "/")
+	_, cmd = m.Update(key("NavigationFixture"))
+	press(m, "down", "enter")
+	send(m, cmd)
+	if !m.detail || m.cursor != 1 {
+		t.Fatal(m.View())
+	}
+	press(m, "esc")
+	checkSelection(t, m, 1)
+}
+
+func TestSectionChangeReturnsToList(t *testing.T) {
+	m := fixture(t)
+	for _, title := range []string{"First", "Second", "ArchiveOne", "ArchiveTwo"} {
+		n := add(t, m, "# "+title+"\nbody-"+title, "user")
+		if strings.HasPrefix(title, "Archive") {
+			must(t, m.db.Move(m.ctx, n.ID, n.Scope, n.Revision, false))
+		}
+	}
+	must(t, m.db.UpdateConfig(m.ctx, "review.mode", "manual"))
+	for _, title := range []string{"DraftOne", "DraftTwo"} {
+		add(t, m, "# "+title+"\nbody-"+title, "user")
+	}
+	send(m, m.Init())
+	for _, toggle := range []string{"tab", "A"} {
+		press(m, "down", "enter")
+		_, cmd := m.Update(key(toggle))
+		press(m, "down")
+		send(m, cmd)
+		checkSelection(t, m, 1)
+		press(m, "enter", toggle)
+		checkSelection(t, m, 1)
+		press(m, "up")
+		checkSelection(t, m, 0)
+		press(m, toggle, "up")
+		checkSelection(t, m, 0)
+		press(m, "esc")
+		checkSelection(t, m, 0)
+	}
+}
+
+func TestSpacePreviewAndImmediateSelection(t *testing.T) {
+	m := fixture(t)
+	add(t, m, "# Original\nbody-Original", "user")
+	must(t, m.db.ChangeSpace(m.ctx, "create", "demo", ""))
+	view, err := m.db.HubView(m.ctx, "demo")
+	must(t, err)
+	for _, title := range []string{"Alpha", "Bravo", "Charlie"} {
+		_, err := view.Propose(m.ctx, store.Proposal{
+			Scope: "project", Owner: "user", Content: "# " + title + "\nbody-" + title,
+		})
+		must(t, err)
+	}
+	send(m, m.Init())
+	press(m, "p")
+	contains(t, m, "预览 · default · 1 篇")
+	_, cmd := m.Update(key("up"))
+	stale := cmd()
+	press(m, "down")
+	m.Update(stale)
+	contains(t, m, "预览 · default · 1 篇")
+	press(m, "up")
+	contains(t, m, "预览 · demo · 3 篇")
+	contains(t, m, "Alpha")
+	m.Update(tea.WindowSizeMsg{Width: 52, Height: 18})
+	contains(t, m, "Bravo")
+	press(m, "esc")
+	contains(t, m, "body-Original")
+	m.Update(tea.WindowSizeMsg{Width: 90, Height: 18})
+	press(m, "p")
+	_, pending := m.Update(key("up"))
+	_, selectSpace := m.Update(key("enter"))
+	press(m, "down")
+	send(m, pending)
+	send(m, selectSpace)
+	checkSelection(t, m, 1)
+	press(m, "up")
+	checkSelection(t, m, 0)
 }
 
 func TestPrivacyAndStateIndicators(t *testing.T) {

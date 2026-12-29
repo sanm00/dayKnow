@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"context"
+	"fmt"
 	"strings"
 	"unicode"
 
@@ -33,6 +35,8 @@ type modal struct {
 	text, title    string
 	pos, pick, top int
 	items          []choice
+	scopeLines     []string
+	cancelScope    context.CancelFunc
 }
 
 func (d modal) confirming() bool {
@@ -44,16 +48,21 @@ func (d modal) confirming() bool {
 }
 
 var commandsList = []choice{
-	{label: "归档文档", key: "A"}, {label: "刷新列表", key: "ctrl+r"}, {label: "索引与配置摘要", key: "i"},
+	{label: "切换归档列表（恢复或永久删除）", key: "A"}, {label: "刷新列表", key: "ctrl+r"}, {label: "索引与配置摘要", key: "i"},
 	{label: "更新当前范围索引", key: "u"}, {label: "用量统计", key: "t"}, {label: "快捷键", key: "?"},
 }
 
 const help = `/ 搜索   ↑↓ 或 j/k 选择   Enter 阅读   Esc 逐层返回
 输入时 ←→ 移动，Ctrl+U 清空，回车打开选中项
-p 选择空间或输入 Git 路径   g 全部   d 默认   s 私人
+p 选空间，↑↓ 预览，Enter 切换，也可输入 Git 路径
+g 全部   d 默认   s 私人
 o 我的 / Agent / 全部归属   我的包含归属未确认的记录
-n 新增   e 编辑   h 历史   a 归档   A 归档列表
-归档列表中 r 恢复，进入详情后 D 永久删除
+切换页面后 ↑↓ 选文章并预览，Enter 全屏阅读
+n 新增   e 编辑   h 历史
+知识列表按 a，输入 yes 回车归档。按 A 打开归档列表。
+选中归档文档后按 r，输入 yes 回车恢复。
+永久删除需在归档列表按 Enter 查看详情，再按大写 D。
+核对影响后输入 yes 回车确认，Esc 取消。删除不可撤销。
 Tab 切换审核（所有归属）   v 修订差异 / 完整草稿
 审核详情 a 批准   r 驳回   e 修改已驳回的草稿
 PgUp/PgDn 翻页   Home/End 首尾   Ctrl+R 刷新
@@ -85,10 +94,63 @@ func (m *model) picker(create bool) {
 	for _, s := range spaces {
 		if create && m.project.Selector == s.Space {
 			d.pick = len(d.items)
+		} else if !create && !m.opts.AllSpaces && m.scopeLabel() == s.Space {
+			d.pick = len(d.items)
 		}
 		d.items = append(d.items, choice{label: s.Space, space: s})
 	}
 	m.modal = d
+}
+
+type scopePreview struct {
+	ctx   context.Context
+	lines []string
+}
+
+func (d *modal) stopScopePreview() {
+	if d.cancelScope != nil {
+		d.cancelScope()
+		d.cancelScope = nil
+	}
+}
+
+// Preview the highlighted space without committing a scope change. A separate
+// context keeps Esc and late responses independent of the main list read.
+func (m *model) previewSpace() tea.Cmd {
+	d := &m.modal
+	d.stopScopePreview()
+	d.scopeLines = nil
+	choices := d.choices()
+	if d.pick < 0 || d.pick >= len(choices) {
+		return nil
+	}
+	c := choices[d.pick]
+	header := "预览 · " + line(c.label)
+	d.scopeLines = []string{header, "正在检索…"}
+	ctx, cancel := context.WithCancel(m.ctx)
+	d.cancelScope = cancel
+	db, sec, f, q := m.db, m.section, filter(m.owner), strings.TrimSpace(m.query)
+	return func() tea.Msg {
+		m.work.Lock()
+		defer m.work.Unlock()
+		if ctx.Err() != nil {
+			return nil
+		}
+		// The "all spaces" choice has an empty hub selector.
+		view, err := db.HubView(ctx, c.space.Space)
+		var r result
+		if err == nil {
+			err = r.read(ctx, view, sec, f, q, false)
+		}
+		if err != nil {
+			return scopePreview{ctx, []string{header, line(err.Error())}}
+		}
+		lines := []string{fmt.Sprintf("%s · %d 篇", header, len(r.notes))}
+		for _, n := range r.notes {
+			lines = append(lines, line(n.Title))
+		}
+		return scopePreview{ctx, lines}
+	}
 }
 
 func (d modal) choices() []choice {
@@ -113,6 +175,7 @@ func (m *model) input(k tea.KeyMsg) tea.Cmd {
 	key := k.String()
 	if key == "esc" {
 		kind := d.kind
+		d.stopScopePreview()
 		m.modal = modal{}
 		m.form = editForm{}
 		m.message = ""
@@ -165,6 +228,9 @@ func (m *model) input(k tea.KeyMsg) tea.Cmd {
 			} else {
 				d.pick = (d.pick + n + delta(key, 1)) % n
 			}
+			if d.kind == scopeMode {
+				return m.previewSpace()
+			}
 		}
 		return nil
 	}
@@ -179,6 +245,9 @@ func (m *model) input(k tea.KeyMsg) tea.Cmd {
 	}
 	m.message = ""
 	d.pick = 0
+	if d.kind == scopeMode {
+		return m.previewSpace()
+	}
 	if d.kind == targetMode && strings.TrimSpace(d.text) == "" {
 		d.pick = -1
 	}
@@ -246,6 +315,7 @@ func (m *model) submit() tea.Cmd {
 	case scopeMode, targetMode, commands:
 		choices := d.choices()
 		if d.kind == scopeMode && (d.text == "." || d.text == ".." || strings.Contains(d.text, "/")) {
+			d.stopScopePreview()
 			m.modal = modal{}
 			return m.switchScope(store.Options{Home: m.opts.Home, Spaces: []string{d.text}}, "")
 		}
@@ -254,6 +324,7 @@ func (m *model) submit() tea.Cmd {
 			return nil
 		}
 		c := choices[d.pick]
+		d.stopScopePreview()
 		m.modal = modal{}
 		if c.key != "" {
 			return m.key(c.key)
