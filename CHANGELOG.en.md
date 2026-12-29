@@ -2,6 +2,10 @@
 
 [简体中文](CHANGELOG.md) | **English**
 
+## Unreleased
+
+- Agents use DayKnow as their default long-term knowledge base. MCP `propose_knowledge` now defaults to `owner=agent` for automatic saves. Clients must pass `owner=user` for explicit user requests. Existing notes and CLI and SDK defaults are unchanged.
+
 ## 1.5.0
 
 - The TUI adds scope and owner filters, asynchronous local search, creation, editing, revision diffs and archive management. Press `?` for shortcuts.

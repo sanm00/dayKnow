@@ -193,7 +193,7 @@ MCP 的 `get_context` 和 `search_knowledge` 支持按 `task` 任务 ID、`commi
 {"name":"get_context","arguments":{"task":"T42","limit":3,"tokens":600}}
 ```
 
-下例假定用户已明确授权，且连接固定到一个项目。统一入口还须传入准确的 `space`，自动选择项目时一并核验绑定。
+MCP 的 `propose_knowledge` 省略 `owner` 时默认归 `agent`。用户明确要求保存时，客户端须传 `owner=user`。修订保留原归属。下例为用户要求保存到固定项目的情况。统一入口还须传入准确的 `space`，自动选择项目时一并核验绑定。
 
 ```json
 {"name":"propose_knowledge","arguments":{"owner":"user","task":"T42","type":"solution","tags":["sqlite"],"files":["store.go"],"content":"# SQLite\nKeep network calls outside write transactions."}}

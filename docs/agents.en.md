@@ -8,7 +8,7 @@ MCP and SDK note reads and write receipts mask detected values by default. When 
 
 Sensitive space names appear as stable aliases in hub and fixed responses. In the hub, copy `space` from `list_spaces` and pass each citation’s `source` back unchanged. Local CLI and fixed connection startup arguments still use original names. Aliases grant no permissions. Refresh the selector and revision before renaming, archiving or restoring a space. Agent task and tag filters cannot select hidden values by guessing their originals or using placeholders.
 
-MCP returns permission-aware `instructions` at initialization. Read-only sessions start with `get_context` and citation checks. Writable sessions default to reading. Create or revise a note only when the user explicitly identifies that specific knowledge as useful or asks to save, remember or update it. Completing a task or passing tests does not authorize a write. Check `search_knowledge` first, use `propose_knowledge` for new findings and `propose_update` for corrections. Clients decide whether to follow this guidance. Publication may trigger authorized embedding independently of query permissions.
+MCP returns permission-aware `instructions` at initialization. Read-only sessions start with `get_context` and citation checks. Agents use DayKnow as their default long-term knowledge base. In writable sessions, use `owner=agent` for verified, reusable findings the agent saves automatically and `owner=user` when the user explicitly asks to save or remember something. Skip routine progress and speculation. Respect requests not to save. Check `search_knowledge` first, use `propose_knowledge` for new findings and `propose_update` for corrections. Clients decide whether to follow this guidance. Publication may trigger authorized embedding independently of query permissions.
 
 Run `dk init`, then add a local server in any MCP stdio client. The client starts `dk` and exchanges JSON-RPC messages over standard input and output. DayKnow does not scan for clients or edit their settings. Check the [permission changes](#knowledge-hub) before upgrading an existing `dk mcp` entry.
 
@@ -74,10 +74,10 @@ See the [CLI permissions table](cli.en.md#dk-mcp). Use `--read-only` for queries
 
 1. `list_spaces` returns `space`, citation `source` and `writable`. Default storage uses selector `default` and source `global`. Named spaces normally use their name. Copy the exact selector for reserved or conflicting names.
 2. Omit `space` on the five other read tools to merge sources, or pass one selector. Verify citations using the original ID, revision and source with `get_knowledge`. Identical content in different spaces retains both sources.
-3. When authorized to write, use `default` for general knowledge. For project work, run `dk status --project --json` in the current workspace with the same executable and library as MCP. Pass the opaque `data.key` as `project` to `list_spaces`. Match `suggested_space` to a writable item. Echo `project`, the exact `space` and the item's `revision` as `space_revision` to `propose_knowledge`. Without a binding use only a confirmed mapping or ask. Never infer a destination from the server directory. Ask before creating a space.
+3. On writable connections, use `default` for general knowledge. For project work, run `dk status --project --json` in the current workspace with the same executable and library as MCP. Pass the opaque `data.key` as `project` to `list_spaces`. Match `suggested_space` to a writable item. Echo `project`, the exact `space` and the item's `revision` as `space_revision` to `propose_knowledge`. Without a binding use only a confirmed mapping or ask. Never infer a destination from the server directory. Ask before creating a space.
 
-   Default to `owner=user` even when recording on the user's behalf. Only set `owner=agent` when explicitly asked to keep something for the agent. Check for duplicates globally and within the target. Only reuse duplicates with matching space and owner. Keep the original space and ownership on edits. `list_knowledge`, `search_knowledge` and `get_context` accept `owner` as `user`, `agent` or `all` (default).
-4. Both `propose_knowledge` and `propose_update` require `space`. Updates also require the original ID, current revision and complete body. Example submission arguments are `{"space":"web","content":"# Caching\nClear old entries after changing settings."}`. Refresh spaces and citations after conflicts. Review and authorized embedding policies still apply.
+   Always supply the owner for new notes. Use `owner=agent` for verified, reusable findings the agent saves automatically and `owner=user` when the user explicitly asks to save or remember something. Check for duplicates globally and within the target. Only reuse duplicates with matching space and owner. Keep the original space and ownership on edits. `list_knowledge`, `search_knowledge` and `get_context` accept `owner` as `user`, `agent` or `all` (default).
+4. Both `propose_knowledge` and `propose_update` require `space`. Updates also require the original ID, current revision and complete body. Example submission arguments are `{"space":"web","owner":"agent","content":"# Caching\nClear old entries after changing settings."}`. Refresh spaces and citations after conflicts. Review and authorized embedding policies still apply.
 
 The [space management tools](api.en.md#managing-spaces) support creation for a clear project after checking active and archived spaces. Follow client approval rules. Rename, archive or restore only on explicit user request.
 
@@ -149,7 +149,7 @@ MCP `get_context` and `search_knowledge` accept a task ID (`task`), a commit pre
 {"name":"get_context","arguments":{"task":"T42","limit":3,"tokens":600}}
 ```
 
-The next example assumes explicit consent and a fixed project connection. In hub mode also supply the exact `space` and recheck the project binding.
+MCP `propose_knowledge` defaults to `owner=agent` when omitted. Pass `owner=user` for explicit user requests. Edits retain ownership. The example shows a user request on a fixed project connection. In hub mode also supply the exact `space` and recheck the project binding.
 
 ```json
 {"name":"propose_knowledge","arguments":{"owner":"user","task":"T42","type":"solution","tags":["sqlite"],"files":["store.go"],"content":"# SQLite\nKeep network calls outside write transactions."}}
@@ -172,7 +172,7 @@ For a live client check, select a disposable project and authorize only syntheti
 
 - No tools: verify the absolute path to dk, restart the client and run `codex mcp get dayknow` or `claude mcp get dayknow`.
 - For write tools use the default hub or a single existing named space and omit `--read-only`.
-- Empty results: verify both processes use the same `--home`, check `dk ls -space web --task T42`, tags and freshness. Never widen the selection automatically.
+- Empty results: verify both processes use the same `--home`, check `dk ls -space web --task T42 --owner all`, tags and freshness. Never widen the selection automatically.
 - A stale citation requires a new context. When a citation revision conflicts, call `get_context` again and verify the new revision and source before using it.
 
 ## Review receipts

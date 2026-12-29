@@ -188,7 +188,7 @@ dk new "通用偏好" -s default         # 只在本次选通用空间
 dk list -s web --owner all
 ```
 
-`new`（别名 `create`）和 `add` 未指定空间且找不到绑定时，交互终端提示选择，非交互返回 `space_required`。原先依赖默认写入的脚本请显式传 `--default`。Agent 代存的知识仍归用户，只有用户明确授权保存具体内容后才能提交。详见[项目识别和归属](docs/knowledge-ownership.md)。
+`new`（别名 `create`）和 `add` 未指定空间且找不到绑定时，交互终端提示选择，非交互返回 `space_required`。原先依赖默认写入的脚本请显式传 `--default`。Agent 自动保存经过验证、可复用的知识时用 `owner=agent`，用户明确要求保存或记住时用 `owner=user`。详见[项目识别和归属](docs/knowledge-ownership.md)。
 
 ```sh
 dk import ./docs -space web --dry-run
@@ -438,7 +438,7 @@ MCP 默认仅本地检索。只有用户允许外发任务查询时，才用 `dk
 
 **统一知识中心（v1.3.0）**　当 `dk mcp --help` 包含 `--no-space-management` 时，受信客户端只需 `"args": ["mcp"]`。**升级前检查已有配置**，裸命令现在允许检索默认库和所有活动命名空间、指定目标提交，并创建、改名、归档和恢复命名空间。保留旧版默认库只读范围请用 `--default`。禁用空间管理用 `--no-space-management`，全库只读用 `--read-only`。个人空间始终排除。下方单空间示例也适用于正式版 v1.2.0。[迁移与权限](docs/agents.md#统一知识中心)
 
-MCP 初始化响应中的 `instructions` 会随连接权限变化。只读连接提示先调用 `get_context` 并核验引用。可写连接默认只检索和核实。只有用户明确表示某条具体知识有用，或要求保存、记住或更新它时，Agent 才应提交这条知识。任务完成或测试通过不会自动触发保存。先用 `search_knowledge` 查重，新增用 `propose_knowledge`，纠正已有结论用 `propose_update`。客户端决定是否遵循指引。发布可能触发已授权的向量化，查询权限与写入后的索引策略分别控制。
+MCP 初始化响应中的 `instructions` 会随连接权限变化。只读连接提示先调用 `get_context` 并核验引用。Agent 默认使用 DayKnow 作为长期知识库。在可写连接中，Agent 自动保存经过验证、可复用的知识时用 `owner=agent`，用户明确要求保存或记住时用 `owner=user`。跳过日常进度和推测，遵守用户不保存的要求。先用 `search_knowledge` 查重，新增用 `propose_knowledge`，纠正已有结论用 `propose_update`。客户端决定是否遵循指引。发布可能触发已授权的向量化，查询权限与写入后的索引策略分别控制。
 
 执行 `dk init` 后，若只开放已有项目（缺少时先运行 `dk space create dayknow`），在任意支持 MCP stdio 的客户端添加本地服务。将命令设为 `dk`，参数设为 `mcp --space dayknow`。客户端负责启动服务，无需在终端单独运行。使用 `mcpServers` 的客户端可合并以下配置。
 
@@ -455,7 +455,7 @@ MCP 初始化响应中的 `instructions` 会随连接权限变化。只读连接
 
 示例允许读取与提交。将 `dayknow` 参数换成目标空间名，仅读取时在参数列表末尾添加 `"--read-only"`。如果客户端找不到 `dk`，将 `command` 换成 `command -v dk` 输出的绝对路径。重启客户端后检查工具列表中的 `get_context`。[其他配置格式与排错](docs/agents.md#mcp-stdio)
 
-可参考[中文说明](skills/dayknow/SKILL.zh.md)，将 [Skill](skills/dayknow/SKILL.md) 复制到 Agent 的技能目录。Go 1.25+ 项目可导入 `github.com/sanm00/dayKnow`，参考 [DevFlow 示例](examples/devflow/context.go) 和 [SDK、CLI、MCP 契约](docs/api.md)。SDK 不包含人工审批接口。
+将 [dayknow 目录](skills/dayknow) 整体复制到 Agent 的技能目录，包含 [Skill 入口](skills/dayknow/SKILL.md) 和[中文说明](skills/dayknow/SKILL.zh.md)。Go 1.25+ 项目可导入 `github.com/sanm00/dayKnow`，参考 [DevFlow 示例](examples/devflow/context.go) 和 [SDK、CLI、MCP 契约](docs/api.md)。SDK 不包含人工审批接口。
 
 [更新记录](CHANGELOG.md) · [开发计划](ROADMAP.md) · [源码研究](docs/research.md) · [产品草案](docs/product.md) · [架构草案](docs/architecture.md)
 

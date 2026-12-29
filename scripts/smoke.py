@@ -173,10 +173,11 @@ with tempfile.TemporaryDirectory() as home:
                           arguments=dict(content="MCP draft",task="T42",tags=["review"],files=["main.go"],type="solution")), 3)
             assert not result.get("isError"), result
             draft=json.loads(result["content"][0]["text"])
+            assert draft["owner"] == "agent"
             assert draft["task"]=="T42" and draft["files"]==["main.go"] and draft["tags"]==["review"]
             retry=send("tools/call",dict(name="propose_knowledge",arguments=dict(content="MCP draft",task="T42")),60)
             assert json.loads(retry["content"][0]["text"])["id"]==draft["id"]
-            assert run("search", "MCP") == []
+            assert run("search", "MCP", "--owner", "all") == []
             assert len(run("review")) == 2
             assert len(run("-space", space, "review")) == 1
             p.stdin.close()
@@ -223,7 +224,8 @@ with tempfile.TemporaryDirectory() as home:
         assert len(run("review", "--global", "--personal")) == 6
         assert len(run("review", "--default", "--personal")) == 3
         assert len(run("review", "-space", space, "--personal")) == 3
-        assert len(run("ls", "--draft", "--global")) == 5
+        assert len(run("ls", "--draft", "--global")) == 4
+        assert len(run("ls", "--draft", "--global", "--owner", "all")) == 5
         assert run("show", draft["id"][:8], "--draft")["id"] == draft["id"]
         assert len(run("space", "--personal")) == 1
         assert run("status", "--personal")["totals"]["drafts"] == 1

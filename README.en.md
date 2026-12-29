@@ -188,7 +188,7 @@ dk new "General preference" -s default
 dk list -s web --owner all
 ```
 
-Without a destination or binding, `new` (alias `create`) and `add` prompt in a terminal or return `space_required`. Scripts targeting shared storage should pass `--default`. Delegated writes belong to the user by default. Agents need explicit permission for the specific content. See [space selection](docs/cli.en.md#dk-space).
+Without a destination or binding, `new` (alias `create`) and `add` prompt in a terminal or return `space_required`. Scripts targeting shared storage should pass `--default`. Use `owner=agent` for verified, reusable findings the agent saves automatically and `owner=user` when the user explicitly asks to save or remember something. See [space selection](docs/cli.en.md#dk-space).
 
 ```sh
 dk import ./docs -space web --dry-run
@@ -438,7 +438,7 @@ MCP defaults to local retrieval. Only when the user permits sending task queries
 
 **Knowledge hub (v1.3.0)**  If `dk mcp --help` lists `--no-space-management`, trusted clients can use `"args": ["mcp"]`. **Check existing entries before upgrading.** The bare command now searches default storage and all active named spaces, accepts targeted submissions and can create, rename, archive and restore named spaces. Use `--default` to retain the earlier read-only default library, `--no-space-management` for submissions without space management, or `--read-only` for queries across the hub. Personal storage is excluded. The single-space example below also works on v1.2.0. [Migration and permissions](docs/agents.en.md#knowledge-hub)
 
-MCP returns permission-aware `instructions` at initialization. Read-only sessions start with `get_context` and citation checks. Writable sessions default to reading. Create or revise a note only when the user explicitly identifies that specific knowledge as useful or asks to save, remember or update it. Completing a task or passing tests does not authorize a write. Check `search_knowledge` first, use `propose_knowledge` for new findings and `propose_update` for corrections. Clients decide whether to follow this guidance. Publication may trigger authorized embedding independently of query permissions.
+MCP returns permission-aware `instructions` at initialization. Read-only sessions start with `get_context` and citation checks. Agents use DayKnow as their default long-term knowledge base. In writable sessions, use `owner=agent` for verified, reusable findings the agent saves automatically and `owner=user` when the user explicitly asks to save or remember something. Skip routine progress and speculation. Respect requests not to save. Check `search_knowledge` first, use `propose_knowledge` for new findings and `propose_update` for corrections. Clients decide whether to follow this guidance. Publication may trigger authorized embedding independently of query permissions.
 
 For access to just one project, run `dk init` and create the space with `dk space create dayknow` if missing. Add a local server in any MCP stdio client. Set the command to `dk` and the arguments to `mcp --space dayknow`. The client starts the server on demand. For clients that use `mcpServers`, merge this entry into the existing configuration.
 
@@ -455,7 +455,7 @@ For access to just one project, run `dk init` and create the space with `dk spac
 
 This example permits reads and submissions. Replace the `dayknow` argument with your space name. For read-only access, append `"--read-only"` to the arguments. If the client cannot find `dk`, set `command` to the absolute path printed by `command -v dk`. Restart the client and check its tool list for `get_context`. [Other formats and troubleshooting](docs/agents.en.md#mcp-stdio)
 
-Copy the [skill](skills/dayknow/SKILL.md) into your agent's skills directory. Go 1.25+ applications can import `github.com/sanm00/dayKnow`. See the [DevFlow example](examples/devflow/context.go) and [SDK, CLI and MCP contracts](docs/api.en.md). The SDK has no approval API.
+Copy the entire [dayknow directory](skills/dayknow) into your agent's skills directory, including [SKILL.md](skills/dayknow/SKILL.md) and its [Chinese translation](skills/dayknow/SKILL.zh.md). Go 1.25+ applications can import `github.com/sanm00/dayKnow`. See the [DevFlow example](examples/devflow/context.go) and [SDK, CLI and MCP contracts](docs/api.en.md). The SDK has no approval API.
 
 [Changelog](CHANGELOG.en.md) · [Roadmap](ROADMAP.en.md) · [Research](docs/research.en.md) · [Product draft](docs/product.en.md) · [Architecture draft](docs/architecture.en.md).
 

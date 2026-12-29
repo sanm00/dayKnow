@@ -2,6 +2,10 @@
 
 **简体中文** | [English](CHANGELOG.en.md)
 
+## 未发布
+
+- Agent 默认使用 DayKnow 作为长期知识库。MCP 的 `propose_knowledge` 省略 `owner` 时从 `user` 改为 `agent`。自动保存用 `owner=agent`，用户明确要求保存时请传 `owner=user`。历史笔记、CLI 和 SDK 的默认行为保持不变。
+
 ## 1.5.0
 
 - 终端界面支持按空间与归属筛选、本地异步检索、新建、编辑、审核差异和归档管理。按 `?` 查看快捷键。

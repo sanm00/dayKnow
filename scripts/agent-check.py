@@ -52,10 +52,13 @@ def session(*cmd):
             rpc(proc, "notifications/initialized", {}, None)
             for tool in rpc(proc, "tools/list", {}, 48)["tools"]:
                 if tool["name"] in WRITE_TOOLS:
-                    assert "only when the user explicitly identifies that specific knowledge as useful" in proc.guidance
-                    assert "never authorize a write" in proc.guidance
-                    assert "At task completion" not in proc.guidance
-                    assert "the user explicitly identifies as useful" in tool["description"]
+                    assert "default long-term knowledge base" in proc.guidance
+                    assert "owner=agent" in proc.guidance and "owner=user" in proc.guidance
+                    if tool["name"] == "propose_knowledge":
+                        assert "owner=agent" in tool["description"] and "owner=user" in tool["description"]
+                        assert "automatic saves" in tool["inputSchema"]["properties"]["owner"]["description"]
+                    else:
+                        assert "Preserve ownership" in tool["description"]
                 schema = tool["outputSchema"]
                 assert schema["type"] == "object"
                 if tool["name"] in ("list_spaces", "list_knowledge", "search_knowledge"):
@@ -115,6 +118,7 @@ def policy_workflow():
         first = call(p, "propose_knowledge", **args)
         assert first["status"] == "published" and not first["review_required"]
         assert first["review_mode"] == "smart" and first["origin"] == "agent"
+        assert first["owner"] == "agent"
         flagged = call(p, "propose_knowledge", content="# Review", tags=["critical"], review_mode="auto")
         assert flagged["review_required"] and flagged["review_reason"] == "required_tag"
         assert not call(p, "get_context", tags=["critical"]).get("sources")
@@ -193,6 +197,7 @@ def workflow():
                         content="# SQLite\nsynthetic revision")
         assert revision["review_required"] is True and revision["status"] == "draft"
         assert revision["next_action"] == "await_human_review"
+        assert revision["owner"] == draft["owner"] == "agent"
         current = call(p, "get_knowledge", **citation)
         assert current["content"] == args["content"] and not current["review_required"]
     print("MCP draft, retry, CLI fixture review, reopen, citations, revision and isolation passed")
@@ -398,7 +403,7 @@ def privacy_corpus():
         refs = []
         for i, case in enumerate(cases):
             header = f"# PrivacyCorpus{i:03}\n"
-            doc = call(p, "propose_knowledge", space=alias, content=header + case["input"],
+            doc = call(p, "propose_knowledge", space=alias, owner="user", content=header + case["input"],
                        task=f"PrivacyCorpus{i:03}")
             assert doc["status"] == "published" and doc["space"] == alias
             assert doc["content"] == header + case["expected"], case["id"]
@@ -492,7 +497,7 @@ def management_workflow():
         preserved = cli("show", a["id"], "--home", str(restored))
         assert preserved["superseded_by"] == b["id"] and preserved["next_review"] == "2099-01-01"
         assert cli("show", b["id"], "--archived", "--home", str(restored))["status"] == "archived"
-        assert cli("list", "-s", space, "--archived")[0]["id"] == b["id"]
+        assert cli("list", "-s", space, "--archived", "--owner", "agent")[0]["id"] == b["id"]
         assert cli("show", b["id"], "--archived")["status"] == "archived"
         assert fail("delete", b["id"]) == "invalid_input"
         assert cli("delete", b["id"], "--dry-run")["references"] == 1
@@ -500,7 +505,7 @@ def management_workflow():
         assert cli("show", b["id"], "--archived")["id"] == b["id"]
         code, prompt = confirm(["delete", b["id"]], b["id"])
         assert code == 0 and b["id"] in prompt and space in prompt and b["title"] in prompt
-        assert not cli("ls", "-s", space, "--archived")
+        assert not cli("ls", "-s", space, "--archived", "--owner", "agent")
         assert fail("unarchive", b["id"], "--yes", "--revision", b["revision"]) == "not_found"
         assert confirm(["space", "archive", space], space)[0] == 0
         assert not any(x["space"] == space for x in call(client, "list_spaces"))
@@ -556,6 +561,18 @@ def project_workflow():
             receipt = call(client, "propose_knowledge", **location, owner="agent", content="# SharedFixture")
             assert receipt["owner"] == "agent" and receipt["space"] == location["space"]
             assert receipt["space_reason"] == "project_binding" and receipt["id"] != note["id"]
+        # A later explicit save must not reuse or transfer an automatic note.
+        auto = call(client, "propose_knowledge", **second, content="# SharedFixture")
+        assert auto["owner"] == "agent" and auto["action"] == "duplicate"
+        requested = call(client, "propose_knowledge", **second, owner="user", content="# SharedFixture")
+        assert requested["owner"] == "user" and requested["origin"] == "agent"
+        assert requested["id"] != auto["id"] and requested["action"] == "created"
+        assert call(client, "propose_knowledge", **second, owner="user", content="# SharedFixture")["id"] == requested["id"]
+        edit = dict(space=second["space"], id=requested["id"], revision=requested["revision"],
+                    content="# SharedFixture\nUser correction")
+        assert invoke("propose_update", **edit, owner="agent")["isError"]
+        assert call(client, "propose_update", **edit)["owner"] == "user"
+        assert call(client, "get_knowledge", space=second["space"], id=auto["id"])["content"] == "# SharedFixture"
         target(unknown)
         for bad in (dict(first, space="default"), dict(first, project=second["project"]),
                     dict(first, space_revision="0" * 64), dict(first, owner="all"), dict(first, owner=None)):

@@ -8,7 +8,7 @@ MCP 与 SDK 的笔记读取和提交回执默认脱敏。看到 `redacted=true` 
 
 空间名命中规则时，统一入口和固定连接均返回稳定别名。统一入口请照抄 `list_spaces` 的 `space`，核验引用时原样传回 `source`。本地 CLI 和固定连接启动参数仍用原名。别名不授予权限。重命名、归档或恢复前重新获取当前选择值与修订。Agent 无法用占位符或被隐藏的原值筛选任务和标签。
 
-MCP 初始化响应中的 `instructions` 会随连接权限变化。只读连接提示先调用 `get_context` 并核验引用。可写连接默认只检索和核实。只有用户明确表示某条具体知识有用，或要求保存、记住或更新它时，Agent 才应提交这条知识。任务完成或测试通过不会自动触发保存。先用 `search_knowledge` 查重，新增用 `propose_knowledge`，纠正已有结论用 `propose_update`。客户端决定是否遵循指引。发布可能触发已授权的向量化，查询权限与写入后的索引策略分别控制。
+MCP 初始化响应中的 `instructions` 会随连接权限变化。只读连接提示先调用 `get_context` 并核验引用。Agent 默认使用 DayKnow 作为长期知识库。在可写连接中，Agent 自动保存经过验证、可复用的知识时用 `owner=agent`，用户明确要求保存或记住时用 `owner=user`。跳过日常进度和推测，遵守用户不保存的要求。先用 `search_knowledge` 查重，新增用 `propose_knowledge`，纠正已有结论用 `propose_update`。客户端决定是否遵循指引。发布可能触发已授权的向量化，查询权限与写入后的索引策略分别控制。
 
 先执行 `dk init`。在支持 MCP stdio 的客户端添加本地服务，由客户端启动 `dk` 并通过标准输入输出交换 JSON-RPC 消息。DayKnow 不扫描本机客户端，也不修改其配置。已有 `dk mcp` 配置升级前请核对[权限变化](#统一知识中心)。
 
@@ -74,10 +74,10 @@ args = ["mcp"]
 
 1. `list_spaces` 返回 `space`、引用位置 `source` 和 `writable`。默认库的选择值是 `default`，引用位置为 `global`。命名空间通常直接使用名称。重名或保留名称要照抄返回的 `space`。
 2. 其余五个查询工具可省略 `space` 合并读取，也可指定一个空间。调用 `get_knowledge` 核验引用时传原始 ID、revision 和 source。相同正文在不同空间保留各自的来源。
-3. 用户授权写入后，明确通用的内容选 `default`。项目内容在当前工作区用与 MCP 相同的程序和库运行 `dk status --project --json`。将 `data.key` 作为 `project` 传给 `list_spaces`。核实 `suggested_space` 对应可写项。调用 `propose_knowledge` 时传回 `project`、准确的 `space` 和该项的 `revision`（参数名为 `space_revision`）。没有绑定时只能用用户已确认的映射，否则先问。禁止从服务进程启动目录推断项目。创建空间前先询问。
+3. 在可写连接中，明确通用的内容选 `default`。项目内容在当前工作区用与 MCP 相同的程序和库运行 `dk status --project --json`。将 `data.key` 作为 `project` 传给 `list_spaces`。核实 `suggested_space` 对应可写项。调用 `propose_knowledge` 时传回 `project`、准确的 `space` 和该项的 `revision`（参数名为 `space_revision`）。没有绑定时只能用用户已确认的映射，否则先问。禁止从服务进程启动目录推断项目。创建空间前先询问。
 
-   代存默认用 `owner=user`，只有用户明确指定留给 Agent 时才用 `owner=agent`。先跨空间查重，再核实目标空间，仅同空间同归属可复用。修订保留原空间和归属。`list_knowledge`、`search_knowledge` 和 `get_context` 接受 `owner`，可选 `user`、`agent` 或 `all`（默认）。
-4. `propose_knowledge` 和 `propose_update` 都要求 `space`，后者还要原 ID、当前 revision 和完整正文。示例参数为 `{"space":"web","content":"# 缓存策略\n配置更新后清理旧缓存。"}`。发生冲突时重新获取空间和引用，禁止覆盖其他项目。审核与已授权的自动向量化策略继续生效。
+   新增时显式传入归属。Agent 自动保存经过验证、可复用的知识时用 `owner=agent`，用户明确要求保存或记住时用 `owner=user`。先跨空间查重，再核实目标空间，仅同空间同归属可复用。修订保留原空间和归属。`list_knowledge`、`search_knowledge` 和 `get_context` 接受 `owner`，可选 `user`、`agent` 或 `all`（默认）。
+4. `propose_knowledge` 和 `propose_update` 都要求 `space`，后者还要原 ID、当前 revision 和完整正文。示例参数为 `{"space":"web","owner":"agent","content":"# 缓存策略\n配置更新后清理旧缓存。"}`。发生冲突时重新获取空间和引用，禁止覆盖其他项目。审核与已授权的自动向量化策略继续生效。
 
 [空间管理工具](api.md#空间管理)支持在归属明确且查过活动与归档列表后创建缺失的项目空间。遵守客户端审批规则。只有用户明确要求时才改名、归档或恢复。
 
@@ -149,7 +149,7 @@ MCP 的 `get_context` 和 `search_knowledge` 支持按 `task` 任务 ID、`commi
 {"name":"get_context","arguments":{"task":"T42","limit":3,"tokens":600}}
 ```
 
-下例假定用户已明确授权，且连接固定到一个项目。统一入口还须传入准确的 `space`，自动选择项目时一并核验绑定。
+MCP 的 `propose_knowledge` 省略 `owner` 时默认归 `agent`。用户明确要求保存时，客户端须传 `owner=user`。修订保留原归属。下例为用户要求保存到固定项目的情况。统一入口还须传入准确的 `space`，自动选择项目时一并核验绑定。
 
 ```json
 {"name":"propose_knowledge","arguments":{"owner":"user","task":"T42","type":"solution","tags":["sqlite"],"files":["store.go"],"content":"# SQLite\nKeep network calls outside write transactions."}}
@@ -172,7 +172,7 @@ go test ./examples/devflow -run TestTaskMemory -count=1 -v
 
 - 看不到工具时，确认 dk 绝对路径，重启客户端并运行 `codex mcp get dayknow` 或 `claude mcp get dayknow`。
 - 只有只读工具时，检查是否使用默认统一知识中心或单个已有命名空间，并确认未启用 `--read-only`。
-- 结果为空时，核对两端 `--home`、`dk ls -space web --task T42`、标签和时效，不自动扩大范围。
+- 结果为空时，核对两端 `--home`、`dk ls -space web --task T42 --owner all`、标签和时效，不自动扩大范围。
 - 引用冲突时重新取上下文，核实版本后再引用。
 
 ## 审核回执
