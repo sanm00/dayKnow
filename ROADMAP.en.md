@@ -14,6 +14,7 @@
 | 1.3.0 | Single-process MCP hub, space management, access controls and audit records |
 | 1.4.0 | Local privacy scans, masking, conflict detection, supersession, verification and archival |
 | 1.5.0 | Shared default space, ownership filters, project bindings, MCP write checks and interactive terminal management |
+| 1.6.0 | TUI navigation and space previews, clearer note lists, simplified deletion confirmation and separate ownership for automatic and requested saves |
 
 See the [changelog](CHANGELOG.en.md) for delivered features and limitations.
 

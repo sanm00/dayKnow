@@ -2,7 +2,7 @@
 
 [简体中文](CHANGELOG.md) | **English**
 
-## Unreleased
+## 1.6.0
 
 - Note lists highlight the selected title and show the space and owner beneath it, with status labels aligned to the right of the title.
 - Use ↑↓ immediately after a space, owner or section change to select notes and update the preview. The space picker now previews matching titles.
