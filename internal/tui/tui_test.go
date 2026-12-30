@@ -613,3 +613,21 @@ func TestNewDuringScopeReload(t *testing.T) {
 		t.Fatal("stale list after cancelling edit", m.View())
 	}
 }
+
+func TestExplainUnverifiedEvidence(t *testing.T) {
+	m := fixture(t)
+	n := add(t, m, "# Example\nCheck me", "agent")
+	n.Issues = []string{"unknown"}
+	n.EvidenceReason = "repository_unavailable"
+	m.notes = []store.Note{n}
+	m.detail = true
+	m.render(false)
+	contains(t, m, "仓库未定位")
+	contains(t, m, "dk space repo remember")
+	for _, reason := range []string{"commit_unavailable", "head_unavailable", "baseline_file_unavailable", "invalid_commit", "invalid_file_path", "metadata_error", "conflict_check_failed"} {
+		label, hint := evidenceHint(reason)
+		if label == "" || hint == "" {
+			t.Error(reason)
+		}
+	}
+}

@@ -20,7 +20,7 @@ This version includes breaking changes. Audit scripts before upgrading. Replace 
 | `dk search SQLite --default --personal` | Default and personal |
 | `dk search SQLite --global --personal` | Global plus personal |
 
-Browse across spaces and write to one destination. Project bindings apply only to new notes. Repeat `-space` or `--space` with case-sensitive names or explicit Git paths.
+Browse across spaces and write to one destination. Bindings select a destination for new notes and identify the checkout for local Git checks. Search scope stays the same. Repeat `-space` or `--space` with case-sensitive names or explicit Git paths.
 
 ```sh
 dk ls
@@ -62,6 +62,8 @@ In a terminal, `dk` opens the TUI. Non-interactive runs print help. The TUI show
 | Review | Tab opens drafts. Enter shows the reason, revision diff and embedding notice. Use `v` to toggle the full revision. In details press `a` and type `publish` to approve or `r` and give a rejection reason. Edit rejected drafts with `e` to resubmit. |
 | Archive | Press `a` on published notes and enter `yes` to archive. Use `A` to browse archives, then `r` and `yes` to restore. Select an archived note, press `Enter` for details, then uppercase `D` to review the impact. Type `yes` and press `Enter` to delete permanently, or press `Esc` to cancel. Deletion cannot be undone. |
 | Tools | Use `?` for help, `:` for commands, Ctrl+R to reload, `t` for library usage, `i` for diagnostics, `u` to refresh selected indexes and `q` to quit. |
+
+The TUI checks local file and directory timestamps about once a second. Changes from another CLI or MCP session refresh the list, preview and pending count. Search and selection are preserved while the note still matches. Updates wait until you finish editing or close a confirmation dialog. Ctrl+R forces a reload.
 
 `SPACE` means one physical target. `SPACE...` denotes a combined read selection.
 
@@ -149,6 +151,8 @@ Check settings, key presence, SQLite and FTS locally. Only `--remote` sends fixe
 List active spaces or inspect private storage with `--personal`. Bulk imports can register a name. Archive with archive, recover with unarchive or claim an unmapped folder by original name.
 
 From the project directory use `dk space bind NAME` for an existing project, `dk status --project --json` to verify it and `dk space unbind` to remove the mapping. Git worktrees share a binding. Nested repositories resolve independently. Outside Git, bind a directory. Bindings stay on this machine and are omitted from backups. To retire an empty legacy space, run `dk space migrate common --dry-run` then `dk space migrate common`. This removes the empty registration permanently. Data, grants, sync plans and unresolved index rows block removal.
+
+For cross-directory Git checks, run `dk space repo remember` in an already bound checkout. The path stays local and out of backups and MCP responses. Use `dk space repo forget` there to remove it without changing the binding. The current bound checkout takes priority. Elsewhere, DayKnow verifies the recorded root and Git identity against the binding. Missing or ambiguous locations leave validity unknown. A changed file calls for review of the affected conclusion.
 
 `new` (alias `create`) and `add` accept `--owner user|agent` and use the binding unless given an explicit destination. Choose `-s default` or `--default` for shared notes. Missing bindings require selection, or return `space_required` without an interactive terminal. `ls` and `search` default to user and unassigned notes, `context` to all. Filter with `--owner user|agent|all`. Revisions retain ownership. `--agent` marks the submission channel only.
 
@@ -255,6 +259,8 @@ review:
 
 `dk history ID -space web` lists current and archived versions. `review.keep_history` defaults to true. Disabling it stops new snapshots and retains existing ones. Backups include archived bodies. Protect them accordingly. Search and MCP exclude archived versions.
 
+`dk history ID -s web --rechecks [--json]` lists retained published rechecks, the latest manual verification of the current revision and up to 16 deferred attempts, newest first. Deferrals store a timestamp, revision, random handle, result and reason code locally. They leave content, deadlines and indexes unchanged.
+
 ## dk rollback
 
 `dk rollback ID OLD_REV --revision CURRENT_REV -space web` submits a historical version under the current policy. Copy both full revisions from `dk history`. A stale base or pending revision blocks the write. Historical outbound grants are never restored.
@@ -349,11 +355,15 @@ dk search SQLite --default --keyword --json
 
 ## dk context
 
-`dk context [QUERY] [--task ID] [--commit SHA] [--limit N] [--tokens N] [--budget N] [--files a,b] [--use-policy | --hybrid | --rerank]`
+`dk context [QUERY] [--current-only] [--task ID] [--commit SHA] [--limit N] [--tokens N] [--budget N] [--files a,b] [--use-policy | --hybrid | --rerank]`
 
 Build a cited brief within character and estimated token budgets. Use `--use-policy` to apply `agent.retrieval` (keyword, hybrid, rerank or smart). The `search.mode` setting only affects `dk search`. Filter by task ID and commit prefix before ranking, including pinned notes. `--limit` caps citations.
 
 For `dk context` and the SDK, `agent.tokens` defaults to 2000 estimated tokens. Override it with `--tokens`. MCP `get_context` uses 400 unless you supply `tokens`. All three also apply `budget` (1500 characters by default), including citations. The first limit reached stops output. Check `estimated_tokens` and `truncated` in the result. These estimates do not measure model billing.
+
+Only current notes enter Markdown and `sources`. By default a query, matching file, task ID or commit prefix can also surface up to two local `reference_candidates`. The terminal prints them on stderr. Their titles and excerpts share a separate allowance of up to 160 estimated tokens and 640 characters, capped by the requested limits. `reference_estimated_tokens` reports their cost. Use `--current-only` to omit them.
+
+Check `dk issue list --json` for all issues. The Git check compares committed blobs. For a named space the process must be in a checkout bound to that space. `repository_unavailable` means no matching checkout was found. After checking the code, use `dk edit ID --commit SHA --files path --review-after YYYY-MM-DD` to update a baseline. Extending a deadline with `dk verify` leaves Git and sync checks intact.
 
 ## dk index
 
@@ -407,18 +417,22 @@ Configure your [MCP stdio client](agents.en.md#mcp-stdio) to launch `dk mcp`.
 
 `dk mcp [--hub | --space NAME ... | --default | --global] [--read-only] [--no-space-management] [--allow-hybrid] [--allow-rerank]`
 
+### MCP sessions and recheck permissions
+
+Fixed multi-space MCP sessions are read-only. For example, `dk mcp --space web --space api` can retrieve historical leads from both projects. To submit a recheck, use a writable session for the original space. With the default hub, select a single writable destination from `list_spaces` for each update. With `dk mcp --space web`, omit the tool's space argument. The `--read-only` flag disables updates in either mode.
+
 **Migrating from v1.2.0**  The historical rule was “Multi-space and private sessions are read-only”. Private access required both --personal and --allow-personal. Version 1.3.0 rejects these flags. Disable private connections. Removing their flags alone would start the full hub.
 
 Use `--default` to retain read-only default storage. One existing named space permits scoped submissions. Multiple selectors and `--global` are read-only. MCP excludes personal storage. Rerank requires `--allow-hybrid`. Each call must opt in to remote modes. No approval, deletion or permission tools.
 
 | Command | Scope | Tools |
 | --- | --- | --- |
-| `dk mcp` | Entire hub, targeted submissions and space management | 12 |
-| `dk mcp --no-space-management` | Entire hub and targeted submissions | 8 |
-| `dk mcp --read-only` | Live hub and queries only | 6 |
-| `dk mcp --space web` | Existing project, queries and submissions | 7 |
-| `dk mcp --default` | Default storage only, read-only | 5 |
-| `dk mcp --global` or multiple selectors | Fixed selection, read-only | 5 |
+| `dk mcp` | Entire hub, targeted submissions and space management | 14 |
+| `dk mcp --no-space-management` | Entire hub and targeted submissions | 10 |
+| `dk mcp --read-only` | Live hub and queries only | 7 |
+| `dk mcp --space web` | Existing project, queries and submissions | 9 |
+| `dk mcp --default` | Default storage only, read-only | 6 |
+| `dk mcp --global` or multiple selectors | Fixed selection, read-only | 6 |
 
 Read-only always wins. Fixed connections never register missing names. Personal storage, config changes, approval, deletion and outbound grants are unavailable over MCP. An agent with separate shell access needs OS restrictions too.
 

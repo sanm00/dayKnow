@@ -2,6 +2,13 @@
 
 [简体中文](CHANGELOG.md) | **English**
 
+## Unreleased
+
+- Context separates historical leads from current citations. MCP clients can check task reviews and record deferred attempts. Use `dk history ID --rechecks` to inspect local records.
+- Run `dk space repo remember` in a bound checkout to verify Git evidence from other directories. Use `dk space repo forget` to remove the local path and keep the binding.
+- The TUI refreshes notes updated by other processes, preserves reading position and explains why evidence could not be verified.
+- Agent guidance covers project selection, readable notes and end-of-task reviews.
+
 ## 1.6.0
 
 - Note lists highlight the selected title and show the space and owner beneath it, with status labels aligned to the right of the title.

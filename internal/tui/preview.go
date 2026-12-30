@@ -50,6 +50,29 @@ func spaceName(n store.Note) string {
 	return n.Space
 }
 
+// Keep the badge short in narrow lists. Give the next step in the reader.
+func evidenceHint(reason string) (string, string) {
+	switch reason {
+	case "repository_unavailable":
+		return "仓库未定位", "请在已绑定的项目目录运行 dk。需要跨目录核验时，在该仓库运行 dk space repo remember。"
+	case "commit_unavailable":
+		return "缺少基准提交", "当前仓库找不到记录的提交。请检查仓库选择与本地提交历史。"
+	case "head_unavailable":
+		return "无法读取 HEAD", "请检查仓库是否有可读取的当前提交。"
+	case "baseline_file_unavailable":
+		return "缺少基准文件", "请核对基准提交中是否包含笔记关联的文件。"
+	case "invalid_commit", "invalid_file_path":
+		return "核验参数有误", "请检查笔记的提交号和相对文件路径。"
+	case "metadata_error":
+		return "状态数据异常", "无法读取本地复核或同步记录，请检查知识库数据。"
+	case "conflict_check_failed":
+		return "冲突核验失败", "暂时无法对比相关笔记，引用前请重新检查。"
+	case "file_changed":
+		return "", "关联文件与基准提交不同，请核对正文中受影响的结论。"
+	}
+	return "", ""
+}
+
 func flags(n store.Note) string {
 	var out []string
 	switch n.Status {
@@ -69,6 +92,11 @@ func flags(n store.Note) string {
 	}
 	for _, v := range issues {
 		s := map[string]string{"conflict": "冲突", "superseded": "已替代", "changed": "文件已变更", "missing": "来源缺失", "source_changed": "来源变更", "unknown": "有效性未知", "due": "待复核"}[v]
+		if v == "unknown" {
+			if label, _ := evidenceHint(n.EvidenceReason); label != "" {
+				s = label
+			}
+		}
 		if s == "" {
 			s = v
 		}
@@ -190,6 +218,9 @@ func (m *model) render(jump bool) {
 	header := metadata(n)
 	if m.detail {
 		header += "\n" + n.Title + " · " + n.ID
+		if _, hint := evidenceHint(n.EvidenceReason); hint != "" {
+			header += "\n" + hint
+		}
 		if n.SupersededBy != "" {
 			header += "\n替代文档 " + n.SupersededBy
 		}

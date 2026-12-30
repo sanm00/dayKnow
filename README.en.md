@@ -124,6 +124,8 @@ dk
 
 Run `dk` to open the TUI. CLI prompts and TUI labels are in Chinese. The default view includes user-owned and unassigned notes across active spaces. Use / for local search, arrows to navigate, Enter to read, Esc to go back and Tab for review. Use p to select a space, o to change ownership filters, n to create, e to edit, A for archives, u to refresh the index, ? for help, : for commands and q to quit. See the [terminal guide](docs/cli.en.md#dk).
 
+The TUI refreshes when another `dk` process or MCP updates the library. Press Ctrl+R for an immediate reload.
+
 **Delete a note in the TUI**  Press `a` on the selected note, type `yes` and press `Enter` to archive it. Press `A` to open the archive, select the note and press `Enter` for details. Press uppercase `D` to review the impact, then type `yes` and press `Enter` to permanently delete it, or press `Esc` to cancel. Deletion cannot be undone.
 
 Each list entry shows the title above the space and owner. After switching spaces, owners, review or archives, use ↑↓ immediately to select a note and update its preview. Press `p` and use ↑↓ to preview titles in each space, Enter to switch or Esc to cancel. Lists and previews appear side by side at 80 columns or more and stack on narrower screens. Local searches correct unambiguous spelling errors and prioritize introductory sections for “how to use” queries. Use `--exact` to skip rewriting or `--no-color` to disable highlighting. `dk search` now uses `search.mode` automatically. Older versions applied it only with `--use-policy`. Existing non-keyword preferences can now send queries when remote access is enabled. Use `--keyword` to keep a search local.
@@ -178,7 +180,11 @@ dk config remote.enabled
 | `dk search SQLite --default --personal` | Default and personal |
 | `dk search SQLite --global --personal` | Global plus personal |
 
-**Ownership and project bindings**  Use `default` for shared knowledge. CLI lists and searches show your notes and unassigned legacy notes by default. Use `--owner user`, `--owner agent` or `--owner all` to filter explicitly. Reads still span default storage and active projects. Bindings only affect new notes.
+**Ownership and project bindings**  Keep project findings in the project even when independently reproducible. Reserve `default` for project-independent knowledge and preferences. For unbound projects, agents check active and archived spaces and ask about using, creating or binding a matching space. Pause writes until the destination is confirmed. Never fall back to `default`.
+
+CLI lists and searches show your notes and unassigned legacy notes by default. Use `--owner user`, `--owner agent` or `--owner all` to filter explicitly. Reads still span default storage and active projects. Bindings select a destination for new notes and identify the checkout for local Git checks. Search scope stays the same.
+
+For cross-directory Git checks, run `dk space repo remember` in an already bound checkout. The path stays local and out of backups and MCP responses. Use `dk space repo forget` there to remove it without changing the binding.
 
 ```bash
 dk space create web                 # Only if the space does not exist
@@ -352,11 +358,15 @@ dk search "SQLite" --default --rerank --limit 5 --json
 
 Set EDITOR to choose an editor. The default is vi. Both new and edit accept `--file PATH` or `--file -`. Each note allows one pending revision. The published version stays readable until approval. Resolve pending changes before archiving. For noninteractive removal and restoration, use archive and unarchive with both `--yes --revision REV`.
 
-**Knowledge management in v1.4.0**  Check `dk issue list -s web`. Conflicting, superseded and stale notes remain searchable, but automatic context skips them. Use `dk supersede OLD NEW` for a replacement or `dk verify ID --review-after YYYY-MM-DD --reason TEXT` to record a review. Run `dk sync` to refresh tracked sources. Preview permanent deletion with `dk delete ID --dry-run`. Only archived documents can be deleted. Run `dk delete ID` in a terminal and type the full ID. External files and backups remain. See the [CLI guide](docs/cli.en.md#dk-archive).
+**Knowledge management in v1.4.0**  Check `dk issue list -s web`. Conflicting, superseded and stale notes remain searchable, and stay out of cited Markdown. Use `dk supersede OLD NEW` for a replacement or `dk verify ID --review-after YYYY-MM-DD --reason TEXT` to record a review. Run `dk sync` to refresh tracked sources. Preview permanent deletion with `dk delete ID --dry-run`. Only archived documents can be deleted. Run `dk delete ID` in a terminal and type the full ID. External files and backups remain. See the [CLI guide](docs/cli.en.md#dk-archive).
 
 MCP accepts new knowledge through `propose_knowledge` and revisions through `propose_update`. Read-only sessions hide both. Clients upgrading from v1.3.0 must read MCP lists and search hits from `structuredContent.items`.
 
-Use `--commit SHA --files path1,path2` on project notes and `--review-after YYYY-MM-DD` for a UTC review date. Due, changed and unverifiable notes remain searchable but are excluded from automatic context. Git checks compare committed files only.
+Use `--commit SHA --files path1,path2` on project notes and `--review-after YYYY-MM-DD` for a UTC review date. Git checks compare committed files only.
+
+**Recheck a memory when it matters.** `dk context "payment callback" --json` keeps current citations in `sources`. Relevant older notes can appear separately in `reference_candidates` when review is due, files changed or Git evidence is unavailable. Check the code before using a lead. Use `--current-only` to omit leads. After checking an agent note, submit its full text, evidence and next review date with [propose_update](docs/agents.en.md#rechecking-a-memory). A published revision must pass citation checks again.
+
+MCP asks agents to check directly relevant leads proactively and call `check_task_reviews` before finishing. Clients trigger this check. If evidence is missing, `defer_recheck` records a reason without extending validity. Inspect local records with `dk history ID -s web --rechecks`.
 
 ## Data and permissions
 

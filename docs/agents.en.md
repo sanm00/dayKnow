@@ -40,7 +40,7 @@ claude mcp add --transport stdio --scope local dayknow -- dk mcp --space web
 
 ### Check tools and permissions
 
-Restart the client and review its permission prompts. Look for `get_context` and `search_knowledge` in the tool list. When submissions are enabled, expect `propose_knowledge` and `propose_update` as well. The server expects protocol messages. Typing plain text into its terminal causes a parse error.
+Restart the client and review its permission prompts. Look for `get_context`, `search_knowledge` and `check_task_reviews` in the tool list. When submissions are enabled, expect `propose_knowledge`, `propose_update` and `defer_recheck` as well. The server expects protocol messages. Typing plain text into its terminal causes a parse error.
 
 Disable v1.2.0 private entries using `--personal --allow-personal` before upgrading. Version 1.3.0 rejects those flags. Simply dropping them would grant access to the full hub.
 
@@ -73,8 +73,10 @@ Use one entry and restart the client once. The default library is `~/.dayknow`. 
 See the [CLI permissions table](cli.en.md#dk-mcp). Use `--read-only` for queries only or `--no-space-management` to permit knowledge submissions without space changes.
 
 1. `list_spaces` returns `space`, citation `source` and `writable`. Default storage uses selector `default` and source `global`. Named spaces normally use their name. Copy the exact selector for reserved or conflicting names.
-2. Omit `space` on the five other read tools to merge sources, or pass one selector. Verify citations using the original ID, revision and source with `get_knowledge`. Identical content in different spaces retains both sources.
-3. On writable connections, use `default` for general knowledge. For project work, run `dk status --project --json` in the current workspace with the same executable and library as MCP. Pass the opaque `data.key` as `project` to `list_spaces`. Match `suggested_space` to a writable item. Echo `project`, the exact `space` and the item's `revision` as `space_revision` to `propose_knowledge`. Without a binding use only a confirmed mapping or ask. Never infer a destination from the server directory. Ask before creating a space.
+2. Omit `space` on the five knowledge queries to merge sources, or pass one selector. Verify citations using the original ID, revision and source with `get_knowledge`. Identical content in different spaces retains both sources.
+3. Honor explicit, authorized destinations within project privacy boundaries. A one-time destination does not authorize a persistent binding. Classify a finding by the task that produced it and the problem it solves. Save causes, fixes and constraints discovered during project development, debugging, review or validation in that project. Keep the trigger, project impact and evidence. A general mechanism or independent reproduction alone does not justify moving or duplicating it in `default`. Reserve `default` for explicitly project-independent knowledge and general preferences.
+
+   For automatic routing, run `dk status --project --json` in the task workspace using MCP's executable and library. Pass `data.key` as `project` to `list_spaces`. Match `suggested_space` to a writable item in `items`. Never send paths or reuse a previous project. Never infer a destination from the server directory. Pause automatic writes for unbound projects. Check active spaces and ask whether to use a match and whether to bind it. A name is only a hint. If none matches, check `list_spaces(archived=true)`. Ask about restoring a match, or suggest a name and ask about creation and binding if no match exists. Never create if archives cannot be checked. Confirm creation, restoration and binding with the user first. If the workspace is unclear, mappings conflict or access is read-only, explain and pause that write. Never fall back to `default`. Creation alone does not bind the project. After an authorized `dk space bind NAME` in the target workspace, refresh project status and spaces. Verify the writable destination and current revision before submitting. For automatic selection pass `project`, the exact `space` and the item's `revision` as `space_revision` to `propose_knowledge`.
 
    Always supply the owner for new notes. Use `owner=agent` for verified, reusable findings the agent saves automatically and `owner=user` when the user explicitly asks to save or remember something. Check for duplicates globally and within the target. Only reuse duplicates with matching space and owner. Keep the original space and ownership on edits. `list_knowledge`, `search_knowledge` and `get_context` accept `owner` as `user`, `agent` or `all` (default).
 4. Both `propose_knowledge` and `propose_update` require `space`. Updates also require the original ID, current revision and complete body. Example submission arguments are `{"space":"web","owner":"agent","content":"# Caching\nClear old entries after changing settings."}`. Refresh spaces and citations after conflicts. Review and authorized embedding policies still apply.
@@ -93,7 +95,7 @@ MCP defaults to local retrieval. Only when the user permits sending task queries
 
 With `agent.retrieval=smart`, set `use_policy=true` on `search_knowledge` or `get_context` to request Smart. Without `--allow-hybrid` it stays local. Reranking also requires `--allow-rerank`. Smart responses include `decision` when a query is evaluated.
 
-In v1.4.0 every successful MCP response declares an object output schema. Read `structuredContent.items` for `list_spaces`, `list_knowledge` and `search_knowledge`, including empty lists (`{"items":[]}`). Search includes `mode` and may include `warnings` and a Smart `decision`. Clients using v1.3.0 arrays must migrate. Check `issues`, `conflicts` and `superseded_by` before citing a search hit. `get_context` excludes non-current notes and reports counts by reason in `excluded` across the filtered scope.
+In v1.4.0 every successful MCP response declares an object output schema. Read `structuredContent.items` for `list_spaces`, `list_knowledge` and `search_knowledge`, including empty lists (`{"items":[]}`). Search includes `mode` and may include `warnings` and a Smart `decision`. Clients using v1.3.0 arrays must migrate. Check `issues`, `conflicts` and `superseded_by` before citing a search hit. `get_context` excludes non-current notes from cited Markdown and reports counts by reason in `excluded` across the filtered scope.
 
  SDK callers can use `Client.Hybrid` or these context options.
 
@@ -103,6 +105,15 @@ brief, err := client.BuildContext(ctx, dk.ContextOptions{
     Hybrid: true, Rerank: false,
 })
 ```
+
+## Rechecking a memory
+
+1. Treat `reference_candidates` as historical leads only. Local retrieval can return due notes, changed files or sources, and unavailable Git evidence. Conflicts, replacements, missing tracked sources, invalid paths and damaged metadata stay excluded. Use `current_only=true` to omit all leads.
+2. Proactively read each directly relevant lead with `get_knowledge` using its ID and original space (ID only for a fixed connection). Compare the returned revision with the candidate. Check the latest code, tests or source. If evidence is insufficient, leave the note alone.
+3. For an unmasked agent note, send `propose_update` with the lead’s `review_id`, original space, ID, revision, complete `content`, non-empty `verification_reason` and a future UTC `review_after` (YYYY-MM-DD). Keep the body unchanged if still accurate. Otherwise correct it. Refresh `commit` and `files` together when code has changed. Omitted fields retain their previous values. A tracked source change requires sync. Users can run `dk verify` for their own notes.
+4. Publication follows the usual policy. A pending revision leaves the previous note visible. Re-read on conflicts. After publication, get fresh context and verify the new citation with `get_knowledge(id, revision, source)`. A successful write alone does not establish validity.
+5. If a `verify_evidence` attempt is blocked, call `defer_recheck` once with `review_id`, the original `space` in hub mode and one `reason` from `insufficient_evidence`, `repository_unavailable`, `source_unavailable`, `tests_unavailable` or `inconclusive`. Respect opt-outs. Skip automatic writes for `manual_only`, `read_only` and `sync_source`.
+6. Before finishing, call `check_task_reviews` with 1–32 directly relevant `review_ids` from this task. Skip if none. Each connection remembers its latest 256 handles. Resolve `needs_review` where possible. The `unresolved` count includes deferred, pending, changed and unavailable items. Re-read changed revisions, never resubmit pending drafts, and report material gaps without blocking the task. The client initiates this read-only check. It cannot certify a citation.
 
 ## Agent retrieval preferences
 

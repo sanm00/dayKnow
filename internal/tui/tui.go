@@ -36,6 +36,8 @@ type model struct {
 	plain         bool
 	width, height int
 	project       store.ProjectBinding
+	interval      time.Duration
+	stamp         store.BrowserStamp
 	section       section
 	owner         int
 	position
@@ -65,7 +67,7 @@ func Run(ctx context.Context, opts store.Options, noColor bool, editor editorFun
 	if err != nil {
 		return err
 	}
-	m := &model{ctx: ctx, db: db, opts: opts, editor: editor, width: 80, height: 24,
+	m := &model{ctx: ctx, db: db, opts: opts, editor: editor, interval: time.Second, width: 80, height: 24,
 		plain: noColor || os.Getenv("NO_COLOR") != "" || db.Config.Display.Color == "never"}
 	defer func() {
 		m.modal.stopScopePreview()
@@ -78,7 +80,10 @@ func Run(ctx context.Context, opts store.Options, noColor bool, editor editorFun
 	return err
 }
 
-func (m *model) Init() tea.Cmd { return m.load(false) }
+func (m *model) Init() tea.Cmd {
+	m.stamp = m.db.BrowserStamp()
+	return tea.Batch(m.load(false), m.nextCheck())
+}
 
 var owners = []string{"我的", "Agent", "全部归属"}
 
@@ -99,6 +104,7 @@ type result struct {
 	snippets  map[string]string
 	effective string
 	pending   int
+	stamp     store.BrowserStamp
 	err       error
 }
 
@@ -203,6 +209,9 @@ func (m *model) load(debounce bool) tea.Cmd {
 		if ctx.Err() != nil {
 			return nil
 		}
+		if !debounce {
+			r.stamp = db.BrowserStamp()
+		}
 		r.err = r.read(ctx, db, sec, f, q, !debounce)
 		return r
 	}
@@ -218,6 +227,10 @@ func (m *model) accept(r result) {
 	if r.err != nil {
 		m.message = r.err.Error()
 		m.notes = nil
+	} else if r.stamp.Data != nil && (!m.opts.AllSpaces || m.stamp.Catalog == r.stamp.Catalog) {
+		// A full load already accounted for changes (including our own edits).
+		// A new global catalog still needs a new space selection.
+		m.stamp = r.stamp
 	}
 	if len(m.notes) == 0 {
 		m.position = position{query: m.query}
@@ -241,6 +254,7 @@ func (m *model) accept(r result) {
 	same := m.id == n.ID && m.location == n.Location()
 	if !same {
 		m.offset = 0
+		m.fullDraft = false
 		m.detail = false
 	}
 	m.detail = m.detail || open
@@ -288,6 +302,7 @@ func (m *model) switchScope(opts store.Options, selector string) tea.Cmd {
 		return m.load(false)
 	}
 	m.db, m.opts = next, opts
+	m.stamp = next.BrowserStamp()
 	for i, p := range m.saved {
 		m.saved[i] = position{query: p.query}
 	}
@@ -297,6 +312,10 @@ func (m *model) switchScope(opts store.Options, selector string) tea.Cmd {
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch k := msg.(type) {
+	case changeCheck:
+		return m, m.checkChanges(k)
+	case refreshed:
+		return m, m.finishRefresh(k)
 	case tea.WindowSizeMsg:
 		m.width, m.height = max(1, k.Width), max(1, k.Height)
 		if !m.loading && !m.busy && len(m.notes) > 0 {

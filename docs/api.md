@@ -92,21 +92,25 @@ search 返回数组，show 和 review ID 返回单篇笔记，review 和 ls 返�
 
 ### Markdown 与恢复
 
-YAML 文件头保存 id、title、type 和可选的 tags、task、commit、files、review_after、pinned、updated_at、base_revision、rejection、origin、review_mode、review_reason。归属取自父目录。revision 为原始文件字节的 SHA-256。导入的文件整体作为正文，原有文件头不能授予权限。approvals 中的审核记录绑定获批版本。
+YAML 文件头保存 id、title、type 和可选的 tags、task、commit、files、review_after、recheck_reason、recheck_result、pinned、updated_at、base_revision、rejection、origin、review_mode、review_reason。归属取自父目录。revision 为原始文件字节的 SHA-256。导入的文件整体作为正文，原有文件头不能授予权限。approvals 中的审核记录绑定获批版本。
 
 驳回时保留理由，可修改后重新提交。发布修订默认归档上一版本，可用 `dk history ID` 核对。归档保留笔记和审核记录，撤销远程授权。只有交互式 CLI 可以永久删除已归档文档。磁盘出错后重建索引。摘要不符的笔记不参与搜索。请恢复可信备份或导入新草稿，避免手改审核记录。
 
 ## MCP
 
-v1.3.0 `dk mcp` 提供六个查询工具、两个知识提交工具和四个空间管理工具。见[启动权限表](cli.md#dk-mcp)。`list_spaces` 返回当前空间选择值，知识提交必填 `space`。只读模式隐藏所有变更工具。SDK 使用 `dk.OpenHub(ctx, home)`，每次调用 `hub.Spaces(ctx)` 或 `hub.View(ctx, space)` 刷新选择。空字符串获取合并只读视图。指定 `default` 时新增使用 `Scope: "global"`，命名空间使用 `Scope: "project"`。通过 `hub.ArchivedSpaces(ctx)` 查询恢复目标。`hub.ChangeSpace(ctx, action, space, revision, newName)` 支持 `create`、`rename`、`archive` 和 `restore`。创建时传新名称和空版本，其他操作照抄列表的空间选择值和空间版本。仅改名时传非空 newName。视图共用连接，结束时关闭 Hub。
+`dk mcp` 提供七个查询工具、三个知识写入工具和四个空间管理工具。见[启动权限表](cli.md#dk-mcp)。`list_spaces` 返回当前空间选择值，知识提交必填 `space`。只读模式隐藏所有变更工具。SDK 使用 `dk.OpenHub(ctx, home)`，每次调用 `hub.Spaces(ctx)` 或 `hub.View(ctx, space)` 刷新选择。空字符串获取合并只读视图。指定 `default` 时新增使用 `Scope: "global"`，命名空间使用 `Scope: "project"`。通过 `hub.ArchivedSpaces(ctx)` 查询恢复目标。`hub.ChangeSpace(ctx, action, space, revision, newName)` 支持 `create`、`rename`、`archive` 和 `restore`。创建时传新名称和空版本，其他操作照抄列表的空间选择值和空间版本。仅改名时传非空 newName。视图共用连接，结束时关闭 Hub。
 
-先初始化知识库。普通模式下指定一个已有命名空间时允许提交笔记。多个空间或带 `--global` 时只提供五个读取工具。
+先初始化知识库。普通模式下指定一个已有命名空间时允许提交笔记。多个空间或带 `--global` 时只提供六个读取工具，包括 `check_task_reviews`。
 
 ```json
 {"mcpServers":{"dayknow":{"command":"dk","args":["mcp","-space","web"]}}}
 ```
 
-工具包括 get_context(query?, tokens?, budget?, files?, use_policy?, hybrid?, rerank?)、list_knowledge()、search_knowledge(query, limit?, use_policy?, hybrid?, rerank?)、get_knowledge(id)、get_links(id)、propose_knowledge(content) 和 propose_update(id, revision, content)。写入仅限选定的单个项目，由本地策略决定发布或送审。服务使用标准输入输出，不监听网络端口，也不允许任意读取文件。待审项请在本地终端审核。客户端负责控制工具结果的对外转发。
+SDK 用 `ContextResult.ReferenceCandidates` 单列历史参考。可用 `ContextOptions.Filter.CurrentOnly` 或 MCP `current_only` 关闭。`evidence_state` 报告 Git 检查结果（`none`、`verified`、`changed`、`unavailable`），`evidence_reason` 给出原因。即使 `freshness` 为 `due` 也要检查全部 `issues`。核验 Agent 笔记后调用 `Client.ProposeRecheck(ctx, id, revision, content, dk.Recheck{Reason: evidence, ReviewAfter: date})`。可选的 `Commit` 和 `Files` 更新证据基准。见[复核流程](agents.md#按需复核记忆)。
+
+`verification_source` 区分 Agent 提交的复核（`agent`）和本地验证记录（`local`）。复核来源不能证明经过人工审批。对相关线索保留 `target := candidate.ReviewTarget()`。提交成功后设置 `target.SubmittedRevision = receipt.Revision`。无法核实时可在原可写空间调用 `Client.DeferRecheck(ctx, target, reason)`。任务结束时用 `Client.CheckReview(ctx, target)` 检查，只有与提交回执版本完全匹配才会报告本次复核待审或发布。
+
+工具包括 get_context(query?, current_only?, tokens?, budget?, files?, use_policy?, hybrid?, rerank?)、list_knowledge()、search_knowledge(query, limit?, use_policy?, hybrid?, rerank?)、get_knowledge(id)、get_links(id)、propose_knowledge(content) 和 propose_update(id, revision, content, verification_reason?, review_after?, commit?, files?)。写入仅限选定的单个项目，由本地策略决定发布或送审。服务使用标准输入输出，不监听网络端口，也不允许任意读取文件。待审项请在本地终端审核。客户端负责控制工具结果的对外转发。
 
 ### 空间管理
 
@@ -145,7 +149,7 @@ if err != nil {
 
 MCP 默认仅本地检索。只有用户允许外发任务查询时，才用 `dk mcp -space web --allow-hybrid` 启动，并在 `get_context` 或 `search_knowledge` 中传 `hybrid: true`。重排还需启动时加 `--allow-rerank` 且调用时传 `rerank: true`。仅已授权片段可参与重排。服务端拒绝超出启动权限的请求。
 
-v1.4.0 所有 MCP 工具的成功结果均声明对象输出。对 `list_spaces`、`list_knowledge` 和 `search_knowledge`，从 `structuredContent.items` 读取列表，空列表返回 `{"items":[]}`。搜索还提供 `mode`，可能附带 `warnings` 和 Smart 的 `decision`。原来直接读取 v1.3.0 数组的客户端需迁移。引用搜索命中前检查 `issues`、`conflicts` 和 `superseded_by`。`get_context` 自动排除非当前文档，`excluded` 按原因统计整个筛选范围。
+v1.4.0 所有 MCP 工具的成功结果均声明对象输出。对 `list_spaces`、`list_knowledge` 和 `search_knowledge`，从 `structuredContent.items` 读取列表，空列表返回 `{"items":[]}`。搜索还提供 `mode`，可能附带 `warnings` 和 Smart 的 `decision`。原来直接读取 v1.3.0 数组的客户端需迁移。引用搜索命中前检查 `issues`、`conflicts` 和 `superseded_by`。`get_context` 从可引用正文中排除非当前文档，`excluded` 按原因统计整个筛选范围。
 
 SDK 可调用 `Client.Hybrid` 或使用以下上下文选项。
 
@@ -202,6 +206,8 @@ MCP 的 `propose_knowledge` 省略 `owner` 时默认归 `agent`。用户明确�
 ## DevFlow 任务记忆
 
 [SDK 适配示例](../examples/devflow/memory.go)跨指定空间读取已发布的任务引用，向选定的单个空间提交笔记。执行 `go test ./examples/devflow -run TestTaskMemory -v` 离线验证。
+
+用 `FinishWithReviews` 在任务结束时检查选中的线索。目标和正文都留空时仅检查，单条检查失败返回 `unavailable`，不妨碍独立提交。
 
 `TaskMemory.Start` 核验引用，`Finish` 使用 `Client.ProposeTask` 并要求非空任务 ID。重试时应发送同一项目和任务 ID、相同的元数据与完全一致的 Markdown 正文，以复用回执，并发重试也生效。MCP 的 `propose_knowledge` 带任务时同样处理。重试不修改原有元数据，已发布内容用 `Get` 读取。已驳回或过期的匹配项返回冲突。草稿仍需人工审核。
 

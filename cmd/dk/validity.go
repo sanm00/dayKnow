@@ -15,6 +15,9 @@ import (
 func printIssues(n store.Note) {
 	if len(n.Issues) > 0 {
 		fmt.Print("  ⚠ ", strings.Join(n.Issues, ", "))
+		if n.EvidenceReason != "" {
+			fmt.Print(" · ", safe(n.EvidenceReason))
+		}
 		if len(n.Conflicts) > 0 {
 			fmt.Print(" · ", strings.Join(n.Conflicts, ", "))
 		}

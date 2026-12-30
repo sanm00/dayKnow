@@ -37,7 +37,7 @@ func (s *Store) PreviewDelete(ctx context.Context, id string) (DeletePreview, er
 	}
 	key := s.keys[0]
 	// Never follow redirected library subdirectories during destructive cleanup.
-	for _, dir := range []string{"history", "notes", "drafts", archiveDir, "imports", "approvals", "grants", "deleting", "sync", "decisions"} {
+	for _, dir := range []string{"rechecks", "history", "notes", "drafts", archiveDir, "imports", "approvals", "grants", "deleting", "sync", "decisions"} {
 		path := filepath.Join(s.home, dir)
 		if dir != "sync" && dir != "decisions" {
 			path = filepath.Join(path, key)
@@ -173,6 +173,9 @@ func (s *Store) DeleteArchived(ctx context.Context, preview DeletePreview) error
 			if err = removeFile(s.grant(Note{owner: key, ID: id}, purpose)); err != nil {
 				return err
 			}
+		}
+		if err = removeFile(s.reviewPath(key, id)); err != nil {
+			return err
 		}
 		if err = removeFile(s.path("imports", key, id)); err != nil {
 			return err

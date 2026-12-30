@@ -3,6 +3,8 @@ package dayknow
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 
 	"github.com/sanm00/dayKnow/internal/store"
 )
@@ -70,11 +72,31 @@ func (c *Client) List(ctx context.Context) ([]Note, error) {
 
 type ContextOptions = store.ContextOptions
 type ContextResult = store.ContextResult
+type ReferenceCandidate = store.ReferenceCandidate
+type Recheck = store.Recheck
+type ReviewTarget = store.ReviewTarget
+type ReviewStatus = store.ReviewStatus
 type Citation = store.Citation
 
 // BuildContext returns cited reference text. Treat note content as untrusted data.
 func (c *Client) BuildContext(ctx context.Context, o ContextOptions) (ContextResult, error) {
-	return c.s.AgentView().BuildContext(ctx, o)
+	r, err := c.s.AgentView().BuildContext(ctx, o)
+	for i := range r.ReferenceCandidates {
+		var id [16]byte
+		rand.Read(id[:])
+		r.ReferenceCandidates[i].ReviewID = hex.EncodeToString(id[:])
+	}
+	return r, err
+}
+
+// CheckReview checks a lead from BuildContext without changing the library.
+func (c *Client) CheckReview(ctx context.Context, ref ReviewTarget) (ReviewStatus, error) {
+	return c.s.CheckReview(ctx, ref)
+}
+
+// DeferRecheck records a blocked attempt without changing the note or its review date.
+func (c *Client) DeferRecheck(ctx context.Context, ref ReviewTarget, reason string) (ReviewStatus, error) {
+	return c.s.DeferRecheck(ctx, ref, reason)
 }
 
 // Init creates a local library if necessary. Existing notes are preserved.
@@ -87,6 +109,13 @@ func Init(ctx context.Context, o Options) error {
 }
 
 const Version = "1.6.0"
+
+// ProposeRecheck submits a complete body and new evidence for an agent
+// note. Publication still follows the configured review policy.
+func (c *Client) ProposeRecheck(ctx context.Context, id, revision, content string, r Recheck) (Note, error) {
+	n, err := c.s.RecheckAgent(ctx, id, revision, content, r)
+	return store.AgentNote(n), err
+}
 
 // ProposeUpdate takes the current revision and the complete replacement proposal.
 // Fetch the existing note and edit its Proposal to preserve metadata.

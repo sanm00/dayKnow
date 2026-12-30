@@ -109,7 +109,7 @@ Empty search results are successful. Update scripts for CLI JSON v2.
 ### Markdown and recovery
 
 The YAML header stores id, title, type, optional tags, task, commit, files,
-review_after, pinned, updated_at, base_revision, rejection, origin, review_mode and review_reason. Scope comes
+review_after, recheck_reason, recheck_result, pinned, updated_at, base_revision, rejection, origin, review_mode and review_reason. Scope comes
 from the parent directory. Revision is the SHA-256 of the exact file bytes.
 Imports preserve the input as body text. They never interpret input front
 matter as policy. Review records under approvals bind the approved version.
@@ -121,17 +121,21 @@ from backup or import a fresh draft rather than editing receipts.
 
 ## MCP
 
-Version 1.3.0 exposes six read tools, two submission tools and four space management tools with `dk mcp`. See the [permissions table](cli.en.md#dk-mcp). Copy the exact `space` from `list_spaces` for writes. Read-only mode hides all mutations. In Go use `dk.OpenHub(ctx, home)`. Call `hub.Spaces(ctx)` or `hub.View(ctx, space)` for a fresh selection. An empty string returns merged read-only access. Submit with `Scope: "global"` for `default` or `Scope: "project"` for named spaces. Views share the connection. Use `hub.ArchivedSpaces(ctx)` to list restoration targets. Call `hub.ChangeSpace(ctx, action, space, revision, newName)` with `create`, `rename`, `archive` or `restore`. Pass a new name and empty revision for creation, otherwise copy the listed selector and space revision. Only rename takes a nonempty newName. Close the hub when done.
+The hub exposes seven read tools, three knowledge write tools and four space management tools with `dk mcp`. See the [permissions table](cli.en.md#dk-mcp). Copy the exact `space` from `list_spaces` for writes. Read-only mode hides all mutations. In Go use `dk.OpenHub(ctx, home)`. Call `hub.Spaces(ctx)` or `hub.View(ctx, space)` for a fresh selection. An empty string returns merged read-only access. Submit with `Scope: "global"` for `default` or `Scope: "project"` for named spaces. Views share the connection. Use `hub.ArchivedSpaces(ctx)` to list restoration targets. Call `hub.ChangeSpace(ctx, action, space, revision, newName)` with `create`, `rename`, `archive` or `restore`. Pass a new name and empty revision for creation, otherwise copy the listed selector and space revision. Only rename takes a nonempty newName. Close the hub when done.
 
-Initialize first. Outside hub mode use one existing named space to enable proposals. With multiple spaces or `--global` only the five read tools are exposed.
+Initialize first. Outside hub mode use one existing named space to enable proposals. With multiple spaces or `--global`, earlier clients saw only the five read tools. These sessions now also expose the read-only `check_task_reviews`.
 
 ```json
 {"mcpServers":{"dayknow":{"command":"dk","args":["mcp","-space","web"]}}}
 ```
 
-Tools are get_context(query?, tokens?, budget?, files?, use_policy?, hybrid?, rerank?), list_knowledge(), search_knowledge(query, limit?, use_policy?, hybrid?, rerank?),
+The SDK separates `ContextResult.ReferenceCandidates` from citations. Set `ContextOptions.Filter.CurrentOnly` or MCP `current_only` to omit them. `evidence_state` reports the Git check (`none`, `verified`, `changed`, `unavailable`), with `evidence_reason` for diagnostics. Check every entry in `issues` even when `freshness` says `due`. Use `Client.ProposeRecheck(ctx, id, revision, content, dk.Recheck{Reason: evidence, ReviewAfter: date})` after verifying an agent note. Optional `Commit` and `Files` replace the baseline. [Recheck workflow](agents.en.md#rechecking-a-memory).
+
+`verification_source` distinguishes agent submissions (`agent`) from local verification records (`local`). Neither proves human approval. Keep `target := candidate.ReviewTarget()` for each relevant lead. After a successful submission set `target.SubmittedRevision = receipt.Revision`. For blocked attempts use `Client.DeferRecheck(ctx, target, reason)` on the original writable space. At task end call `Client.CheckReview(ctx, target)`. Only an exact receipt can report a pending or published recheck.
+
+Tools are get_context(query?, current_only?, tokens?, budget?, files?, use_policy?, hybrid?, rerank?), list_knowledge(), search_knowledge(query, limit?, use_policy?, hybrid?, rerank?),
 get_knowledge(id), get_links(id), propose_knowledge(content), and propose_update(id, revision,
-content). Project writes follow the local review policy. The service does not run a listener
+content, verification_reason?, review_after?, commit?, files?). Project writes follow the local review policy. The service does not run a listener
 or allow arbitrary file reads. Review pending content in a local terminal.
 Client applications remain responsible for any forwarding of tool results.
 
@@ -172,7 +176,7 @@ Live terminal progress goes to stderr. JSON `data` includes eligible `total_chun
 
 MCP defaults to local retrieval. Only when the user permits sending task queries, start `dk mcp -space web --allow-hybrid` and pass `hybrid: true` to `get_context` or `search_knowledge`. Reranking additionally requires `--allow-rerank` at launch and `rerank: true` per request. Only authorized snippets qualify. The server rejects requests beyond its startup permissions.
 
-In v1.4.0 every successful MCP response declares an object output schema. Read `structuredContent.items` for `list_spaces`, `list_knowledge` and `search_knowledge`, including empty lists (`{"items":[]}`). Search includes `mode` and may include `warnings` and a Smart `decision`. Clients using v1.3.0 arrays must migrate. Check `issues`, `conflicts` and `superseded_by` before citing a search hit. `get_context` excludes non-current notes and reports counts by reason in `excluded` across the filtered scope.
+In v1.4.0 every successful MCP response declares an object output schema. Read `structuredContent.items` for `list_spaces`, `list_knowledge` and `search_knowledge`, including empty lists (`{"items":[]}`). Search includes `mode` and may include `warnings` and a Smart `decision`. Clients using v1.3.0 arrays must migrate. Check `issues`, `conflicts` and `superseded_by` before citing a search hit. `get_context` excludes non-current notes from cited Markdown and reports counts by reason in `excluded` across the filtered scope.
 
  SDK callers can use `Client.Hybrid` or these context options.
 
@@ -229,6 +233,8 @@ MCP `propose_knowledge` defaults to `owner=agent` when omitted. Pass `owner=user
 ## DevFlow task memory
 
 The [SDK adapter](../examples/devflow/memory.go) reads approved task references across explicit spaces and submits a note to one selected destination. Run `go test ./examples/devflow -run TestTaskMemory -v` for the offline workflow.
+
+Use `FinishWithReviews` to check selected leads at task end. Leave both destination and body empty for a check alone. An unavailable lead does not block an independent submission.
 
 `TaskMemory.Start` verifies citations. `Finish` uses `Client.ProposeTask` with a nonempty task ID. Keep the same project, task ID, metadata and exact Markdown body to reuse a receipt across concurrent retries. MCP `propose_knowledge` uses this behavior when given a task. Existing metadata stays unchanged. Read the published version with `Get`. Rejected or stale matches return a conflict. Pending drafts still require review.
 

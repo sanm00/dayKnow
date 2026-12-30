@@ -18,6 +18,20 @@ func (c *cli) spacesCommand(ctx context.Context, s *store.Store, args []string, 
 		return store.ErrInvalid
 	}
 	if !stats && !c.archived {
+		if len(args) == 2 && args[0] == "repo" && (args[1] == "remember" || args[1] == "forget") {
+			if err := s.RememberRepository(ctx, args[1] == "remember"); err != nil {
+				return err
+			}
+			if c.json {
+				return c.print(object{"action": args[1], "repository": true})
+			}
+			if args[1] == "remember" {
+				fmt.Println("已在本机记录当前仓库，供跨目录核验 Git 证据")
+			} else {
+				fmt.Println("已清除本机记录的仓库位置，项目绑定不变")
+			}
+			return nil
+		}
 		if len(args) == 2 && args[0] == "migrate" && args[1] == "common" {
 			if e := s.RetireCommon(ctx, c.dryRun); e != nil {
 				return e

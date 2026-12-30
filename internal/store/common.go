@@ -33,14 +33,14 @@ func (s *Store) RetireCommon(ctx context.Context, preview bool) error {
 			}
 		}
 		blocked := fmt.Errorf("%w: common contains data or grants, review manually", ErrConflict)
-		for _, dir := range []string{"decisions", "notes", "drafts", archiveDir, "history", "approvals", "grants", "deleting", "imports", "sync"} {
+		for _, dir := range []string{"decisions", "notes", "drafts", archiveDir, "rechecks", "history", "approvals", "grants", "deleting", "imports", "sync"} {
 			info, e := os.Lstat(filepath.Join(s.home, dir))
 			if !errors.Is(e, os.ErrNotExist) && (e != nil || !info.IsDir()) {
 				return blocked
 			}
 		}
 		var empty []string
-		for _, dir := range []string{"notes", "drafts", archiveDir, "history", "approvals", "grants", "deleting", "imports"} {
+		for _, dir := range []string{"notes", "drafts", archiveDir, "rechecks", "history", "approvals", "grants", "deleting", "imports"} {
 			path := filepath.Join(s.home, dir, key)
 			info, e := os.Lstat(path)
 			if errors.Is(e, os.ErrNotExist) {

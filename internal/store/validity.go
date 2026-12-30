@@ -176,10 +176,12 @@ func saveJSON(path string, v any) error {
 // A snapshot belongs to one read operation. It is never shared across requests
 // or used after a remote wait to validate a previously selected citation.
 type validity struct {
-	decisions decisions
-	sources   map[string]string
-	claims    map[string]map[string]string
-	err       error
+	resolvedDir bool
+	dir         string
+	decisions   decisions
+	sources     map[string]string
+	claims      map[string]map[string]string
+	err         error
 }
 type validityKey struct{}
 
@@ -213,34 +215,72 @@ func (s *Store) validity(ctx context.Context, key string) *validity {
 	return v
 }
 
+// Prefer the current bound checkout. Only an explicitly remembered and
+// revalidated worktree can supply evidence from outside this repository.
+// Never put this directory in targets: that would bypass catalog checks.
+func (v *validity) evidenceDir(ctx context.Context, s *Store, key string) string {
+	if dir := s.targets[key].dir; dir != "" {
+		return dir
+	}
+	if !v.resolvedDir {
+		v.resolvedDir = true
+		bindings, err := s.bindings()
+		if err == nil && len(bindings) > 0 {
+			if root, repo, err := project.Resolve(ctx, "."); err == nil && bindings[hash([]byte(repo))] == key {
+				v.dir = root
+			} else {
+				v.dir = s.rememberedRepository(ctx, key, bindings)
+			}
+		}
+	}
+	return v.dir
+}
+
+func (v *validity) assess(ctx context.Context, s *Store, n *Note, review string) {
+	n.Freshness = "current"
+	if review != "" && review <= time.Now().UTC().Format(time.DateOnly) {
+		n.addIssue("due")
+	}
+	dir, commit := "", ""
+	if n.Scope == "project" && n.Commit != "" && len(n.Files) != 0 {
+		dir, commit = v.evidenceDir(ctx, s, n.owner), n.Commit
+	}
+	n.EvidenceState, n.EvidenceReason = project.Evidence(ctx, dir, commit, n.Files)
+	switch n.EvidenceState {
+	case "unavailable":
+		n.addIssue("unknown")
+	case "changed":
+		n.addIssue("changed")
+	}
+}
+
 func (v *validity) base(ctx context.Context, s *Store, n *Note) {
 	n.Issues = nil
 	n.Conflicts = nil
 	n.SupersededBy = ""
 	n.NextReview = ""
-	n.VerifiedAt = ""
+	n.VerifiedAt, n.VerificationSource = "", ""
 	n.VerificationReason = ""
 	if v.err != nil {
+		n.EvidenceState, n.EvidenceReason = "unavailable", "metadata_error"
 		n.Issues = []string{"unknown"}
 		n.Freshness = "unknown"
 		return
 	}
 	review := n.ReviewAfter
+	if n.RecheckReason != "" {
+		n.VerificationSource = "agent"
+		n.VerifiedAt, n.VerificationReason, n.NextReview = n.Updated, n.RecheckReason, review
+	}
 	d := v.decisions[n.ID]
 	if r := d.Verified; r != nil && r.Revision == n.Revision {
+		n.VerificationSource = "local"
 		n.VerifiedAt = r.At
 		n.VerificationReason = r.Reason
 		n.NextReview = r.Next
 		review = r.Next
 	}
-	commit := n.Commit
-	if n.Scope != "project" {
-		commit = ""
-	}
-	n.Freshness = project.Freshness(ctx, s.targets[n.owner].dir, review, commit, n.Files)
-	if n.Freshness != "current" {
-		n.Issues = append(n.Issues, n.Freshness)
-	}
+	v.assess(ctx, s, n, review)
 	if d.Retired {
 		n.SupersededBy = d.ReplacedBy
 		n.addIssue("superseded")
@@ -306,21 +346,23 @@ func (v *validity) conflicts(ctx context.Context, s *Store, n Note, facts map[st
 
 func (s *Store) fresh(ctx context.Context, n *Note) {
 	if n.Status != "published" {
-		commit := n.Commit
-		if n.Scope != "project" {
-			commit = ""
-		}
-		n.Freshness = project.Freshness(ctx, s.targets[n.owner].dir, n.ReviewAfter, commit, n.Files)
+		n.Issues = nil
+		new(validity).assess(ctx, s, n, n.ReviewAfter)
 		return
 	}
 	v := s.validity(ctx, n.owner)
 	v.base(ctx, s, n)
-	if n.Freshness != "current" {
+	// Compare a historical lead with current facts before surfacing it.
+	// Historical assertions never invalidate a current note in the reverse direction.
+	if n.Freshness != "current" && !n.referenceEligible() {
 		return
 	}
 	ids, e := v.conflicts(ctx, s, *n, s.verifiedClaims(*n))
 	if e != nil {
-		n.addIssue("unknown")
+		n.EvidenceState, n.EvidenceReason = "unavailable", "conflict_check_failed"
+		if !slices.Contains(n.Issues, "unknown") {
+			n.addIssue("unknown")
+		}
 		return
 	}
 	if len(ids) > 0 {

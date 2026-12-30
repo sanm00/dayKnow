@@ -22,7 +22,7 @@
 | `dk search SQLite --default --personal` | 默认库和私人库 |
 | `dk search SQLite --global --personal` | 全局范围加私人库 |
 
-普通浏览跨空间，写入单一空间。项目绑定仅用于新增笔记。`--space` 与 `-space` 等效，可重复，名称区分大小写，也可显式传 Git 路径。
+普通浏览跨空间，写入单一空间。项目绑定用于选择新增目标，也用于匹配本地 Git 证据，不限制检索范围。`--space` 与 `-space` 等效，可重复，名称区分大小写，也可显式传 Git 路径。
 
 ```sh
 dk ls
@@ -64,6 +64,8 @@ JSON 信封包含 `schema_version`、`ok`、`data` 和 `warnings`，失败检查
 | 审核 | Tab 切换草稿。Enter 查看审核原因、修订差异与向量化提示，`v` 切换完整修订稿。详情中按 `a` 输入 `publish` 批准，按 `r` 输入理由驳回。已驳回的草稿用 `e` 修订重提。 |
 | 归档 | 知识列表按 `a` 输入 `yes` 归档。`A` 打开归档列表，`r` 输入 `yes` 恢复。选中归档文档，按 `Enter` 打开详情，按大写 `D` 核对删除影响。输入 `yes` 后按 `Enter` 永久删除，按 `Esc` 取消。删除不可撤销。 |
 | 工具 | `?` 帮助，`:` 命令菜单，Ctrl+R 刷新，`t` 查看全库用量，`i` 诊断，`u` 更新当前范围索引，`q` 退出。 |
+
+TUI 约每秒检查一次本地文件和目录的修改时间。其他 CLI 或 MCP 会话更新知识时，列表、预览和待审数量会自动刷新。搜索条件会保留，仍匹配的选中文档会保留阅读位置。编辑或确认期间暂停刷新，结束后恢复。按 Ctrl+R 可立即重载。
 
 `SPACE` 表示一个实际目标，`SPACE...` 表示可组合读取的范围。
 
@@ -151,6 +153,8 @@ agent:
 无参数列出活动空间。`--personal` 查看私人库。显式批量导入可登记空间。archive 归档，unarchive 恢复，claim 按原名认领旧目录。
 
 在项目内运行 `dk space bind NAME` 绑定已有项目空间，`dk status --project --json` 检查匹配，`dk space unbind` 解除。Git worktree 共享绑定，嵌套仓库独立。非 Git 项目可绑定目录。绑定仅在本机有效，不随备份迁移。旧库先运行 `dk space migrate common --dry-run`，再运行 `dk space migrate common` 永久移除空的 common。存在数据、授权、同步计划或残留索引时停止。
+
+如需跨目录核验 Git 证据，在已绑定的仓库运行 `dk space repo remember`。仓库路径仅保存在本机，不进入备份或 MCP 响应。在该仓库运行 `dk space repo forget` 可清除记录，保留绑定。优先使用当前已绑定的工作区。跨目录时重新核对仓库根目录、Git 身份和空间绑定。仓库缺失或匹配不唯一时保留未知状态。文件有变化时需核对受影响的结论。
 
 `new`（别名 `create`）和 `add` 支持 `--owner user|agent`，默认用项目绑定。通用知识用 `-s default` 或 `--default`。缺少目标时需选择已有空间，非交互返回 `space_required`。`ls`、`search` 默认显示用户和归属未确认的记录，`context` 默认包含全部归属。显式筛选用 `--owner user|agent|all`。修订保留原归属。`--agent` 仅标记提交渠道。
 
@@ -257,6 +261,8 @@ review:
 
 `dk history ID -space web` 列出当前版本和已保留的历史版本。`review.keep_history` 默认开启。设为 false 后停止保存新快照，旧快照保留。备份包含历史正文，注意保护备份。常规搜索和 MCP 不读取历史。
 
+`dk history ID -s web --rechecks [--json]` 按时间倒序列出保留版本的已发布复核、当前版本最近一次人工验证和最近 16 次暂缓。暂缓记录在本地单独保存时间、版本、随机标识、结果和原因码，正文、复核日期和索引保持不变。
+
 ## dk rollback
 
 `dk rollback ID OLD_REV --revision CURRENT_REV -space web` 将历史内容提交为新修订，按当前策略处理。两个版本号均从 `dk history` 复制完整值。版本不一致或已有待审修订时停止，回滚不会恢复历史外发授权。
@@ -351,11 +357,15 @@ dk search SQLite --default --keyword --json
 
 ## dk context
 
-`dk context [QUERY] [--task ID] [--commit SHA] [--limit N] [--tokens N] [--budget N] [--files a,b] [--use-policy | --hybrid | --rerank]`
+`dk context [QUERY] [--current-only] [--task ID] [--commit SHA] [--limit N] [--tokens N] [--budget N] [--files a,b] [--use-policy | --hybrid | --rerank]`
 
 按预算生成带引用的上下文。`--use-policy` 使用 `agent.retrieval` 的 keyword、hybrid、rerank 或 smart 偏好。`search.mode` 只影响 `dk search`。按任务 ID 和提交前缀筛选，置顶笔记也受约束。`--limit` 限制引用篇数。
 
 `dk context` 和 SDK 默认使用 `agent.tokens`（2000）限制估算 token 数。可用 `--tokens` 覆盖本次命令的上限。MCP 的 `get_context` 未传 `tokens` 时使用 400。三者都受字符预算 `budget`（默认 1500 个字符，包含引用）限制，任一上限先达到就停止输出。查看结果中的 `estimated_tokens` 和 `truncated` 可了解估算长度及是否截断。估算值不代表实际模型费用。
+
+只有当前有效的知识进入 Markdown 和 `sources`。默认根据查询、匹配的文件、任务 ID 或提交前缀在本地选出最多两条 `reference_candidates`，终端将它们写到 stderr。标题和摘录合计另有最多 160 个估算 token、640 个字符的预算，同时受本次指定的更小上限约束。查看 `reference_estimated_tokens` 了解用量，传 `--current-only` 关闭历史参考。
+
+用 `dk issue list --json` 查看全部风险。Git 检查只比较已提交的文件。对命名空间，进程需在绑定到该空间的 Git 工作区中运行，找不到匹配仓库时显示 `repository_unavailable`。核对代码后可用 `dk edit ID --commit SHA --files path --review-after YYYY-MM-DD` 更新基准。仅用 `dk verify` 延后日期仍会检查 Git 和同步来源。
 
 ## dk index
 
@@ -409,18 +419,22 @@ v1.3.0 直接运行 `dk mcp` 启动统一知识中心。可选别名 `--hub` 与
 
 `dk mcp [--hub | --space NAME ... | --default | --global] [--read-only] [--no-space-management] [--allow-hybrid] [--allow-rerank]`
 
+### MCP 多空间读取与复核写入
+
+固定连接同时读取多个空间时只能查询。例如 `dk mcp --space web --space api` 可召回两个项目的历史线索。复核写入需要原空间的可写连接。默认的统一入口可以跨空间读取，每次提交从 `list_spaces` 选择一个可写目标。固定到 `dk mcp --space web` 时，调用工具省略空间参数。两种连接加 `--read-only` 都会禁用写入。
+
 **旧版迁移**　v1.2.0 的跨空间和私人范围强制只读，私人库必须同时指定 --personal 与 --allow-personal。v1.3.0 取消 MCP 私人库入口，旧参数会导致启动失败。请停用私人连接，勿直接删除参数后启动全库服务。
 
 用 `--default` 保留原来的默认库只读范围。单个已有命名空间允许限定提交，多个空间或 `--global` 只读。MCP 排除个人空间。重排需同时允许混合检索。工具调用还要逐次选择远程模式。禁止审核、删除和授权。
 
 | 启动命令 | 范围与能力 | 工具数 |
 | --- | --- | --- |
-| `dk mcp` | 统一检索、指定空间提交、管理命名空间 | 12 |
-| `dk mcp --no-space-management` | 统一检索、指定空间提交 | 8 |
-| `dk mcp --read-only` | 动态空间列表和统一检索 | 6 |
-| `dk mcp --space web` | 已有项目内检索与提交 | 7 |
-| `dk mcp --default` | 仅默认库只读 | 5 |
-| `dk mcp --global` 或显式多空间 | 启动时选定的范围只读 | 5 |
+| `dk mcp` | 统一检索、指定空间提交、管理命名空间 | 14 |
+| `dk mcp --no-space-management` | 统一检索、指定空间提交 | 10 |
+| `dk mcp --read-only` | 动态空间列表和统一检索 | 7 |
+| `dk mcp --space web` | 已有项目内检索与提交 | 9 |
+| `dk mcp --default` | 仅默认库只读 | 6 |
+| `dk mcp --global` 或显式多空间 | 启动时选定的范围只读 | 6 |
 
 只读限制始终优先。固定连接不会注册缺失的空间。所有 MCP 连接均禁止访问个人空间、修改配置、审批、删除和外发授权。若 Agent 另有终端权限，还需单独设置操作系统限制。
 

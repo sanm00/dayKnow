@@ -167,6 +167,9 @@ func (s *Store) Bind(ctx context.Context, dir, name string) error {
 			if _, ok := b[p.Key]; !ok {
 				return ErrNotFound
 			}
+			if err := s.forgetRepository(p.Key); err != nil {
+				return err
+			}
 			delete(b, p.Key)
 		} else {
 			if !newHubName(name) {

@@ -133,7 +133,7 @@ with tempfile.TemporaryDirectory() as home:
             send("notifications/initialized", {})
             tools = send("tools/list", {}, 2)["tools"]
             names = {item["name"] for item in tools}
-            reads = {"get_links", "get_context", "list_knowledge", "get_knowledge", "search_knowledge"}
+            reads = {"check_task_reviews", "get_links", "get_context", "list_knowledge", "get_knowledge", "search_knowledge"}
             for i, args in enumerate([dict(query=123),dict(query=" "),dict(tokens=1.5),
                                       dict(budget="bad"),dict(files=["main.go",False])]):
                 invalid = send("tools/call", dict(name="get_context",arguments=args), 80+i)
@@ -168,7 +168,7 @@ with tempfile.TemporaryDirectory() as home:
                 p.stdin.close()
                 assert p.wait(timeout=5) == 0
                 continue
-            assert names == reads | {"propose_knowledge", "propose_update"}
+            assert names == reads | {"propose_knowledge", "propose_update", "defer_recheck"}
             result = send("tools/call", dict(name="propose_knowledge",
                           arguments=dict(content="MCP draft",task="T42",tags=["review"],files=["main.go"],type="solution")), 3)
             assert not result.get("isError"), result

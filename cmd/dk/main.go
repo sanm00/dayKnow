@@ -48,6 +48,7 @@ type cli struct {
 	probe, usePolicy                                   bool
 	embedding                                          store.EmbedOptions
 	partial                                            *store.EmbedReport
+	rechecks                                           bool
 	archived, batch, links                             bool
 	tokens                                             int
 	stale                                              bool
@@ -168,7 +169,7 @@ func (c *cli) root() *cobra.Command {
 	ex.Flags().StringVar(&c.format, "format", "markdown", "markdown | json")
 	ex.Flags().StringSliceVar(&c.filter.Tags, "tags", nil, "包含所有指定标签")
 	ex.Flags().BoolVar(&c.dryRun, "dry-run", false, "只统计导出篇数")
-	space := add("space [NAME | create NAME | rename OLD NEW | archive NAME | unarchive NAME | claim NAME | bind NAME | unbind | migrate common]", "列出、查看或管理空间", 0, 3)
+	space := add("space [NAME | create NAME | rename OLD NEW | archive NAME | unarchive NAME | claim NAME | bind NAME | unbind | repo remember | repo forget | migrate common]", "列出、查看或管理空间", 0, 3)
 	space.Flags().BoolVar(&c.dryRun, "dry-run", false, "仅核验空 common 空间迁移条件")
 	space.Flags().BoolVar(&c.archived, "archived", false, "列出已归档空间")
 	stats := add("stats", "查看总览或指定统计项", 0, 0)
@@ -196,7 +197,7 @@ func (c *cli) root() *cobra.Command {
 		c.writing(cmd)
 		cmd.Flags().StringVar(&c.file, "file", "", "读取文件或 -，默认使用 EDITOR")
 	}
-	add("history ID", "查看当前版本和历史修订", 1, 1)
+	add("history ID", "查看当前版本和历史修订", 1, 1).Flags().BoolVar(&c.rechecks, "rechecks", false, "查看已发布复核及暂缓原因")
 	rollback := add("rollback ID REV", "按审核策略将历史版本提交为新修订，需 --revision 当前版本", 2, 2)
 	archive := add("archive ID", "归档文档并撤销外发授权", 1, 1)
 	unarchive := add("unarchive ID", "取消归档，保留原 ID", 1, 1)
@@ -286,6 +287,7 @@ func (c *cli) root() *cobra.Command {
 	for _, cmd := range []*cobra.Command{con, list, search} {
 		cmd.Flags().StringVar(&c.filter.Owner, "owner", "", "知识归属 user | agent | all")
 	}
+	con.Flags().BoolVar(&c.filter.CurrentOnly, "current-only", false, "只返回当前可引用知识，跳过历史参考")
 	con.Flags().BoolVar(&c.usePolicy, "use-policy", false, "本次任务使用 agent.retrieval 配置，可能外发查询和已授权片段")
 	con.Flags().BoolVar(&c.hybrid, "hybrid", false, "允许远程向量化本次任务查询")
 	con.Flags().BoolVar(&c.rerank, "rerank", false, "允许重排查询与已授权片段，需 --hybrid")
@@ -489,6 +491,19 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 	case "index":
 		return c.index(cmd, s)
 	case "history":
+		if c.rechecks {
+			records, err := s.ReviewHistory(ctx, arg, c.scope)
+			if err != nil {
+				return err
+			}
+			if c.json {
+				return c.print(records)
+			}
+			for _, r := range records {
+				fmt.Printf("%s  %s  %s  %s\n", r.At, r.Result, r.Revision, safe(r.Reason))
+			}
+			return nil
+		}
 		current, e := s.Get(ctx, arg, c.scope)
 		if e != nil {
 			return e
@@ -670,6 +685,9 @@ func review(ctx context.Context, s *store.Store, n store.Note, in *bufio.Reader)
 		fmt.Printf("导入来源 %q\n", n.Source)
 	}
 	fmt.Println("审批原因", safe(n.ReviewReason))
+	if n.RecheckReason != "" {
+		fmt.Println("复核依据", safe(n.RecheckReason))
+	}
 	fmt.Println("草稿", safe(n.Type), safe(strings.Join(n.Tags, ",")), safe(n.Task), safe(n.Commit), safe(strings.Join(n.Files, ",")), safe(n.ReviewAfter), "pin", n.Pinned)
 	fmt.Printf("%s [%s] %s\n%s\n\n输入 publish 确认发布，reject 理由 驳回，quit 退出，其他输入跳过 > ", n.ID, safe(n.Location()), safe(n.Title), safe(n.Content))
 	line, e := in.ReadString('\n')
@@ -742,6 +760,9 @@ func (c *cli) print(v any) error {
 		}
 		for _, w := range x.Warnings {
 			fmt.Fprintln(os.Stderr, w)
+		}
+		for _, ref := range x.ReferenceCandidates {
+			fmt.Fprintf(os.Stderr, "待复核，仅供参考 [%s %s · %s] %s\n%s\n", safe(ref.Source), ref.ID, strings.Join(ref.Issues, ", "), safe(ref.Title), safe(ref.Snippet))
 		}
 		fmt.Println(safe(x.Markdown))
 	default:

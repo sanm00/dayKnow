@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sanm00/dayKnow/internal/project"
 	"golang.org/x/sys/unix"
 	"gopkg.in/yaml.v3"
 )
@@ -109,14 +110,52 @@ func (s *Store) find(ctx context.Context, id, scope, dir string) (Note, error) {
 
 // Revise applies the publication policy to an edit based on an exact revision.
 func (s *Store) Revise(ctx context.Context, id, rev string, p Proposal, draft bool) (Note, error) {
-	return s.revise(ctx, id, rev, p, draft, "cli")
+	return s.revise(ctx, id, rev, p, draft, "cli", nil)
 }
 
 func (s *Store) ReviseAgent(ctx context.Context, id, rev string, p Proposal) (Note, error) {
-	return s.revise(ctx, id, rev, p, false, "agent")
+	return s.revise(ctx, id, rev, p, false, "agent", nil)
 }
 
-func (s *Store) revise(ctx context.Context, id, rev string, p Proposal, draft bool, origin string) (out Note, err error) {
+// Recheck is evidence supplied by an agent for a new revision. Omitted
+// commit and files preserve the existing baseline. It grants no approval.
+type Recheck struct {
+	Reason, ReviewAfter, Commit string
+	Files                       []string
+}
+
+func (s *Store) RecheckAgent(ctx context.Context, id, rev, content string, r Recheck) (Note, error) {
+	return s.revise(ctx, id, rev, Proposal{Content: content}, false, "agent", &r)
+}
+
+func applyRecheck(n Note, content string, r Recheck) (Proposal, error) {
+	p := n.Proposal
+	date, err := time.Parse(time.DateOnly, r.ReviewAfter)
+	if n.Owner != OwnerAgent || n.Scope == "personal" || strings.TrimSpace(r.Reason) == "" || err != nil || !date.After(time.Now().UTC()) {
+		return Proposal{}, fmt.Errorf("%w: recheck requires agent ownership, evidence and a future review date", ErrInvalid)
+	}
+	if r.Commit != "" {
+		if n.Scope != "project" || !project.ValidCommit(r.Commit) {
+			return Proposal{}, ErrInvalid
+		}
+		p.Commit = r.Commit
+	}
+	if r.Files != nil {
+		if len(r.Files) == 0 {
+			return Proposal{}, ErrInvalid
+		}
+		for _, file := range r.Files {
+			if !project.ValidFile(file) {
+				return Proposal{}, ErrInvalid
+			}
+		}
+		p.Files = r.Files
+	}
+	p.Content, p.ReviewAfter = content, r.ReviewAfter
+	return p, nil
+}
+
+func (s *Store) revise(ctx context.Context, id, rev string, p Proposal, draft bool, origin string, recheck *Recheck) (out Note, err error) {
 	err = s.publishing(ctx, func(s *Store) error {
 		dir := "notes"
 		if draft {
@@ -133,6 +172,22 @@ func (s *Store) revise(ctx context.Context, id, rev string, p Proposal, draft bo
 			return ErrRedacted
 		}
 		previous := n
+		n.RecheckReason, n.RecheckResult = "", ""
+		if recheck != nil {
+			s.fresh(ctx, &previous)
+			if previous.reviewAction() == "sync_source" || (previous.Freshness != "current" && !previous.referenceEligible()) {
+				return ErrConflict
+			}
+			p, e = applyRecheck(previous, p.Content, *recheck)
+			if e != nil {
+				return e
+			}
+			n.RecheckReason = recheck.Reason
+			n.RecheckResult = "confirmed"
+			if bodyKey(previous.Content) != bodyKey(p.Content) {
+				n.RecheckResult = "corrected"
+			}
+		}
 		if !draft {
 			n.Base = n.Revision
 		}
@@ -155,7 +210,7 @@ func (s *Store) revise(ctx context.Context, id, rev string, p Proposal, draft bo
 			return e
 		}
 		conflict := false
-		if policy.Mode == "smart" && !draft && equivalent(previous.Proposal, p) {
+		if policy.Mode == "smart" && !draft && recheck == nil && equivalent(previous.Proposal, p) {
 			out = previous
 			out.Action = "duplicate"
 			return nil

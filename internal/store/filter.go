@@ -21,13 +21,14 @@ type NoteFilter struct {
 	Tags, Files              []string
 	Type, Task, Commit, Lang string
 	Stale, CurrentOnly       bool
+	referenceOnly            bool
 }
 
 func (f NoteFilter) Match(n Note) bool {
 	if f.Owner != "" && f.Owner != "all" && f.Owner != n.Owner && !(f.IncludeUnassigned && f.Owner == OwnerUser && n.Owner == OwnerUnknown) {
 		return false
 	}
-	if f.CurrentOnly && n.Freshness != "current" {
+	if f.CurrentOnly && n.Freshness != "current" || f.referenceOnly && !n.referenceEligible() {
 		return false
 	}
 	if f.Type != "" && f.Type != n.Type || f.Task != "" && f.Task != n.Task || !strings.HasPrefix(n.Commit, f.Commit) || f.Stale && n.Freshness == "current" {

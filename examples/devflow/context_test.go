@@ -137,3 +137,38 @@ func TestTaskMemory(t *testing.T) {
 		t.Fatal(r, e)
 	}
 }
+
+func TestTaskMemoryFinishWithReviews(t *testing.T) {
+	ctx := t.Context()
+	task := TaskMemory{Home: t.TempDir(), Spaces: []string{"web"}, TaskID: "T42"}
+	db, err := store.Open(ctx, store.Options{Home: task.Home, Spaces: task.Spaces}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err = db.UpdateConfig(ctx, "review.mode", "auto"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.ProposeAgent(ctx, store.Proposal{Owner: store.OwnerAgent, Task: task.TaskID, Content: "# Old query plan", ReviewAfter: "2000-01-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start, err := task.Start(ctx)
+	if err != nil || len(start.ReferenceCandidates) != 1 {
+		t.Fatal(start, err)
+	}
+	ref := start.ReferenceCandidates[0].ReviewTarget()
+	none, statuses, err := task.FinishWithReviews(ctx, []store.ReviewTarget{ref}, "", "")
+	if err != nil || none.ID != "" || len(statuses) != 1 || statuses[0].Status != "needs_review" {
+		t.Fatal(none, statuses, err)
+	}
+	if _, err = db.DeferRecheck(ctx, ref, "inconclusive"); err != nil {
+		t.Fatal(err)
+	}
+	other := ref
+	other.Source = "space=other"
+	saved, statuses, err := task.FinishWithReviews(ctx, []store.ReviewTarget{ref, other}, "web", "# Independent finding")
+	if err != nil || saved.ID == "" || len(statuses) != 2 || statuses[0].Status != "deferred" || statuses[1].Status != "unavailable" {
+		t.Fatal(saved, statuses, err)
+	}
+}

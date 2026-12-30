@@ -102,12 +102,18 @@ func (n *Note) setStatus(status string) {
 }
 
 type Note struct {
+	EvidenceState  string `yaml:"-" json:"evidence_state,omitempty"`
+	EvidenceReason string `yaml:"-" json:"evidence_reason,omitempty"`
+	// Part of the reviewed revision, never copied to an unrelated edit.
+	RecheckResult      string          `yaml:"recheck_result,omitempty" json:"recheck_result,omitempty"`
+	RecheckReason      string          `yaml:"recheck_reason,omitempty" json:"-"`
 	SpaceReason        string          `yaml:"-" json:"space_reason,omitempty"`
 	VerificationReason string          `yaml:"-" json:"verification_reason,omitempty"`
 	Issues             []string        `yaml:"-" json:"issues,omitempty"`
 	Conflicts          []string        `yaml:"-" json:"conflicts,omitempty"`
 	SupersededBy       string          `yaml:"-" json:"superseded_by,omitempty"`
 	NextReview         string          `yaml:"-" json:"next_review,omitempty"`
+	VerificationSource string          `yaml:"-" json:"verification_source,omitempty"`
 	VerifiedAt         string          `yaml:"-" json:"verified_at,omitempty"`
 	Sensitivity        *privacy.Report `yaml:"-" json:"sensitivity,omitempty"`
 	Redacted           bool            `yaml:"-" json:"redacted,omitempty"`

@@ -124,6 +124,8 @@ dk
 
 直接运行 `dk` 打开 TUI。默认在全部活动空间浏览我的知识，保留归属未确认的记录。`/` 本地搜索，↑↓ 选择，Enter 阅读，Esc 逐层返回。`p` 选空间，`o` 切换归属，`n` 新增，`e` 编辑。Tab 切换审核，`A` 查看归档，u 更新索引，`?` 查看快捷键，`:` 打开命令菜单，`q` 退出。详见[终端操作](docs/cli.md#dk)。
 
+其他 `dk` 进程或 MCP 更新知识后，TUI 会自动刷新。按 Ctrl+R 可立即刷新。
+
 **在 TUI 中删除文章**　选中文章，按 `a`，输入 `yes` 回车归档。按 `A` 打开归档列表，选中文章后按 `Enter` 查看详情。按大写 `D` 核对影响，输入 `yes` 回车永久删除，或按 `Esc` 取消。永久删除不可撤销。
 
 列表首行显示文章标题，下一行标明空间和归属。切换空间、归属、审核或归档后，直接按 ↑↓ 选择文章，预览随之更新。按 `p` 可用 ↑↓ 预览各空间的文章列表，按 Enter 切换，Esc 取消。80 列及以上左右并排，窄屏上下排列。本地搜索支持拼写纠正，“如何使用”类问题优先显示入门章节。`--exact` 跳过改写，`--no-color` 关闭高亮。`dk search` 现在默认使用 `search.mode`。旧版仅在指定 `--use-policy` 时生效。升级后，已有非关键词模式配置在开启远程服务时可能外发查询。需要离线的脚本请显式加 `--keyword`。
@@ -178,7 +180,11 @@ dk config remote.enabled
 | `dk search SQLite --default --personal` | 默认库和私人库 |
 | `dk search SQLite --global --personal` | 全局范围加私人库 |
 
-**知识归属与项目绑定**　`default` 是唯一通用空间。`dk ls`、`dk search` 默认显示我的知识及归属未确认的旧记录。`--owner user` 只看我的，`--owner agent` 只看 Agent 的，`--owner all` 查看全部。检索空间仍覆盖通用空间和全部活动项目。项目绑定只影响新增。
+**知识归属与项目绑定**　项目中发现的根因、修复和约束优先存入项目空间，即使可以独立复现。仅明确独立于项目的通用知识和偏好存入 `default`。未绑定时 Agent 先查活动及归档空间，主动询问是否使用、创建或绑定对应空间。目标未确认时暂停写入，禁止回退到 `default`。
+
+`dk ls`、`dk search` 默认显示我的知识及归属未确认的旧记录。`--owner user` 只看我的，`--owner agent` 只看 Agent 的，`--owner all` 查看全部。检索空间仍覆盖通用空间和全部活动项目。项目绑定用于选择新增目标，也用于匹配本地 Git 证据，不限制检索范围。
+
+如需跨目录核验 Git 证据，在已绑定的仓库运行 `dk space repo remember`。仓库路径仅保存在本机，不进入备份或 MCP 响应。在该仓库运行 `dk space repo forget` 可清除记录，保留绑定。
 
 ```bash
 dk space create web                  # 尚无该项目空间时由用户创建
@@ -352,11 +358,15 @@ dk search "SQLite" --default --rerank --limit 5 --json
 
 编辑器取自 EDITOR，默认 vi。new 和 edit 可用 `--file PATH` 或 `--file -` 输入正文。每篇笔记只能有一份待处理修订，审核前原版继续可读。归档前需解决待审修订。旧版非交互删除和恢复对应现在的归档和取消归档，均须传 `--yes --revision REV`。
 
-**v1.4.0 知识管理**　运行 `dk issue list -s web` 查看待复核项。冲突、被替代和失效的文档仍可搜索，自动上下文会跳过。用 `dk supersede OLD NEW` 指定替代关系，用 `dk verify ID --review-after YYYY-MM-DD --reason TEXT` 记录复核。执行 `dk sync` 更新已跟踪的来源状态。只有已归档文档可永久删除。先用 `dk delete ID --dry-run` 预览，再运行 `dk delete ID` 并在终端输入完整 ID。外部文件和备份保留。详见 [CLI 手册](docs/cli.md#dk-archive)。
+**v1.4.0 知识管理**　运行 `dk issue list -s web` 查看待复核项。冲突、被替代和失效的文档仍可搜索，不会进入可引用正文。用 `dk supersede OLD NEW` 指定替代关系，用 `dk verify ID --review-after YYYY-MM-DD --reason TEXT` 记录复核。执行 `dk sync` 更新已跟踪的来源状态。只有已归档文档可永久删除。先用 `dk delete ID --dry-run` 预览，再运行 `dk delete ID` 并在终端输入完整 ID。外部文件和备份保留。详见 [CLI 手册](docs/cli.md#dk-archive)。
 
 MCP 用 `propose_knowledge` 提交新知识，用 `propose_update` 修订已有知识。只读连接隐藏这两个工具。从 v1.3.0 升级的客户端请改从 `structuredContent.items` 读取 MCP 列表和搜索结果。
 
-项目笔记可用 `--commit SHA --files path1,path2` 记录基准，用 `--review-after YYYY-MM-DD` 设置复核日期。到期、文件变更或无法核实时可搜索，自动构建上下文时跳过。日期按 UTC 计算，Git 检测只比较已提交内容。
+项目笔记可用 `--commit SHA --files path1,path2` 记录基准，用 `--review-after YYYY-MM-DD` 设置复核日期。日期按 UTC 计算，Git 检测只比较已提交内容。
+
+**按需复核记忆**　运行 `dk context "支付回调" --json`，`sources` 只列当前可引用的知识。到期、文件变化或暂时无法核对 Git 证据的相关笔记会单列在 `reference_candidates`，使用前要核对最新代码。只要当前结论可加 `--current-only`。复核 Agent 笔记后，通过 [propose_update](docs/agents.md#按需复核记忆) 提交完整正文、验证依据和下次复核日期。发布后重新验证引用。
+
+MCP 提示 Agent 主动核对与任务直接相关的线索，并在任务结束前调用 `check_task_reviews`。检查由客户端发起。证据不足时用 `defer_recheck` 记录原因，保持原有效期。用 `dk history ID -s web --rechecks` 查看本地复核记录。
 
 ## 数据与权限
 

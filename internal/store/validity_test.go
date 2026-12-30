@@ -154,7 +154,7 @@ func TestKnowledgeVerifyRevision(t *testing.T) {
 	must(t, s.Verify(ctx, n, "2099-01-01", "synthetic evidence"))
 	a, e := s.Get(ctx, n.ID, "")
 	must(t, e)
-	if a.Freshness != "current" || a.VerifiedAt == "" || a.NextReview != "2099-01-01" || a.ReviewAfter != "2000-01-01" {
+	if a.Freshness != "current" || a.VerifiedAt == "" || a.VerificationSource != "local" || a.NextReview != "2099-01-01" || a.ReviewAfter != "2000-01-01" {
 		t.Fatal(a)
 	}
 	a.Content = "changed"

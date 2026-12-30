@@ -41,6 +41,10 @@ func projectNote(n Note, cache *privacy.Cache) (Note, privacy.Report) {
 	n.Commit = clean("commit", n.Commit)
 	n.Source = clean("source", n.Source)
 	n.Reason = clean("rejection", n.Reason)
+	if n.RecheckReason != "" {
+		clean("recheck_reason", n.RecheckReason)
+		n.RecheckReason = ""
+	}
 	n.Tags = slices.Clone(n.Tags)
 	n.Files = slices.Clone(n.Files)
 	for i, t := range n.Tags {

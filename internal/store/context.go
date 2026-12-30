@@ -6,7 +6,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -32,15 +31,17 @@ type Citation struct {
 	Source   string `json:"source"`
 }
 type ContextResult struct {
-	Excluded        map[string]int `json:"excluded,omitempty"`
-	Redacted        bool           `json:"redacted,omitempty"`
-	Decision        *Decision      `json:"decision,omitempty"`
-	Mode            string         `json:"mode,omitempty"`
-	Warnings        []string       `json:"warnings,omitempty"`
-	Sources         []Citation     `json:"sources,omitempty"`
-	EstimatedTokens int            `json:"estimated_tokens"`
-	Markdown        string         `json:"markdown"`
-	Truncated       bool           `json:"truncated"`
+	ReferenceCandidates []ReferenceCandidate `json:"reference_candidates,omitempty"`
+	ReferenceTokens     int                  `json:"reference_estimated_tokens,omitempty"`
+	Excluded            map[string]int       `json:"excluded,omitempty"`
+	Redacted            bool                 `json:"redacted,omitempty"`
+	Decision            *Decision            `json:"decision,omitempty"`
+	Mode                string               `json:"mode,omitempty"`
+	Warnings            []string             `json:"warnings,omitempty"`
+	Sources             []Citation           `json:"sources,omitempty"`
+	EstimatedTokens     int                  `json:"estimated_tokens"`
+	Markdown            string               `json:"markdown"`
+	Truncated           bool                 `json:"truncated"`
 }
 
 func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResult, error) {
@@ -71,6 +72,7 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 		o.Budget = s.Config.Budget
 	}
 	// Filter before ranking and truncation, including vector candidates.
+	allowReferences := !o.Filter.CurrentOnly
 	eligibility := o.Filter
 	eligibility.CurrentOnly = false
 	o.Filter.CurrentOnly = true
@@ -79,7 +81,7 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 		return ContextResult{}, e
 	}
 	all := raw[:0]
-	var notes []Note
+	var notes, references []Note
 	seen := map[string]bool{}
 	add := func(n Note) {
 		if !seen[n.identity()] && n.Freshness == "current" {
@@ -99,7 +101,15 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 		if !ok {
 			continue
 		}
+		for file := range hints {
+			if slices.Contains(safe.Files, file) && slices.Contains(n.Files, file) {
+				overlap[n.identity()]++
+			}
+		}
 		if n.Freshness != "current" {
+			if allowReferences && n.referenceEligible() {
+				references = append(references, safe)
+			}
 			if result.Excluded == nil {
 				result.Excluded = map[string]int{}
 			}
@@ -109,11 +119,6 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 			continue
 		}
 		all = append(all, safe)
-		for file := range hints {
-			if slices.Contains(safe.Files, file) && slices.Contains(n.Files, file) {
-				overlap[n.identity()]++
-			}
-		}
 	}
 	sort.SliceStable(all, func(i, j int) bool {
 		a, b := all[i], all[j]
@@ -174,6 +179,9 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 			add(n)
 		}
 	}
+	if err := s.references(ctx, &result, o, references, overlap); err != nil {
+		return ContextResult{}, err
+	}
 	var b strings.Builder
 	units := 0
 	for _, n := range notes {
@@ -203,10 +211,7 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 		heading := fmt.Sprintf("## %s [%s]%s\n", n.Title, n.ID, source)
 		start := b.Len()
 		for _, r := range heading + n.Content + "\n\n" {
-			cost := 4
-			if r < 128 && (unicode.IsLetter(r) || unicode.IsSpace(r) || unicode.IsDigit(r)) {
-				cost = 1
-			}
+			cost := tokenUnits(r)
 			if o.Budget == 0 || o.Tokens > 0 && (units+cost+3)/4 > o.Tokens {
 				result.EstimatedTokens, result.Markdown, result.Truncated = (units+3)/4, b.String(), true
 				return result, nil

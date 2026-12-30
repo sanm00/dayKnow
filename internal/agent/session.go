@@ -21,9 +21,10 @@ type handler func(context.Context, *dk.Client, request) (any, error)
 
 type session struct {
 	Permissions
-	fixed *dk.Client
-	hub   *dk.Hub
-	srv   *server.MCPServer
+	reviews reviewCache
+	fixed   *dk.Client
+	hub     *dk.Hub
+	srv     *server.MCPServer
 }
 
 func Serve(ctx context.Context, opts dk.Options, permissions Permissions) error {
@@ -55,11 +56,12 @@ func Serve(ctx context.Context, opts dk.Options, permissions Permissions) error 
 		s.registerSpaces()
 	}
 	s.registerTools()
+	s.registerReviews()
 	return server.NewStdioServer(s.srv).Listen(ctx, os.Stdin, os.Stdout)
 }
 
 func (s *session) add(name, desc string, fn handler, opts ...mcp.ToolOption) {
-	write := name == "propose_knowledge" || name == "propose_update"
+	write := name == "propose_knowledge" || name == "propose_update" || name == "defer_recheck"
 	if s.Hub {
 		fields := []mcp.PropertyOption{mcp.Description("Exact space selector from list_spaces. Omit for merged reads.")}
 		if write {
@@ -106,7 +108,7 @@ func (s *session) register(name, desc string, fn func(context.Context, request) 
 	// MCP structuredContent is a record, even for empty collections.
 	schema := `{"type":"object","additionalProperties":true}`
 	switch name {
-	case "list_spaces", "list_knowledge", "search_knowledge":
+	case "list_spaces", "list_knowledge", "search_knowledge", "check_task_reviews":
 		schema = `{"type":"object","required":["items"],"properties":{"items":{"type":"array","items":{"type":"object"}}},"additionalProperties":true}`
 	}
 	tool := mcp.NewTool(name, append(opts, mcp.WithDescription(desc), mcp.WithRawOutputSchema([]byte(schema)))...)

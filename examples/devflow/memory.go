@@ -57,3 +57,33 @@ func (m TaskMemory) Finish(ctx context.Context, destination, markdown string) (d
 	defer c.Close()
 	return c.ProposeTask(ctx, dk.Proposal{Task: m.TaskID, Files: m.Files, Content: markdown, Type: "solution"})
 }
+
+// FinishWithReviews checks only the leads selected by this task. Pass an
+// empty destination and body to finish without submitting a new finding.
+// An unavailable review never suppresses an independent submission.
+func (m TaskMemory) FinishWithReviews(ctx context.Context, refs []dk.ReviewTarget, destination, markdown string) (dk.Note, []dk.ReviewStatus, error) {
+	if !m.valid() {
+		return dk.Note{}, nil, dk.ErrInvalid
+	}
+	var statuses []dk.ReviewStatus
+	if len(refs) != 0 {
+		c, err := dk.Open(ctx, dk.Options{Home: m.Home, Spaces: m.Spaces})
+		if err == nil {
+			defer c.Close()
+		}
+		for _, ref := range refs {
+			status := dk.ReviewStatus{ReviewID: ref.ReviewID, Status: "unavailable"}
+			if err == nil {
+				if checked, e := c.CheckReview(ctx, ref); e == nil {
+					status = checked
+				}
+			}
+			statuses = append(statuses, status)
+		}
+	}
+	if destination == "" && markdown == "" {
+		return dk.Note{}, statuses, ctx.Err()
+	}
+	n, err := m.Finish(ctx, destination, markdown)
+	return n, statuses, err
+}

@@ -40,7 +40,7 @@ claude mcp add --transport stdio --scope local dayknow -- dk mcp --space web
 
 ### 检查工具与权限
 
-保存后重启客户端并按提示授权。检查工具列表是否包含 `get_context` 和 `search_knowledge`。允许提交时还应有 `propose_knowledge` 和 `propose_update`。服务只接受协议消息，在终端直接输入自然语言会触发解析错误。
+保存后重启客户端并按提示授权。检查工具列表是否包含 `get_context`、`search_knowledge` 和 `check_task_reviews`。允许提交时还应有 `propose_knowledge`、`propose_update` 和 `defer_recheck`。服务只接受协议消息，在终端直接输入自然语言会触发解析错误。
 
 升级时请先停用 v1.2.0 使用 `--personal --allow-personal` 的私人连接。v1.3.0 拒绝这些参数。直接去掉参数将变成完整统一知识中心，权限范围会扩大。
 
@@ -73,8 +73,10 @@ args = ["mcp"]
 只需查询用 `--read-only`。允许提交知识但禁止管理空间用 `--no-space-management`。详见[启动权限表](cli.md#dk-mcp)。
 
 1. `list_spaces` 返回 `space`、引用位置 `source` 和 `writable`。默认库的选择值是 `default`，引用位置为 `global`。命名空间通常直接使用名称。重名或保留名称要照抄返回的 `space`。
-2. 其余五个查询工具可省略 `space` 合并读取，也可指定一个空间。调用 `get_knowledge` 核验引用时传原始 ID、revision 和 source。相同正文在不同空间保留各自的来源。
-3. 在可写连接中，明确通用的内容选 `default`。项目内容在当前工作区用与 MCP 相同的程序和库运行 `dk status --project --json`。将 `data.key` 作为 `project` 传给 `list_spaces`。核实 `suggested_space` 对应可写项。调用 `propose_knowledge` 时传回 `project`、准确的 `space` 和该项的 `revision`（参数名为 `space_revision`）。没有绑定时只能用用户已确认的映射，否则先问。禁止从服务进程启动目录推断项目。创建空间前先询问。
+2. 五个知识查询工具可省略 `space` 合并读取，也可指定一个空间。调用 `get_knowledge` 核验引用时传原始 ID、revision 和 source。相同正文在不同空间保留各自的来源。
+3. 优先采用用户明确指定且获准的目标，项目私有资料不得跨空间。指定一次写入目标不等于授权长期绑定。先看发现来自哪个任务、要解决哪个项目的问题。项目开发、排障、评审或验证中发现的根因、修复和约束优先存入该项目，保留触发条件、项目影响和验证依据。即使底层原理通用、可独立复现或已在别处验证，也不因此改投或另存一份到 `default`。仅将明确独立于具体项目的跨项目知识和通用偏好存入 `default`。
+
+   自动选择项目时，在当前任务工作区用与 MCP 相同的程序和库运行 `dk status --project --json`，将 `data.key` 作为 `project` 传给 `list_spaces`，按 `suggested_space` 匹配 `items` 中的可写项。禁止传路径或沿用上次项目。禁止从服务进程启动目录推断项目。项目未绑定时暂停自动写入。同名只算候选，先查活动空间，询问是否使用已有空间及是否绑定。无匹配时用 `list_spaces(archived=true)` 核查归档，若有匹配则询问是否恢复，否则建议空间名并询问是否创建及绑定。创建、恢复和绑定均须事先获用户确认。无法核实归档时不得新建。工作区不明、映射冲突或不可写时说明原因并暂停该笔写入，禁止回退到 `default`。创建空间不会自动绑定。经授权在目标项目中用 `dk space bind NAME` 绑定后，重查项目状态和空间列表，核实可写目标及最新版本再提交。自动选项目时向 `propose_knowledge` 传入 `project`、准确的 `space` 和对应项的 `revision`（参数 `space_revision`）。
 
    新增时显式传入归属。Agent 自动保存经过验证、可复用的知识时用 `owner=agent`，用户明确要求保存或记住时用 `owner=user`。先跨空间查重，再核实目标空间，仅同空间同归属可复用。修订保留原空间和归属。`list_knowledge`、`search_knowledge` 和 `get_context` 接受 `owner`，可选 `user`、`agent` 或 `all`（默认）。
 4. `propose_knowledge` 和 `propose_update` 都要求 `space`，后者还要原 ID、当前 revision 和完整正文。示例参数为 `{"space":"web","owner":"agent","content":"# 缓存策略\n配置更新后清理旧缓存。"}`。发生冲突时重新获取空间和引用，禁止覆盖其他项目。审核与已授权的自动向量化策略继续生效。
@@ -93,7 +95,7 @@ MCP 默认仅本地检索。只有用户允许外发任务查询时，才用 `dk
 
 配置 `agent.retrieval=smart` 后，在 `search_knowledge` 或 `get_context` 中传 `use_policy=true` 即可使用 Smart。服务未带 `--allow-hybrid` 启动时只在本地搜索。重排还需 `--allow-rerank`。执行 Smart 查询后响应中包含 `decision`。
 
-v1.4.0 所有 MCP 工具的成功结果均声明对象输出。对 `list_spaces`、`list_knowledge` 和 `search_knowledge`，从 `structuredContent.items` 读取列表，空列表返回 `{"items":[]}`。搜索还提供 `mode`，可能附带 `warnings` 和 Smart 的 `decision`。原来直接读取 v1.3.0 数组的客户端需迁移。引用搜索命中前检查 `issues`、`conflicts` 和 `superseded_by`。`get_context` 自动排除非当前文档，`excluded` 按原因统计整个筛选范围。
+v1.4.0 所有 MCP 工具的成功结果均声明对象输出。对 `list_spaces`、`list_knowledge` 和 `search_knowledge`，从 `structuredContent.items` 读取列表，空列表返回 `{"items":[]}`。搜索还提供 `mode`，可能附带 `warnings` 和 Smart 的 `decision`。原来直接读取 v1.3.0 数组的客户端需迁移。引用搜索命中前检查 `issues`、`conflicts` 和 `superseded_by`。`get_context` 从可引用正文中排除非当前文档，`excluded` 按原因统计整个筛选范围。
 
 SDK 可调用 `Client.Hybrid` 或使用以下上下文选项。
 
@@ -103,6 +105,15 @@ brief, err := client.BuildContext(ctx, dk.ContextOptions{
     Hybrid: true, Rerank: false,
 })
 ```
+
+## 按需复核记忆
+
+1. `reference_candidates` 仅作历史线索。本地检索可返回到期、代码或同步来源变化、Git 证据暂时不可用的笔记。冲突、已被替代、跟踪来源缺失、路径非法或管理数据损坏的笔记仍会排除。传 `current_only=true` 关闭历史参考。
+2. 主动核对直接相关的线索，用原空间和 ID 调用 `get_knowledge`（固定连接只传 ID），确认返回的版本与候选一致。检查最新代码、测试或源文件。无法确认时保持原样。
+3. 对未脱敏的 Agent 笔记，调用 `propose_update`，传线索的 `review_id`、原空间、ID、当前版本、完整 `content`、非空的 `verification_reason` 和未来的 UTC 日期 `review_after`（YYYY-MM-DD）。结论仍成立时保留正文，部分变化时修正正文。代码变化后同步更新 `commit` 和 `files`，省略时保留原值。同步来源变化需先处理同步。用户笔记可由用户运行 `dk verify` 复核。
+4. 修订沿用审核策略，待审期间保留已发布版本，冲突时重读。发布后重新获取上下文并用 `get_knowledge(id, revision, source)` 校验新引用。仅凭发布成功无法确认有效性。
+5. `verify_evidence` 线索核实受阻时，用 `defer_recheck` 记录一次。传 `review_id`、统一入口的原 `space` 和一个 `reason`，可选 `insufficient_evidence`、`repository_unavailable`、`source_unavailable`、`tests_unavailable`、`inconclusive`。用户要求不保存时跳过写入。`manual_only`、`read_only` 和 `sync_source` 均跳过自动写入。
+6. 任务结束前调用 `check_task_reviews`，仅传本次直接相关的 1–32 个 `review_ids`，没有则跳过。每条连接保留最近 256 个标识。优先处理 `needs_review`。`unresolved` 还包括暂缓、待审、版本变化和不可用项。版本变化时重读，待审时勿重复提交。说明影响结论的缺口，继续完成主任务。该只读检查由客户端发起，不能代替引用核验。
 
 ## Agent 检索偏好
 

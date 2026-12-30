@@ -59,7 +59,7 @@ func (s *Store) ChangeHubSpace(ctx context.Context, action, space, revision, nex
 
 // A lost catalog must not let create_space adopt old notes or outbound grants.
 func (s *Store) checkUnusedOwner(key string) error {
-	for _, dir := range []string{"notes", "drafts", "approvals", "deleting", archiveDir, "grants", "imports", "sync", "history"} {
+	for _, dir := range []string{"notes", "drafts", "approvals", "deleting", archiveDir, "grants", "imports", "sync", "rechecks", "history"} {
 		_, err := os.Lstat(filepath.Join(s.home, dir, key))
 		if err == nil {
 			return fmt.Errorf("%w: unregistered data requires CLI review", ErrConflict)

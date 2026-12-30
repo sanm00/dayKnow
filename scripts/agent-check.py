@@ -12,8 +12,8 @@ from contextlib import contextmanager
 
 ROOT = Path(__file__).resolve().parents[1]
 DK = str(ROOT / "bin/dk")
-READ_TOOLS = {"get_context", "search_knowledge", "get_links", "get_knowledge", "list_knowledge"}
-WRITE_TOOLS = {"propose_knowledge", "propose_update"}
+READ_TOOLS = {"check_task_reviews", "get_context", "search_knowledge", "get_links", "get_knowledge", "list_knowledge"}
+WRITE_TOOLS = {"propose_knowledge", "propose_update", "defer_recheck"}
 SPACE_TOOLS = {"create_space", "rename_space", "archive_space", "restore_space"}
 
 
@@ -426,6 +426,109 @@ def privacy_corpus():
     print(f"MCP privacy corpus passed for {len(cases)} cases, fixed and hub reads")
 
 
+def memory_recheck():
+    space = "recheck-fixture"
+    run(DK, "space", "create", space)
+    run(DK, "config", "review.mode", "smart")
+    with session(DK, "mcp") as client:
+        def denied(name, **args):
+            assert rpc(client, "tools/call", dict(name=name, arguments=args)).get("isError")
+
+        body = "# RecallFixture\nHistorical test solution"
+        old = call(client, "propose_knowledge", space=space, owner="agent", content=body,
+                   review_after="2000-01-01", files=["demo.go"])
+        query = dict(space=space, query="RecallFixture")
+        brief = call(client, "get_context", **query)
+        assert not brief.get("sources") and not brief["markdown"]
+        lead, = brief["reference_candidates"]
+        assert lead["id"] == old["id"] and lead["requires_verification"] and lead["space"] == space
+        assert "check_task_reviews" in client.guidance and "defer_recheck" in client.guidance
+        assert "check_task_reviews" in brief["task_end_check"]
+        assert lead["review_action"] == "verify_evidence"
+        key = lead["review_id"]
+        def check(connection, *keys):
+            return call(connection, "check_task_reviews", review_ids=list(keys))
+        result = check(client, key, key)
+        assert result["needs_review"] == 1 and len(result["items"]) == 1
+        assert result["items"][0]["status"] == "needs_review"
+        assert body not in json.dumps(result)
+        for invalid in ([], [123], "bad", [key]*33, ["invalid"]):
+            denied("check_task_reviews", review_ids=invalid)
+        other = call(client, "get_context", **query)["reference_candidates"][0]["review_id"]
+        assert key != other
+        with session(DK, "mcp", "--read-only") as reader:
+            assert check(reader, key)["items"][0]["status"] == "unavailable"
+            ro, = call(reader, "get_context", **query)["reference_candidates"]
+            assert ro["review_action"] == "read_only"
+            assert check(reader, ro["review_id"])["items"][0]["status"] == "read_only"
+            assert "defer_recheck" not in reader.guidance
+        defer = dict(space=space, review_id=other, reason="tests_unavailable")
+        for invalid in (dict(defer, space="default"), dict(defer, reason="arbitrary free text"),
+                        dict(defer, review_id="0"*32), dict(defer, space_revision="0"*64)):
+            denied("defer_recheck", **invalid)
+        deferred = call(client, "defer_recheck", **defer)
+        assert deferred["status"] == "deferred" and deferred["at"]
+        assert call(client, "defer_recheck", **defer) == deferred
+        assert check(client, other)["items"] == [deferred]
+        assert check(client, key)["needs_review"] == 1
+        assert lead["issues"] == ["due"] and 0 < brief["reference_estimated_tokens"] <= 160
+        assert not call(client, "get_context", current_only=True, **query).get("reference_candidates")
+        assert not json.loads(run(DK, "context", "RecallFixture", "-s", space, "--current-only", "--json"))["data"].get("reference_candidates")
+        denied("get_context", current_only="true", **query)
+        edit = dict(space=space, id=lead["id"], revision=lead["revision"])
+        denied("get_knowledge", **edit, source=lead["source"])
+        original = call(client, "get_knowledge", space=space, id=lead["id"])
+        assert original["revision"] == lead["revision"]
+        review = dict(edit, review_id=key, content=original["content"], verification_reason="checked local fixture",
+                      review_after="2099-01-01", files=["new.go"])
+        for bad in (dict(review, review_id="0"*32), dict(review, verification_reason=""), dict(review, review_after="2000-01-01"),
+                    dict(review, files=[]), dict(review, commit="HEAD"), dict(review, files=["../a"])):
+            denied("propose_update", **bad)
+        updated = call(client, "propose_update", **review)
+        assert updated["status"] == "published" and updated["action"] == "updated"
+        assert updated["id"] == lead["id"] and updated["base_revision"] == lead["revision"]
+        assert updated["recheck_result"] == "confirmed" and updated["verification_source"] == "agent"
+        checked = check(client, key)
+        assert checked["needs_review"] == 0 and checked["items"][0]["status"] == "confirmed"
+        assert checked["unresolved"] == 0
+        changed = check(client, other)
+        assert changed["unresolved"] == 1 and changed["items"][0]["status"] == "revision_changed"
+        assert "checked local fixture" not in json.dumps(checked)
+        history = json.loads(run(DK, "history", old["id"], "-s", space, "--rechecks", "--json"))["data"]
+        assert [a["result"] for a in history] == ["confirmed", "deferred"]
+        assert history[1]["reason"] == "tests_unavailable" and history[0]["reason"] == "checked local fixture"
+        denied("defer_recheck", **defer)
+        assert updated["verified_at"] and updated["next_review"] == review["review_after"]
+        assert updated["files"] == ["new.go"] and updated["freshness"] == "current"
+        assert review["verification_reason"] not in json.dumps(updated)
+        denied("propose_update", **review)
+        brief = call(client, "get_context", **query)
+        assert not brief.get("reference_candidates")
+        ref, = brief["sources"]
+        assert call(client, "get_knowledge", **ref)["revision"] == updated["revision"]
+        assert "review_id" not in json.dumps(brief) and "task_end_check" not in brief
+        user = call(client, "propose_knowledge", space=space, owner="user",
+                    content="# UserRecheckFixture", review_after="2000-01-01")
+        item, = call(client, "get_context", space=space, query="UserRecheckFixture")["reference_candidates"]
+        assert item["review_action"] == "manual_only"
+        denied("defer_recheck", **dict(defer, review_id=item["review_id"]))
+        denied("propose_update", **dict(review, review_id=item["review_id"], id=user["id"], revision=user["revision"]))
+        pending = call(client, "propose_knowledge", space=space, owner="agent",
+                       content="# ManualRecheckFixture", review_after="2000-01-01")
+        run(DK, "config", "review.mode", "manual")
+        with session(DK, "mcp", "--space", space) as fixed:
+            item, = call(fixed, "get_context", query="ManualRecheckFixture")["reference_candidates"]
+            update = dict(review, id=pending["id"], revision=pending["revision"],
+                          review_id=item["review_id"], content="# ManualRecheckFixture\ncorrected")
+            del update["space"]
+            draft = call(fixed, "propose_update", **update)
+            assert draft["status"] == "draft"
+            assert check(fixed, item["review_id"])["items"][0]["status"] == "pending_review"
+            assert call(fixed, "get_knowledge", id=pending["id"])["revision"] == pending["revision"]
+        run(DK, "config", "review.mode", "smart")
+    print("Historical recall, task checks, isolated deferrals and strict citation checks passed")
+
+
 def management_workflow():
     run(DK, "config", "review.mode", "auto")
     run(DK, "space", "create", "policy-fixture")
@@ -635,5 +738,6 @@ if __name__ == "__main__":
         privacy_workflow()
         privacy_corpus()
         management_workflow()
+        memory_recheck()
         project_workflow()
         clients(args.clients)

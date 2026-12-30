@@ -73,7 +73,7 @@ func (c *cli) showNote(n store.Note) error {
 	}
 	if c.meta {
 		if n.VerifiedAt != "" {
-			fmt.Printf("复核 %s · %s · %s\n", safe(n.VerifiedAt), safe(n.NextReview), safe(n.VerificationReason))
+			fmt.Printf("复核 %s · %s · %s · %s\n", safe(n.VerificationSource), safe(n.VerifiedAt), safe(n.NextReview), safe(n.VerificationReason))
 		}
 		fmt.Printf("版本 %s · %s · %s · %s\n", n.Revision, safe(n.Type), safe(n.Freshness), safe(strings.Join(n.Tags, ", ")))
 		return nil
