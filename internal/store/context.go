@@ -128,6 +128,9 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 		if x, y := overlap[a.identity()], overlap[b.identity()]; x != y {
 			return x > y
 		}
+		if (a.Applicability == "exact") != (b.Applicability == "exact") {
+			return a.Applicability == "exact"
+		}
 		if o.Filter.Task != "" {
 			return a.Updated > b.Updated
 		}
@@ -178,6 +181,15 @@ func (s *Store) BuildContext(ctx context.Context, o ContextOptions) (ContextResu
 			}
 			add(n)
 		}
+	}
+	// Only suppress a version-only lead when this query actually retrieved
+	// a usable sibling. Explicit historical queries and overdue reviews remain.
+	if len(references) > 0 {
+		references = slices.DeleteFunc(references, func(old Note) bool {
+			return old.Validity == "current" && old.Applicability == "changed" && slices.ContainsFunc(notes, func(current Note) bool {
+				return old.versionSibling(current)
+			})
+		})
 	}
 	if err := s.references(ctx, &result, o, references, overlap); err != nil {
 		return ContextResult{}, err

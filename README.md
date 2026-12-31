@@ -156,7 +156,7 @@ dk config search.synonyms '[]'
 
 ### 查看状态和配置
 
-`dk status` 汇总全局与未归档项目。`dk stats` 保留分空间明细。`dk doctor` 默认在本地核对配置、SQLite 和默认库全文索引，检查项目可加 `-space web`。配置更新会重写 YAML，密钥只放在环境变量中。
+`dk status` 汇总全局与未归档项目。`dk stats` 保留分空间明细。`dk doctor` 默认在本地核对配置、SQLite 和默认库全文索引，检查项目可加 `-space web`。配置更新会重写 YAML。用 `dk auth login` 单独保存密钥，或通过环境变量提供。
 
 ```sh
 dk status
@@ -197,6 +197,8 @@ dk list -s web --owner all
 ```
 
 `new`（别名 `create`）和 `add` 未指定空间且找不到绑定时，交互终端提示选择，非交互返回 `space_required`。原先依赖默认写入的脚本请显式传 `--default`。Agent 自动保存经过验证、可复用的知识时用 `owner=agent`，用户明确要求保存或记住时用 `owner=user`。详见[项目识别和归属](docs/knowledge-ownership.md)。
+
+**Agent 自动新增必须评估价值。** 写明未来的复用场景、会改变的决策和文档没有覆盖的经验。调用 `propose_knowledge` 时必传 `value_assessment`。缺少评估会报错，低价值内容返回 `skipped`，不创建草稿。用户明确要求保存、修订和复核无需评估。详见[自动保存的价值判断](docs/agents.md#自动保存的价值判断)。
 
 ```sh
 dk import ./docs -space web --dry-run
@@ -279,7 +281,7 @@ dk review --default
 
 ### 1. 配置模型
 
-在 `~/.dayknow/config.yaml` 中更新已有的 `remote` 段，保留自己的其他设置。下面以 Moark 为例。用密钥管理器将 `MOARK_API_KEY` 注入运行 `dk` 的环境，`api_key_env` 只填变量名。自动化测试使用模拟响应，另有用户提供的[真实模型基线](docs/baseline.md)。 `base_url` 可改为自定义 HTTPS 地址。Embedding 和 Rerank 共用此地址和密钥，分别调用 `/embeddings` 和 `/rerank`。更换地址后，请重新核对授权并建立向量索引。
+在 `~/.dayknow/config.yaml` 中更新已有的 `remote` 段，保留自己的其他设置。下面以 Moark 为例。`api_key_env` 只填变量名。自动化测试使用模拟响应，另有用户提供的[真实模型基线](docs/baseline.md)。 `base_url` 可改为自定义 HTTPS 地址。Embedding 和 Rerank 共用此地址和密钥，分别调用 `/embeddings` 和 `/rerank`。更换地址后，请重新核对授权并建立向量索引。
 
 ```yaml
 remote:
@@ -290,6 +292,18 @@ remote:
   rerank: Qwen3-Reranker-4B
   timeout_seconds: 5
 ```
+
+确认服务地址后，在本机终端运行以下命令。进程优先使用非空的环境变量 `MOARK_API_KEY`，此时可以跳过第一步。
+
+```sh
+dk auth login       # 隐藏输入，保存或替换本库的 API Key
+dk auth status      # 仅显示凭据来源、文件状态和远程开关
+dk doctor           # 本地检查
+```
+
+CLI、TUI、SDK 和 MCP 按请求读取同一库的 `auth.json`。默认路径为 `~/.dayknow/auth.json`，以明文保存，权限为 `0600`。同一系统用户下能读取此文件的程序仍可获得密钥。文件绑定服务地址和变量名，变更后需核对并重新保存密钥。保存密钥不会开启远程服务或授予外发权限。
+
+`dk auth logout` 只清除本库文件密钥。详见[密钥管理](docs/cli.md#dk-auth)。
 
 ### 2. 授权正文并建立向量索引
 
@@ -363,6 +377,18 @@ dk search "SQLite" --default --rerank --limit 5 --json
 MCP 用 `propose_knowledge` 提交新知识，用 `propose_update` 修订已有知识。只读连接隐藏这两个工具。从 v1.3.0 升级的客户端请改从 `structuredContent.items` 读取 MCP 列表和搜索结果。
 
 项目笔记可用 `--commit SHA --files path1,path2` 记录基准，用 `--review-after YYYY-MM-DD` 设置复核日期。日期按 UTC 计算，Git 检测只比较已提交内容。
+
+**知识有效性和版本适用性分开判断。** 用 `dk show ID --json` 查看 `validity` 和 `applicability`。复核到期、来源变更、同版本事实冲突或被替代会影响知识本身。切换分支只会重新比较提交和关联文件，不改笔记、审核记录或复核日期。TUI 普通列表显示基准提交，打开详情时再核验。
+
+| 版本适用性 | 含义 |
+| --- | --- |
+| `general` | 没有完整的项目提交和文件基准，沿用旧笔记的通用处理 |
+| `exact` | 当前 HEAD 等于已核验的基准提交 |
+| `compatible` | 提交不同，所有关联文件的已提交内容相同 |
+| `changed` | 关联文件有变化，使用前需要核对 |
+| `unknown` | 本机暂时无法核验基准，详见 `evidence_reason` |
+
+同一主题在不同提交上可以保留不同结论。比如发布分支重试 3 次，开发分支重试 8 次。复核时提供新提交和对应文件，正文变化会生成独立笔记，切回发布分支仍能引用原文。旧客户端仍可用 `freshness` 和 `issues` 判断当前能否引用。仅在知识有效、版本适用且没有冲突时直接引用。
 
 **按需复核记忆**　运行 `dk context "支付回调" --json`，`sources` 只列当前可引用的知识。到期、文件变化或暂时无法核对 Git 证据的相关笔记会单列在 `reference_candidates`，使用前要核对最新代码。只要当前结论可加 `--current-only`。复核 Agent 笔记后，通过 [propose_update](docs/agents.md#按需复核记忆) 提交完整正文、验证依据和下次复核日期。发布后重新验证引用。
 

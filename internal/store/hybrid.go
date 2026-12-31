@@ -261,7 +261,7 @@ func (s *Store) fuse(ctx context.Context, o SearchOptions, limit, pool int, rera
 			selected = append(selected, h)
 		}
 		if len(docs) > 1 {
-			order, e := (remote.Client{Config: s.Config.Remote}).Rank(s.TrackUsage(ctx), o.Query, docs)
+			order, e := s.RemoteClient().Rank(s.TrackUsage(ctx), o.Query, docs)
 			if e != nil {
 				if d != nil {
 					d.Rerank = "unavailable"

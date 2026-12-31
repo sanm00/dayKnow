@@ -15,24 +15,35 @@ func ValidFile(path string) bool {
 	return filepath.IsLocal(path) && filepath.Clean(path) == path && path != "." && !strings.ContainsRune(path, 0)
 }
 
-// Evidence compares committed blobs, ignoring changes in the working tree.
-// A missing repository is different from evidence that the file changed.
-func Evidence(ctx context.Context, dir, commit string, files []string) (state, reason string) {
+// Snapshot resolves HEAD once per repository and read. Never retain it across
+// requests, particularly when verifying a previously returned citation.
+type Snapshot struct {
+	refs map[string]string
+}
+
+func (s *Snapshot) Compare(ctx context.Context, dir, commit string, files []string) (applicability, reason string) {
 	if len(files) == 0 || commit == "" {
-		return "none", ""
+		return "general", ""
 	}
 	if !ValidCommit(commit) {
-		return "unavailable", "invalid_commit"
+		return "unknown", "invalid_commit"
 	}
 	for _, path := range files {
 		if !ValidFile(path) {
-			return "unavailable", "invalid_file_path"
+			return "unknown", "invalid_file_path"
 		}
 	}
 	if dir == "" {
-		return "unavailable", "repository_unavailable"
+		return "unknown", "repository_unavailable"
+	}
+	if s.refs == nil {
+		s.refs = make(map[string]string)
 	}
 	resolve := func(ref string) string {
+		key := dir + "\x00" + ref
+		if result, ok := s.refs[key]; ok {
+			return result
+		}
 		cmd := git(ctx, dir, "rev-parse", "--verify", ref)
 		// A partial clone must not fetch objects for a local memory check.
 		cmd.Env = append(cmd.Env, "GIT_NO_LAZY_FETCH=1")
@@ -40,24 +51,28 @@ func Evidence(ctx context.Context, dir, commit string, files []string) (state, r
 		if err != nil {
 			return ""
 		}
-		return strings.TrimSpace(string(b))
+		s.refs[key] = strings.TrimSpace(string(b))
+		return s.refs[key]
 	}
 	head := resolve("HEAD^{commit}")
 	if head == "" {
-		return "unavailable", "head_unavailable"
+		return "unknown", "head_unavailable"
 	}
 	base := resolve(commit + "^{commit}")
 	if base == "" {
-		return "unavailable", "commit_unavailable"
+		return "unknown", "commit_unavailable"
 	}
 	for _, path := range files {
 		old := resolve(base + ":" + path)
 		if old == "" {
-			return "unavailable", "baseline_file_unavailable"
+			return "unknown", "baseline_file_unavailable"
 		}
 		if base != head && old != resolve(head+":"+path) {
 			return "changed", "file_changed"
 		}
 	}
-	return "verified", ""
+	if base == head {
+		return "exact", ""
+	}
+	return "compatible", ""
 }

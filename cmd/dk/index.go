@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/sanm00/dayKnow/internal/remote"
 	"github.com/sanm00/dayKnow/internal/store"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -13,7 +12,7 @@ import (
 
 func (c *cli) diagnose(ctx context.Context, s *store.Store) error {
 	cfg := s.Config.Remote
-	dimension, e := (remote.Client{Config: cfg}).Probe(ctx)
+	dimension, e := s.RemoteClient().Probe(ctx)
 	if e != nil {
 		return e
 	}

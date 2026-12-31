@@ -91,7 +91,10 @@ func flags(n store.Note) string {
 		issues = []string{n.Freshness}
 	}
 	for _, v := range issues {
-		s := map[string]string{"conflict": "冲突", "superseded": "已替代", "changed": "文件已变更", "missing": "来源缺失", "source_changed": "来源变更", "unknown": "有效性未知", "due": "待复核"}[v]
+		if v == "unchecked" {
+			continue
+		}
+		s := map[string]string{"conflict": "冲突", "superseded": "已替代", "changed": "版本待核对", "missing": "来源缺失", "source_changed": "来源变更", "unknown": "有效性未知", "due": "待复核"}[v]
 		if v == "unknown" {
 			if label, _ := evidenceHint(n.EvidenceReason); label != "" {
 				s = label
@@ -102,7 +105,30 @@ func flags(n store.Note) string {
 		}
 		out = append(out, s)
 	}
+	if n.Applicability == "unchecked" {
+		out = append(out, "Git "+shortCommit(n.Commit))
+	}
 	return strings.Join(out, " · ")
+}
+
+func shortCommit(commit string) string {
+	r := []rune(line(commit))
+	return string(r[:min(len(r), 9)])
+}
+
+func versionLabel(n store.Note) string {
+	if n.Applicability == "" || n.Applicability == "general" {
+		return ""
+	}
+	label := map[string]string{"exact": "基准提交", "compatible": "关联文件一致", "changed": "关联文件已变更", "unknown": "适用性未知", "unchecked": "适用性未核验"}[n.Applicability]
+	commit := n.Commit
+	if n.MatchedCommit != "" {
+		commit = n.MatchedCommit
+	}
+	if n.Validity == "current" && n.Status == "published" {
+		label = "知识有效 · " + label
+	}
+	return "Git " + shortCommit(commit) + " · " + label
 }
 
 func metadata(n store.Note) string {
@@ -214,10 +240,29 @@ func hitLine(lines []string, snippet, query string) int {
 
 func (m *model) render(jump bool) {
 	n := m.notes[m.cursor]
+	// Re-read one selected version on entry, never on every resize or
+	// cursor movement in the ordinary library list.
+	if !m.detail {
+		m.detailNote = nil
+	} else if n.Status == "published" && n.Commit != "" && len(n.Files) > 0 {
+		if m.detailNote == nil || m.detailNote.Revision != n.Revision {
+			if one, err := m.db.Owner(n); err == nil {
+				if current, err := one.Get(m.ctx, n.ID, n.Scope); err == nil && current.Revision == n.Revision {
+					m.detailNote = &current
+				}
+			}
+		}
+		if m.detailNote != nil && m.detailNote.Revision == n.Revision {
+			n = *m.detailNote
+		}
+	}
 	w := m.previewWidth()
 	header := metadata(n)
 	if m.detail {
 		header += "\n" + n.Title + " · " + n.ID
+		if label := versionLabel(n); label != "" {
+			header += "\n" + label
+		}
 		if _, hint := evidenceHint(n.EvidenceReason); hint != "" {
 			header += "\n" + hint
 		}

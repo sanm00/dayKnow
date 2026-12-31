@@ -11,6 +11,8 @@ import (
 
 type Options = store.Options
 type Proposal = store.Proposal
+type ValueAssessment = store.ValueAssessment
+type ValueDecision = store.ValueDecision
 type Note = store.Note
 type ReviewInfo = store.ReviewInfo
 type SearchOptions = store.SearchOptions
@@ -50,6 +52,9 @@ func (c *Client) Close() error {
 	}
 	return c.s.Close()
 }
+
+// Propose applies ValueAssessment to automatic agent saves before publication.
+// A skipped proposal has a SkipReason and no ID, revision or stored content.
 func (c *Client) Propose(ctx context.Context, p Proposal) (Note, error) {
 	if p.Scope == "personal" {
 		return Note{}, ErrInvalid

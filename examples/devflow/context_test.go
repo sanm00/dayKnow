@@ -97,6 +97,10 @@ func TestPolicyReferences(t *testing.T) {
 	}
 }
 
+func sampleValue() *store.ValueAssessment {
+	return &store.ValueAssessment{Scenario: "Choose the lock order on the next schema migration", Reuse: "recurring", Gain: "non_obvious", Impact: "decision", Durability: "lasting", Evidence: "verified"}
+}
+
 func TestTaskMemory(t *testing.T) {
 	ctx := t.Context()
 	task := TaskMemory{Home: t.TempDir(), Spaces: []string{"web", "api"}, TaskID: "T42", Files: []string{"db.go"}}
@@ -108,14 +112,14 @@ func TestTaskMemory(t *testing.T) {
 	if err := db.UpdateConfig(ctx, "review.mode", "manual"); err != nil {
 		t.Fatal(err)
 	}
-	if _, e = task.Finish(ctx, "other", "unauthorized"); e == nil {
+	if _, e = task.Finish(ctx, "other", "unauthorized", sampleValue()); e == nil {
 		t.Fatal("unexpected destination")
 	}
-	n, e := task.Finish(ctx, "web", "Use a transaction")
+	n, e := task.Finish(ctx, "web", "Use a transaction", sampleValue())
 	if e != nil || n.Status != "draft" {
 		t.Fatal(n, e)
 	}
-	retry, e := task.Finish(ctx, "web", n.Content)
+	retry, e := task.Finish(ctx, "web", n.Content, sampleValue())
 	if e != nil || retry.ID != n.ID || retry.Status != "draft" {
 		t.Fatal(retry, e)
 	}
@@ -128,7 +132,7 @@ func TestTaskMemory(t *testing.T) {
 	if r, e := task.Start(ctx); e != nil || len(r.Sources) != 1 || r.Sources[0].ID != n.ID {
 		t.Fatal(r, e)
 	}
-	same, e := task.Finish(ctx, "web", n.Content)
+	same, e := task.Finish(ctx, "web", n.Content, sampleValue())
 	if e != nil || same.ID != n.ID {
 		t.Fatal(same, e)
 	}
@@ -149,7 +153,7 @@ func TestTaskMemoryFinishWithReviews(t *testing.T) {
 	if err = db.UpdateConfig(ctx, "review.mode", "auto"); err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.ProposeAgent(ctx, store.Proposal{Owner: store.OwnerAgent, Task: task.TaskID, Content: "# Old query plan", ReviewAfter: "2000-01-01"})
+	_, err = db.ProposeAgent(ctx, store.Proposal{ValueAssessment: sampleValue(), Owner: store.OwnerAgent, Task: task.TaskID, Content: "# Old query plan", ReviewAfter: "2000-01-01"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +162,7 @@ func TestTaskMemoryFinishWithReviews(t *testing.T) {
 		t.Fatal(start, err)
 	}
 	ref := start.ReferenceCandidates[0].ReviewTarget()
-	none, statuses, err := task.FinishWithReviews(ctx, []store.ReviewTarget{ref}, "", "")
+	none, statuses, err := task.FinishWithReviews(ctx, []store.ReviewTarget{ref}, "", "", nil)
 	if err != nil || none.ID != "" || len(statuses) != 1 || statuses[0].Status != "needs_review" {
 		t.Fatal(none, statuses, err)
 	}
@@ -167,7 +171,7 @@ func TestTaskMemoryFinishWithReviews(t *testing.T) {
 	}
 	other := ref
 	other.Source = "space=other"
-	saved, statuses, err := task.FinishWithReviews(ctx, []store.ReviewTarget{ref, other}, "web", "# Independent finding")
+	saved, statuses, err := task.FinishWithReviews(ctx, []store.ReviewTarget{ref, other}, "web", "# Independent finding", sampleValue())
 	if err != nil || saved.ID == "" || len(statuses) != 2 || statuses[0].Status != "deferred" || statuses[1].Status != "unavailable" {
 		t.Fatal(saved, statuses, err)
 	}

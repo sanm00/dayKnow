@@ -18,6 +18,7 @@ import (
 	_ "github.com/ncruces/go-sqlite3/driver"
 	_ "github.com/ncruces/go-sqlite3/embed"
 	"github.com/sanm00/dayKnow/internal/config"
+	"github.com/sanm00/dayKnow/internal/credentials"
 	"github.com/sanm00/dayKnow/internal/privacy"
 
 	"gopkg.in/yaml.v3"
@@ -54,6 +55,8 @@ type Store struct {
 	db                        *sql.DB
 }
 type Proposal struct {
+	// Transient input for new automatic saves only. Never part of note identity.
+	ValueAssessment *ValueAssessment `yaml:"-" json:"-"`
 	// Owner is the knowledge attribution. Note.owner is the internal storage key.
 	Owner       string   `yaml:"owner,omitempty" json:"owner"`
 	Tags        []string `yaml:"tags,omitempty" json:"tags,omitempty"`
@@ -102,8 +105,21 @@ func (n *Note) setStatus(status string) {
 }
 
 type Note struct {
-	EvidenceState  string `yaml:"-" json:"evidence_state,omitempty"`
-	EvidenceReason string `yaml:"-" json:"evidence_reason,omitempty"`
+	ValueLevel string `yaml:"value_level,omitempty" json:"value_level,omitempty"`
+	SkipReason string `yaml:"-" json:"skip_reason,omitempty"`
+	// Validity is independent of the checkout. Freshness and Issues remain
+	// the conservative combined assessment for older clients.
+	Validity       string   `yaml:"-" json:"validity,omitempty"`
+	ValidityIssues []string `yaml:"-" json:"validity_issues,omitempty"`
+	Applicability  string   `yaml:"-" json:"applicability,omitempty"`
+	// Confirmations with an unchanged body and file set may apply to more
+	// than one baseline. Only a successful Git comparison can select one.
+	ConfirmedCommits  []string `yaml:"confirmed_commits,omitempty" json:"confirmed_commits,omitempty"`
+	MatchedCommit     string   `yaml:"-" json:"matched_commit,omitempty"`
+	VersionOf         string   `yaml:"version_of,omitempty" json:"version_of,omitempty"`
+	VersionOfRevision string   `yaml:"version_of_revision,omitempty" json:"version_of_revision,omitempty"`
+	EvidenceState     string   `yaml:"-" json:"evidence_state,omitempty"`
+	EvidenceReason    string   `yaml:"-" json:"evidence_reason,omitempty"`
 	// Part of the reviewed revision, never copied to an unrelated edit.
 	RecheckResult      string          `yaml:"recheck_result,omitempty" json:"recheck_result,omitempty"`
 	RecheckReason      string          `yaml:"recheck_reason,omitempty" json:"-"`
@@ -268,6 +284,9 @@ func (s *Store) propose(ctx context.Context, p Proposal, once bool, origin strin
 		return Note{}, err
 	}
 	if p.Owner == "" {
+		if origin == "agent" && p.ValueAssessment != nil {
+			return Note{}, fmt.Errorf("%w: explicitly specify owner=agent with value_assessment", ErrInvalid)
+		}
 		p.Owner = OwnerUser
 	}
 	if !ValidOwner(p.Owner) {
@@ -280,7 +299,7 @@ func (s *Store) propose(ctx context.Context, p Proposal, once bool, origin strin
 	if err != nil {
 		return Note{}, err
 	}
-	if strings.TrimSpace(p.Content) == "" || !utf8.ValidString(p.Content) {
+	if strings.TrimSpace(p.Content) == "" || !utf8.ValidString(p.Content) || credentials.IsCredential(p.Content) {
 		return Note{}, ErrInvalid
 	}
 	if p.Title == "" {
@@ -293,11 +312,24 @@ func (s *Store) propose(ctx context.Context, p Proposal, once bool, origin strin
 	if p.Type == "" {
 		p.Type = "note"
 	}
-	var id [16]byte
-	if _, err = rand.Read(id[:]); err != nil {
-		return Note{}, err
+	var value ValueDecision
+	if origin == "agent" && p.Owner == OwnerAgent {
+		if p.ValueAssessment == nil {
+			return Note{}, fmt.Errorf("%w: value_assessment required for automatic saves", ErrInvalid)
+		}
+		value, err = p.ValueAssessment.Evaluate()
+		if err != nil {
+			return Note{}, err
+		}
+		if value.SkipReason != "" {
+			// No identity, draft, history, index work or copy of the input.
+			return Note{Proposal: Proposal{Owner: p.Owner, Scope: p.Scope}, owner: keys[0], Space: s.targets[keys[0]].name,
+				Origin: origin, Status: "skipped", Action: "skipped", ValueLevel: value.Level, SkipReason: value.SkipReason,
+				ReviewInfo: ReviewInfo{NextAction: "none"}}, nil
+		}
 	}
-	n := Note{Proposal: p, ID: fmt.Sprintf("%x", id), Origin: origin}
+	p.ValueAssessment = nil
+	n := Note{Proposal: p, ID: newNoteID(), Origin: origin, ValueLevel: value.Level}
 	err = s.publishing(ctx, func(s *Store) error {
 		policy, e := s.reviewPolicy()
 		if e != nil {
@@ -313,6 +345,7 @@ func (s *Store) propose(ctx context.Context, p Proposal, once bool, origin strin
 				// Never echo unrelated fields or the stored body of a pending draft.
 				n.ID, n.Revision, n.Status, n.Space, n.owner = prior.ID, prior.Revision, prior.Status, prior.Space, prior.owner
 				n.ReviewInfo, n.Origin, n.Action = prior.ReviewInfo, prior.Origin, "duplicate"
+				n.ValueLevel = prior.ValueLevel
 				return nil
 			}
 		}
@@ -324,6 +357,9 @@ func (s *Store) propose(ctx context.Context, p Proposal, once bool, origin strin
 				if candidate.Freshness == "current" {
 					n.ID, n.Base = candidate.ID, candidate.Revision
 					previous = candidate
+					if n.ValueLevel == "" {
+						n.ValueLevel = candidate.ValueLevel
+					}
 					matches.conflict = false
 				}
 			}
@@ -332,6 +368,12 @@ func (s *Store) propose(ctx context.Context, p Proposal, once bool, origin strin
 		return e
 	})
 	return n, err
+}
+
+func newNoteID() string {
+	var id [16]byte
+	rand.Read(id[:])
+	return fmt.Sprintf("%x", id)
 }
 
 func (s *Store) load(key, id string, draft bool) (Note, error) {
@@ -382,6 +424,10 @@ func (s *Store) decodeNote(dir, key, id string, b []byte, rev string) (Note, err
 	var n Note
 	if !ok || !bytes.HasPrefix(header, []byte("---\n")) || yaml.Unmarshal(header[4:], &n) != nil || n.ID != id {
 		return Note{}, ErrConflict
+	}
+	// An unrecognized optional label must not make a legacy note unreadable.
+	if n.ValueLevel != "standard" && n.ValueLevel != "high" {
+		n.ValueLevel = ""
 	}
 	if n.Owner == "" {
 		n.Owner = OwnerUnknown

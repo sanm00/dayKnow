@@ -69,6 +69,14 @@ func conflictingValues(before, extra string) bool {
 	return false
 }
 
+func (n Note) versionSibling(other Note) bool {
+	if n.owner != other.owner || n.Owner != other.Owner || n.version() == "" || other.version() == "" || sameCommit(n.version(), other.version()) {
+		return false
+	}
+	return n.VersionOf == other.ID || other.VersionOf == n.ID || n.VersionOf != "" && n.VersionOf == other.VersionOf ||
+		n.Task == other.Task && titleKey(n.Title) == titleKey(other.Title) && slices.Equal(n.Files, other.Files)
+}
+
 type proposalMatches struct {
 	duplicate, unique *Note
 	conflict          bool
@@ -83,6 +91,10 @@ func (s *Store) reviewMatches(ctx context.Context, key string, n Note, once, sma
 	for _, dir := range []string{"notes", "drafts"} {
 		err := s.visitNotes(ctx, key, dir, func(old Note) bool {
 			if old.ID == n.ID || old.Owner != n.Owner {
+				return true
+			}
+			// A title or task may have independently verified versions.
+			if a, b := old.version(), n.version(); a != "" && b != "" && !sameCommit(a, b) {
 				return true
 			}
 			if once && !smart && old.Content == n.Content && old.Task == n.Task {

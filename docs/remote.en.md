@@ -2,7 +2,9 @@
 
 [简体中文](remote.md) | **English**
 
-Remote calls are off by default. Edit the trusted user config.yaml only after reviewing the endpoint. Set the API key in the named environment variable through your secret manager. Never put the value in the library.
+Remote calls are off by default. Check the endpoint before editing your trusted `config.yaml`.
+
+DayKnow checks the named environment variable first, then the [local credential file](cli.en.md#dk-auth) if the variable is empty. Keep secrets out of notes, YAML and version control.
 
 ```yaml
 remote:

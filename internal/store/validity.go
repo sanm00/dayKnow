@@ -180,7 +180,8 @@ type validity struct {
 	dir         string
 	decisions   decisions
 	sources     map[string]string
-	claims      map[string]map[string]string
+	claims      map[string]map[string]claimEvidence
+	git         project.Snapshot
 	err         error
 }
 type validityKey struct{}
@@ -236,21 +237,62 @@ func (v *validity) evidenceDir(ctx context.Context, s *Store, key string) string
 	return v.dir
 }
 
+// Legacy task/file hints without a Git baseline remain general.
+func (n Note) version() string {
+	if n.Scope != "project" || len(n.Files) == 0 || !project.ValidCommit(n.Commit) {
+		return ""
+	}
+	return strings.ToLower(n.Commit)
+}
+
+func sameCommit(a, b string) bool {
+	return a == b || a != "" && b != "" && (strings.HasPrefix(a, b) || strings.HasPrefix(b, a))
+}
+
+// Browse skips Git only for the library list. A deferred assessment can never
+// satisfy current-only filtering or citation verification.
+type browseKey struct{}
+
+func (s *Store) Browse(ctx context.Context) ([]Note, error) {
+	return s.List(context.WithValue(ctx, browseKey{}, true), "", false)
+}
+
 func (v *validity) assess(ctx context.Context, s *Store, n *Note, review string) {
-	n.Freshness = "current"
+	n.Freshness, n.Validity = "current", "current"
+	n.MatchedCommit = ""
+	n.ValidityIssues, n.Issues = nil, nil
 	if review != "" && review <= time.Now().UTC().Format(time.DateOnly) {
 		n.addIssue("due")
 	}
-	dir, commit := "", ""
-	if n.Scope == "project" && n.Commit != "" && len(n.Files) != 0 {
-		dir, commit = v.evidenceDir(ctx, s, n.owner), n.Commit
+	n.Applicability, n.EvidenceState, n.EvidenceReason = "general", "none", ""
+	if n.Scope != "project" || n.Commit == "" || len(n.Files) == 0 {
+		return
 	}
-	n.EvidenceState, n.EvidenceReason = project.Evidence(ctx, dir, commit, n.Files)
-	switch n.EvidenceState {
-	case "unavailable":
-		n.addIssue("unknown")
+	if ctx.Value(browseKey{}) == true {
+		n.Applicability = "unchecked"
+		n.addContextIssue("unchecked")
+		return
+	}
+	dir := v.evidenceDir(ctx, s, n.owner)
+	n.Applicability, n.EvidenceReason = v.git.Compare(ctx, dir, n.Commit, n.Files)
+	if n.Applicability == "changed" || n.EvidenceReason == "commit_unavailable" {
+		for _, prior := range n.ConfirmedCommits {
+			state, _ := v.git.Compare(ctx, dir, prior, n.Files)
+			if state == "exact" || state == "compatible" {
+				n.Applicability, n.EvidenceReason, n.MatchedCommit = state, "", prior
+				break
+			}
+		}
+	}
+	switch n.Applicability {
+	case "exact", "compatible":
+		n.EvidenceState = "verified"
 	case "changed":
-		n.addIssue("changed")
+		n.EvidenceState = "changed"
+		n.addContextIssue("changed")
+	default:
+		n.EvidenceState = "unavailable"
+		n.addContextIssue("unknown")
 	}
 }
 
@@ -264,7 +306,8 @@ func (v *validity) base(ctx context.Context, s *Store, n *Note) {
 	if v.err != nil {
 		n.EvidenceState, n.EvidenceReason = "unavailable", "metadata_error"
 		n.Issues = []string{"unknown"}
-		n.Freshness = "unknown"
+		n.Freshness, n.Validity, n.Applicability = "unknown", "unknown", "unknown"
+		n.ValidityIssues = []string{"unknown"}
 		return
 	}
 	review := n.ReviewAfter
@@ -294,54 +337,77 @@ func (v *validity) base(ctx context.Context, s *Store, n *Note) {
 	}
 }
 func (n *Note) addIssue(reason string) {
+	n.ValidityIssues = append(n.ValidityIssues, reason)
+	if n.Validity == "current" {
+		n.Validity = reason
+	}
+	n.addContextIssue(reason)
+}
+
+func (n *Note) addContextIssue(reason string) {
 	n.Issues = append(n.Issues, reason)
 	if n.Freshness == "current" {
 		n.Freshness = reason
 	}
 }
 
-func (v *validity) conflicts(ctx context.Context, s *Store, n Note, facts map[string]string) ([]string, error) {
+type claimEvidence struct {
+	value, version string
+	applicable     bool
+}
+
+// Same-baseline contradictions are intrinsic. Across baselines, only
+// overlapping applicability can block use in this checkout.
+func (v *validity) conflicts(ctx context.Context, s *Store, n Note, facts map[string]string) ([]string, bool, error) {
 	if len(facts) == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
 	if v.err != nil {
-		return nil, v.err
+		return nil, false, v.err
 	}
 	if v.claims == nil {
-		v.claims = map[string]map[string]string{}
+		v.claims = map[string]map[string]claimEvidence{}
 		v.err = s.visitNotes(ctx, n.owner, "notes", func(other Note) bool {
+			otherFacts := s.verifiedClaims(other)
+			if len(otherFacts) == 0 {
+				return true
+			}
 			v.base(ctx, s, &other)
-			if other.Freshness == "current" {
-				for key, value := range s.verifiedClaims(other) {
+			if other.Validity == "current" && other.EvidenceReason != "invalid_commit" && other.EvidenceReason != "invalid_file_path" {
+				for key, value := range otherFacts {
 					if value == "" {
 						continue
 					}
 					key = other.Owner + "\x00" + key
 					if v.claims[key] == nil {
-						v.claims[key] = map[string]string{}
+						v.claims[key] = map[string]claimEvidence{}
 					}
-					v.claims[key][other.ID] = value
+					v.claims[key][other.ID] = claimEvidence{value, other.version(), other.Freshness == "current"}
 				}
 			}
 			return true
 		})
 		if v.err != nil {
-			return nil, v.err
+			return nil, false, v.err
 		}
 	}
 	var ids []string
+	intrinsic := false
+	version := n.version()
 	for k, val := range facts {
 		if val == "" {
 			continue
 		}
 		for id, other := range v.claims[n.Owner+"\x00"+k] {
-			if id != n.ID && val != other {
+			same := sameCommit(version, other.version)
+			if id != n.ID && val != other.value && (same || other.applicable && n.Freshness == "current") {
+				intrinsic = intrinsic || same
 				ids = append(ids, id)
 			}
 		}
 	}
 	slices.Sort(ids)
-	return slices.Compact(ids), nil
+	return slices.Compact(ids), intrinsic, nil
 }
 
 func (s *Store) fresh(ctx context.Context, n *Note) {
@@ -354,20 +420,24 @@ func (s *Store) fresh(ctx context.Context, n *Note) {
 	v.base(ctx, s, n)
 	// Compare a historical lead with current facts before surfacing it.
 	// Historical assertions never invalidate a current note in the reverse direction.
-	if n.Freshness != "current" && !n.referenceEligible() {
+	if n.Validity != "current" && n.Validity != "due" && n.Validity != "source_changed" {
 		return
 	}
-	ids, e := v.conflicts(ctx, s, *n, s.verifiedClaims(*n))
+	ids, intrinsic, e := v.conflicts(ctx, s, *n, s.verifiedClaims(*n))
 	if e != nil {
 		n.EvidenceState, n.EvidenceReason = "unavailable", "conflict_check_failed"
-		if !slices.Contains(n.Issues, "unknown") {
+		if !slices.Contains(n.ValidityIssues, "unknown") {
 			n.addIssue("unknown")
 		}
 		return
 	}
 	if len(ids) > 0 {
 		n.Conflicts = ids
-		n.addIssue("conflict")
+		if intrinsic {
+			n.addIssue("conflict")
+		} else {
+			n.addContextIssue("conflict")
+		}
 	}
 }
 

@@ -12,7 +12,7 @@ import (
 
 func reviewFixture(t *testing.T, s *Store) (Note, ReviewTarget) {
 	t.Helper()
-	n, e := s.ProposeAgent(t.Context(), Proposal{Owner: OwnerAgent, Content: "# Transfer fixture\nOld implementation", ReviewAfter: "2000-01-01"})
+	n, e := s.ProposeAgent(t.Context(), Proposal{ValueAssessment: fixtureAssessment(), Owner: OwnerAgent, Content: "# Transfer fixture\nOld implementation", ReviewAfter: "2000-01-01"})
 	must(t, e)
 	ref := ReviewTarget{Citation: Citation{Owner: n.Owner, ID: n.ID, Source: n.Location(), Revision: n.Revision}, ReviewID: strings.Repeat("a", 32)}
 	return n, ref

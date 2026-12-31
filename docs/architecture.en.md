@@ -94,7 +94,7 @@ remote:
   timeout_seconds: 5
 ```
 
-- Read trusted HTTPS destinations from user configuration only. Block redirects across destinations. Read credentials from environment variables and exclude bodies, queries, vectors and credentials from logs. Credentials alone cannot enable networking.
+- Read trusted HTTPS destinations from user configuration only. Block redirects across destinations. Each request prefers a nonempty environment variable, then a library credential bound to the URL and variable name. Exclude bodies, queries, vectors and credentials from logs. Credentials alone cannot enable networking.
 - Have humans preview outbound fields and authorize embedding and reranking separately for the target, model, purpose, scope and revision. Exclude drafts, referenced files and unauthorized metadata. Queries can also be sensitive. `--hybrid` permits embedding this query and `--rerank` separately permits reranking. MCP defaults to local access.
 - Recheck grants before sending. On revocation stop new requests, unlink vectors and remove unused cache entries. Previously sent data cannot be recalled. Recheck versions before storing responses. Partition by provider, normalized URL, model and revision, dimensions, preprocessing and chunking version. Hash the exact input. Never mix spaces even at equal dimensions. A cache hit still requires permission.
 - Warn on disabled services, missing keys or vectors, timeouts, rate limits and invalid responses. Retry only missing inputs after partial batch failures. Explicit embedding failures should report counts and return nonzero while local search remains usable.

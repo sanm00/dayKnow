@@ -85,7 +85,7 @@ func (s *Store) sendBatch(ctx context.Context, jobs []chunkJob, o EmbedOptions, 
 	for i, j := range jobs {
 		input[i] = j.text
 	}
-	client := remote.Client{Config: s.Config.Remote}
+	client := s.RemoteClient()
 	for attempt := 0; ; attempt++ {
 		if e := gate.wait(ctx); e != nil {
 			result.err = e

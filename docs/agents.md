@@ -79,9 +79,45 @@ args = ["mcp"]
    自动选择项目时，在当前任务工作区用与 MCP 相同的程序和库运行 `dk status --project --json`，将 `data.key` 作为 `project` 传给 `list_spaces`，按 `suggested_space` 匹配 `items` 中的可写项。禁止传路径或沿用上次项目。禁止从服务进程启动目录推断项目。项目未绑定时暂停自动写入。同名只算候选，先查活动空间，询问是否使用已有空间及是否绑定。无匹配时用 `list_spaces(archived=true)` 核查归档，若有匹配则询问是否恢复，否则建议空间名并询问是否创建及绑定。创建、恢复和绑定均须事先获用户确认。无法核实归档时不得新建。工作区不明、映射冲突或不可写时说明原因并暂停该笔写入，禁止回退到 `default`。创建空间不会自动绑定。经授权在目标项目中用 `dk space bind NAME` 绑定后，重查项目状态和空间列表，核实可写目标及最新版本再提交。自动选项目时向 `propose_knowledge` 传入 `project`、准确的 `space` 和对应项的 `revision`（参数 `space_revision`）。
 
    新增时显式传入归属。Agent 自动保存经过验证、可复用的知识时用 `owner=agent`，用户明确要求保存或记住时用 `owner=user`。先跨空间查重，再核实目标空间，仅同空间同归属可复用。修订保留原空间和归属。`list_knowledge`、`search_knowledge` 和 `get_context` 接受 `owner`，可选 `user`、`agent` 或 `all`（默认）。
-4. `propose_knowledge` 和 `propose_update` 都要求 `space`，后者还要原 ID、当前 revision 和完整正文。示例参数为 `{"space":"web","owner":"agent","content":"# 缓存策略\n配置更新后清理旧缓存。"}`。发生冲突时重新获取空间和引用，禁止覆盖其他项目。审核与已授权的自动向量化策略继续生效。
+4. `propose_knowledge` 和 `propose_update` 都要求 `space`，后者还要原 ID、当前 revision 和完整正文。自动新增还需要[价值判断](#自动保存的价值判断)。发生冲突时重新获取空间和引用，禁止覆盖其他项目。审核与已授权的自动向量化策略继续生效。
 
 [空间管理工具](api.md#空间管理)支持在归属明确且查过活动与归档列表后创建缺失的项目空间。遵守客户端审批规则。只有用户明确要求时才改名、归档或恢复。
+
+## 自动保存的价值判断
+
+先想象下一次独立任务。谁会在什么情况下用到这个结论，哪一步会因此改变？如果只对本次样本有用，查一个函数就能得到答案，或正式文档已完整覆盖，就跳过自动保存。调查耗时长不能单独证明值得保存。低频但能避免严重后果的操作约束可以保留。
+
+MCP 的 `propose_knowledge` 在 `owner=agent`（含省略 owner）时必须传 `value_assessment`。先核验结论、核对文档并查重。下例假定已经在固定项目中验证了这个约束，统一入口还要传目标空间和必要的绑定参数。
+
+```json
+{
+  "owner": "agent",
+  "content": "# 归档恢复后如何避免重复投递\n恢复前先停消费者，核对回执游标后再恢复消费。隔离回放显示，先启动消费者会重放已确认的批次。",
+  "value_assessment": {
+    "scenario": "下一次灾备恢复时，先核对游标再启动消费者，避免重复投递",
+    "reuse": "rare",
+    "gain": "non_obvious",
+    "impact": "serious_risk",
+    "durability": "lasting",
+    "evidence": "verified"
+  }
+}
+```
+
+| 必填字段 | 取值及判断 |
+| --- | --- |
+| `scenario` | 240 字以内，写明未来场景和具体行动。空白会跳过。不要填敏感信息。 |
+| `reuse` | `recurring` 可重复使用。`rare` 仅在有严重风险时保留。`one_off` 一次性和 `uncertain` 不确定均跳过。 |
+| `gain` | `non_obvious` 难以直接获得。`obvious` 容易获得，仅严重风险可例外。`documented` 已有完整文档，跳过。 |
+| `impact` | `decision` 改变决策，`saves_work` 节省重复探索，`serious_risk` 避免具体严重后果，`none` 无影响。 |
+| `durability` | `lasting` 长期适用，`temporary` 临时状态会跳过。 |
+| `evidence` | `verified` 已确认，`unverified` 未核实会跳过。 |
+
+Agent 负责结合任务判断事实，DayKnow 在本地执行规则，不额外调用模型。漏填、类型错误或未知取值会报错。通过的候选按决策或严重风险归为 `high`，其余有用经验为 `standard`，继续走查重和审核。只保存 `value_level`，评估原文不入库。重复提交沿用已有回执。
+
+低价值 `low` 或无长期价值 `none` 返回 `action=skipped`、`status=skipped` 和 `skip_reason`，没有新 ID、草稿或向量化任务。即使 `review.mode=auto` 也会跳过。不得换归属或改走修订接口规避判断。
+
+用户明确要求保存时传 `owner=user`，无需评估。已有笔记无需重写，价值等级不改变搜索顺序、引用、复核和任务检查。`propose_update` 不传评估。
 
 ## 按需混合检索
 
@@ -108,6 +144,10 @@ brief, err := client.BuildContext(ctx, dk.ContextOptions{
 
 ## 按需复核记忆
 
+切换分支后先检查 `validity` 和 `applicability`。不要仅因 HEAD 改变就重写笔记。先查找当前版本已有的结论。跨提交复核时提交已核实的 `commit` 和 `files`。若正文变化，按回执中的新 ID 和 revision 核验独立笔记，任务结束检查仍用原 `review_id`。
+
+正文和关联文件不变且旧基准仍有效时，确认新提交会沿用原 ID，并保留先前的基准。匹配到先前基准时，`matched_commit` 给出实际采用的提交。若两个适用版本的明确事实互相矛盾，`issues` 仍会报告 `conflict` 并阻止引用。
+
 1. `reference_candidates` 仅作历史线索。本地检索可返回到期、代码或同步来源变化、Git 证据暂时不可用的笔记。冲突、已被替代、跟踪来源缺失、路径非法或管理数据损坏的笔记仍会排除。传 `current_only=true` 关闭历史参考。
 2. 主动核对直接相关的线索，用原空间和 ID 调用 `get_knowledge`（固定连接只传 ID），确认返回的版本与候选一致。检查最新代码、测试或源文件。无法确认时保持原样。
 3. 对未脱敏的 Agent 笔记，调用 `propose_update`，传线索的 `review_id`、原空间、ID、当前版本、完整 `content`、非空的 `verification_reason` 和未来的 UTC 日期 `review_after`（YYYY-MM-DD）。结论仍成立时保留正文，部分变化时修正正文。代码变化后同步更新 `commit` 和 `files`，省略时保留原值。同步来源变化需先处理同步。用户笔记可由用户运行 `dk verify` 复核。
@@ -116,6 +156,8 @@ brief, err := client.BuildContext(ctx, dk.ContextOptions{
 6. 任务结束前调用 `check_task_reviews`，仅传本次直接相关的 1–32 个 `review_ids`，没有则跳过。每条连接保留最近 256 个标识。优先处理 `needs_review`。`unresolved` 还包括暂缓、待审、版本变化和不可用项。版本变化时重读，待审时勿重复提交。说明影响结论的缺口，继续完成主任务。该只读检查由客户端发起，不能代替引用核验。
 
 ## Agent 检索偏好
+
+配置 Agent 检索偏好只影响查询方式。自动保存的价值判断单独执行，笔记的价值等级不会改变召回顺序。
 
 `agent.retrieval` 默认使用 `smart` 按查询决定，也可固定为 `keyword`、`hybrid` 或 `rerank`。配置本身不会触发外发。仅在用户允许发送本次任务查询时加 `--use-policy`。重排还需片段单独授权。
 

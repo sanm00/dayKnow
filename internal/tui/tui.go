@@ -44,6 +44,7 @@ type model struct {
 	saved                    [3]position
 	before                   position
 	notes                    []store.Note
+	detailNote               *store.Note
 	snippets                 map[string]string
 	effective, message       string
 	pending                  int
@@ -129,7 +130,7 @@ func (r *result) read(ctx context.Context, db *store.Store, sec section, f store
 	case sec == archive:
 		r.notes, err = db.ArchivedNotes(ctx, "")
 	case query == "":
-		r.notes, err = db.List(ctx, "", false)
+		r.notes, err = db.Browse(ctx)
 	default:
 		hits, _, effective, e := db.Guided(ctx, store.SearchOptions{Query: query, Filter: f}, db.Config.Search.Typo)
 		if e != nil {
@@ -223,6 +224,7 @@ func (m *model) accept(r result) {
 	}
 	open, moves := m.openAfter, m.listMoves
 	m.stopRead()
+	m.detailNote = nil
 	m.effective, m.pending, m.notes, m.snippets = r.effective, r.pending, r.notes, r.snippets
 	if r.err != nil {
 		m.message = r.err.Error()
@@ -445,7 +447,8 @@ func (m *model) key(key string) tea.Cmd {
 		switch key {
 		case "i":
 			cfg := m.db.Config
-			m.info("状态", fmt.Sprintf("%s\n范围 %s\n审核 %s · 自动向量化 %s\nTUI 本地检索 · 拼写纠正 %t · 高亮 %t\n项目绑定 %s %s", m.db.Diagnostics(m.ctx), m.scopeLabel(), cfg.Review.Mode, cfg.Index.Embedding.Mode, cfg.Search.Typo, cfg.Search.Highlight, m.project.Status, m.project.Selector))
+			auth := m.db.AuthStatus()
+			m.info("状态", fmt.Sprintf("%s\nAPI Key · %s · auth.json %s\n范围 %s\n审核 %s · 自动向量化 %s\nTUI 本地检索 · 拼写纠正 %t · 高亮 %t\n项目绑定 %s %s", m.db.Diagnostics(m.ctx), auth.Source, auth.File, m.scopeLabel(), cfg.Review.Mode, cfg.Index.Embedding.Mode, cfg.Search.Typo, cfg.Search.Highlight, m.project.Status, m.project.Selector))
 		case "t":
 			m.usage()
 		case "u":

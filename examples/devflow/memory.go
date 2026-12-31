@@ -45,8 +45,9 @@ func (m TaskMemory) Start(ctx context.Context) (dk.ContextResult, error) {
 }
 
 // Finish submits only the explicitly supplied finding, never the task transcript.
-// A repeated call returns an existing draft or publication receipt instead of a new draft.
-func (m TaskMemory) Finish(ctx context.Context, destination, markdown string) (dk.Note, error) {
+// Supply a fresh assessment for each finding. A skipped result has no ID.
+// Retrying an accepted finding reuses the original receipt.
+func (m TaskMemory) Finish(ctx context.Context, destination, markdown string, value *dk.ValueAssessment) (dk.Note, error) {
 	if !m.valid() || !slices.Contains(m.Spaces, destination) || strings.TrimSpace(markdown) == "" {
 		return dk.Note{}, dk.ErrInvalid
 	}
@@ -55,13 +56,13 @@ func (m TaskMemory) Finish(ctx context.Context, destination, markdown string) (d
 		return dk.Note{}, e
 	}
 	defer c.Close()
-	return c.ProposeTask(ctx, dk.Proposal{Task: m.TaskID, Files: m.Files, Content: markdown, Type: "solution"})
+	return c.ProposeTask(ctx, dk.Proposal{Owner: "agent", ValueAssessment: value, Task: m.TaskID, Files: m.Files, Content: markdown, Type: "solution"})
 }
 
 // FinishWithReviews checks only the leads selected by this task. Pass an
 // empty destination and body to finish without submitting a new finding.
 // An unavailable review never suppresses an independent submission.
-func (m TaskMemory) FinishWithReviews(ctx context.Context, refs []dk.ReviewTarget, destination, markdown string) (dk.Note, []dk.ReviewStatus, error) {
+func (m TaskMemory) FinishWithReviews(ctx context.Context, refs []dk.ReviewTarget, destination, markdown string, value *dk.ValueAssessment) (dk.Note, []dk.ReviewStatus, error) {
 	if !m.valid() {
 		return dk.Note{}, nil, dk.ErrInvalid
 	}
@@ -84,6 +85,6 @@ func (m TaskMemory) FinishWithReviews(ctx context.Context, refs []dk.ReviewTarge
 	if destination == "" && markdown == "" {
 		return dk.Note{}, statuses, ctx.Err()
 	}
-	n, err := m.Finish(ctx, destination, markdown)
+	n, err := m.Finish(ctx, destination, markdown, value)
 	return n, statuses, err
 }

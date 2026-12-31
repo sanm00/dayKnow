@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -17,6 +18,7 @@ import (
 func (c *cli) writing(cmd *cobra.Command) {
 	f := cmd.Flags()
 	if cmd.Name() != "edit" {
+		f.StringVar(&c.valueAssessment, "value-assessment", "", "Agent 自动新增的复用场景和价值判断（JSON）")
 		f.StringVar(&c.owner, "owner", "user", "知识归属 user | agent，默认归用户")
 	}
 	f.BoolVar(&c.agentWrite, "agent", false, "标记 Agent 提交，按自动化来源审核")
@@ -58,6 +60,13 @@ func (c *cli) compose(cmd *cobra.Command, s *store.Store, arg string) (store.Not
 		return store.Note{}, store.ErrRedacted
 	}
 	p := n.Proposal
+	if cmd.Flags().Changed("value-assessment") {
+		var assessment store.ValueAssessment
+		if !c.agentWrite || p.Owner != store.OwnerAgent || json.Unmarshal([]byte(c.valueAssessment), &assessment) != nil {
+			return store.Note{}, fmt.Errorf("%w: --value-assessment requires --agent --owner agent and valid assessment JSON", store.ErrInvalid)
+		}
+		p.ValueAssessment = &assessment
+	}
 	if cmd.Name() == "new" {
 		p.Title = arg
 		p.Content = "# " + arg + "\n\n"

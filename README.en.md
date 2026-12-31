@@ -156,7 +156,7 @@ Each update replaces the library's custom groups. An empty array clears them. Se
 
 ### Inspect status and settings
 
-`dk status` summarizes global and active project spaces. `dk stats` retains the detailed inventory. `dk doctor` checks configuration, SQLite and the global full-text index locally. Add `-space web` for a project. Configuration edits rewrite YAML. Keep credentials in environment variables.
+`dk status` summarizes global and active project spaces. `dk stats` retains the detailed inventory. `dk doctor` checks configuration, SQLite and the global full-text index locally. Add `-space web` for a project. Configuration edits rewrite YAML. Use `dk auth login` for a local credential or supply an environment variable.
 
 ```sh
 dk status
@@ -197,6 +197,8 @@ dk list -s web --owner all
 ```
 
 Without a destination or binding, `new` (alias `create`) and `add` prompt in a terminal or return `space_required`. Scripts targeting shared storage should pass `--default`. Use `owner=agent` for verified, reusable findings the agent saves automatically and `owner=user` when the user explicitly asks to save or remember something. See [space selection](docs/cli.en.md#dk-space).
+
+**Automatic saves require a value assessment.** For a new agent-owned finding, describe a specific future task, the action it changes and the knowledge missing from accessible documentation. Supply `value_assessment` to `propose_knowledge`. Missing assessments fail. Low-value findings return `skipped` without a draft. User requests, edits and rechecks do not require this field. See the [automatic save criteria](docs/agents.en.md#automatic-save-criteria).
 
 ```sh
 dk import ./docs -space web --dry-run
@@ -279,7 +281,7 @@ By default, `dk search` uses Smart and starts with local BM25 keyword ranking. H
 
 ### 1. Configure the models
 
-Update the existing `remote` section in `~/.dayknow/config.yaml` and keep your other settings. This example uses Moark. Supply `MOARK_API_KEY` through a secret manager in the environment running `dk`. Only the variable name goes in `api_key_env`. Automated tests simulate responses. See the user-supplied [live baseline](docs/baseline.en.md). Set `base_url` to a custom HTTPS endpoint if needed. Embedding and reranking share the URL and key and use `/embeddings` and `/rerank` respectively. After changing the URL, review grants and rebuild the vector index.
+Update the existing `remote` section in `~/.dayknow/config.yaml` and keep your other settings. This example uses Moark. Only the variable name goes in `api_key_env`. Automated tests simulate responses. See the user-supplied [live baseline](docs/baseline.en.md). Set `base_url` to a custom HTTPS endpoint if needed. Embedding and reranking share the URL and key and use `/embeddings` and `/rerank` respectively. After changing the URL, review grants and rebuild the vector index.
 
 ```yaml
 remote:
@@ -290,6 +292,18 @@ remote:
   rerank: Qwen3-Reranker-4B
   timeout_seconds: 5
 ```
+
+Check the endpoint first. A nonempty `MOARK_API_KEY` in the process environment takes priority and lets you skip login.
+
+```sh
+dk auth login       # Enter a hidden key to save or replace this library's credential
+dk auth status      # Show the source, file state and remote setting
+dk doctor           # Local checks
+```
+
+The CLI, TUI, SDK and MCP read the same library's `auth.json` per request. The default file is `~/.dayknow/auth.json`, stored in plaintext with mode `0600`. Programs with read access under your OS account can still obtain the key. The file is bound to the endpoint and variable name. Check changes before logging in again. Login leaves networking and outbound grants unchanged.
+
+`dk auth logout` removes only this library's file credential. See [credential management](docs/cli.en.md#dk-auth).
 
 ### 2. Authorize content and index embeddings
 
@@ -363,6 +377,18 @@ Set EDITOR to choose an editor. The default is vi. Both new and edit accept `--f
 MCP accepts new knowledge through `propose_knowledge` and revisions through `propose_update`. Read-only sessions hide both. Clients upgrading from v1.3.0 must read MCP lists and search hits from `structuredContent.items`.
 
 Use `--commit SHA --files path1,path2` on project notes and `--review-after YYYY-MM-DD` for a UTC review date. Git checks compare committed files only.
+
+**Knowledge validity and version applicability are independent.** Inspect `validity` and `applicability` with `dk show ID --json`. Review dates, source changes, conflicting facts on the same baseline and supersession affect validity. Switching branches only changes the Git comparison. It leaves notes, approvals and review dates intact. The TUI library shows the baseline and checks applicability on opening details.
+
+| Applicability | Meaning |
+| --- | --- |
+| `general` | No complete project commit and file baseline. Legacy behavior applies. |
+| `exact` | HEAD matches a verified baseline commit. |
+| `compatible` | The commit differs but every associated file has identical committed content. |
+| `changed` | Associated files changed. Check the conclusion before use. |
+| `unknown` | Local evidence is unavailable. Inspect `evidence_reason`. |
+
+A release branch may retry three times and a development branch eight times. Rechecking with a different commit, the relevant files and a corrected body creates a separate note. Returning to the release branch restores the original citation. Older clients can keep using `freshness` and `issues` for the combined check. Direct citation requires current, applicable knowledge with no unresolved conflicts.
 
 **Recheck a memory when it matters.** `dk context "payment callback" --json` keeps current citations in `sources`. Relevant older notes can appear separately in `reference_candidates` when review is due, files changed or Git evidence is unavailable. Check the code before using a lead. Use `--current-only` to omit leads. After checking an agent note, submit its full text, evidence and next review date with [propose_update](docs/agents.en.md#rechecking-a-memory). A published revision must pass citation checks again.
 

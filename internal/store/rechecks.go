@@ -16,6 +16,7 @@ type ReviewTarget struct {
 	Citation
 	ReviewID          string
 	SubmittedRevision string
+	SubmittedID       string
 }
 
 type ReviewStatus struct {
@@ -152,6 +153,38 @@ func (s *Store) CheckReview(ctx context.Context, ref ReviewTarget) (ReviewStatus
 	n, err := s.reviewNote(ctx, ref)
 	if err != nil {
 		return ReviewStatus{}, err
+	}
+	if ref.SubmittedID != "" && ref.SubmittedID != ref.ID {
+		out.Status = "revision_changed"
+		if n.Revision != ref.Revision || !validRevision(ref.SubmittedRevision) || !validID.MatchString(ref.SubmittedID) {
+			return out, nil
+		}
+		// Match the exact child receipt in the source space. A different
+		// task's draft or another revision cannot complete this review.
+		child, err := s.load(n.owner, ref.SubmittedID, false)
+		if errors.Is(err, os.ErrNotExist) {
+			child, err = s.load(n.owner, ref.SubmittedID, true)
+		}
+		if errors.Is(err, os.ErrNotExist) {
+			return out, nil
+		}
+		if err != nil {
+			return ReviewStatus{}, err
+		}
+		if child.Revision != ref.SubmittedRevision || child.VersionOf != ref.ID || child.VersionOfRevision != ref.Revision || child.Owner != OwnerAgent || child.RecheckResult != "corrected" {
+			return out, nil
+		}
+		switch child.Status {
+		case "draft":
+			out.Status = "pending_review"
+		case "published":
+			s.fresh(ctx, &child)
+			out.Status, out.At = child.RecheckResult, child.Updated
+			if child.Freshness != "current" {
+				out.Status = "still_stale"
+			}
+		}
+		return out, nil
 	}
 	switch {
 	case n.Revision != ref.Revision:

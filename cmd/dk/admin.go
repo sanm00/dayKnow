@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 
@@ -78,8 +77,9 @@ func (c *cli) doctor(ctx context.Context, s *store.Store) error {
 		return e
 	}
 	cfg := s.Config.Remote
-	if cfg.Enabled && os.Getenv(cfg.KeyEnv) == "" {
-		return fmt.Errorf("请设置环境变量 %s 或执行 dk config remote.enabled false", cfg.KeyEnv)
+	auth := s.AuthStatus()
+	if cfg.Enabled && auth.Source == "none" {
+		return fmt.Errorf("API Key 不可用（auth.json: %s），请执行 dk auth login、设置环境变量 %s 或执行 dk config remote.enabled false", auth.File, cfg.KeyEnv)
 	}
 	if c.probe {
 		return c.diagnose(ctx, s)
@@ -90,8 +90,8 @@ func (c *cli) doctor(ctx context.Context, s *store.Store) error {
 		if cfg.Enabled {
 			state = "已启用"
 		}
-		if os.Getenv(cfg.KeyEnv) != "" {
-			key = "已设置"
+		if auth.Source != "none" {
+			key = "已设置 · " + auth.Source
 		}
 		fmt.Printf("远程配置  %s\nAPI Key   %s\n服务连通性  未检测（dk doctor --remote 可能计费）\n", state, key)
 		return nil

@@ -16,8 +16,8 @@ func TestReviewCacheIsBoundedAndIsolated(t *testing.T) {
 		t.Fatal("old handle retained")
 	}
 	id := fmt.Sprintf("%032x", 256)
-	first.submitted(id, "revision")
-	if ref, ok := first.lookup(id); !ok || ref.SubmittedRevision != "revision" || ref.space != "test" {
+	first.submitted(id, dk.Note{ID: "variant", Revision: "revision"})
+	if ref, ok := first.lookup(id); !ok || ref.SubmittedID != "variant" || ref.SubmittedRevision != "revision" || ref.space != "test" {
 		t.Fatal(ref)
 	}
 	if _, ok := second.lookup(id); ok {

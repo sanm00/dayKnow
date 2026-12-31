@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Automatic agent saves require a value assessment. Low-value candidates are skipped before draft creation. Existing citations and reviews are unchanged.
+- Knowledge validity and Git applicability are now separate. A cross-version correction preserves both notes and keeps the original task review handle.
 - Context separates historical leads from current citations. MCP clients can check task reviews and record deferred attempts. Use `dk history ID --rechecks` to inspect local records.
 - Run `dk space repo remember` in a bound checkout to verify Git evidence from other directories. Use `dk space repo forget` to remove the local path and keep the binding.
 - The TUI refreshes notes updated by other processes, preserves reading position and explains why evidence could not be verified.

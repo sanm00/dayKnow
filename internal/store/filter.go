@@ -24,6 +24,12 @@ type NoteFilter struct {
 	referenceOnly            bool
 }
 
+func (n Note) matchesCommit(prefix string) bool {
+	return strings.HasPrefix(n.Commit, prefix) || slices.ContainsFunc(n.ConfirmedCommits, func(c string) bool {
+		return strings.HasPrefix(c, prefix)
+	})
+}
+
 func (f NoteFilter) Match(n Note) bool {
 	if f.Owner != "" && f.Owner != "all" && f.Owner != n.Owner && !(f.IncludeUnassigned && f.Owner == OwnerUser && n.Owner == OwnerUnknown) {
 		return false
@@ -31,7 +37,7 @@ func (f NoteFilter) Match(n Note) bool {
 	if f.CurrentOnly && n.Freshness != "current" || f.referenceOnly && !n.referenceEligible() {
 		return false
 	}
-	if f.Type != "" && f.Type != n.Type || f.Task != "" && f.Task != n.Task || !strings.HasPrefix(n.Commit, f.Commit) || f.Stale && n.Freshness == "current" {
+	if f.Type != "" && f.Type != n.Type || f.Task != "" && f.Task != n.Task || !n.matchesCommit(f.Commit) || f.Stale && n.Freshness == "current" {
 		return false
 	}
 	for _, tag := range f.Tags {

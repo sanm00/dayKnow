@@ -17,6 +17,10 @@ WRITE_TOOLS = {"propose_knowledge", "propose_update", "defer_recheck"}
 SPACE_TOOLS = {"create_space", "rename_space", "archive_space", "restore_space"}
 
 
+ASSESSMENT = dict(scenario="Choose lock order on a later migration", reuse="recurring",
+                  gain="non_obvious", impact="decision", durability="lasting", evidence="verified")
+
+
 def run(*args):
     return subprocess.check_output(args, cwd=home, env=env, timeout=30, text=True)
 
@@ -112,38 +116,65 @@ def publish_fixture(note):
         os.close(slave)
 
 
+def value_workflow():
+    """Test the actual tool schema, validation and non-persistence on both connection types."""
+    for command, target in [(server, {}), ((DK, "mcp"), {"space": "fixture"})]:
+        with session(*command) as client:
+            assert "value_assessment" in client.guidance
+            schema = next(t for t in rpc(client, "tools/list", {})["tools"] if t["name"] == "propose_knowledge")
+            fields = schema["inputSchema"]["properties"]["value_assessment"]
+            assert set(fields["required"]) == set(ASSESSMENT) and fields["additionalProperties"] is False
+            proposal = dict(target, content="# DisposableObservation\nSynthetic one-off result", task="value-check")
+            for extra in [{}, {"value_assessment": None}, {"value_assessment": {}},
+                          {"value_assessment": dict(ASSESSMENT, reuse="bad")},
+                          {"value_assessment": dict(ASSESSMENT, scenario=False)},
+                          {"value_assessment": dict(ASSESSMENT, level="high")}]:
+                response = rpc(client, "tools/call", dict(name="propose_knowledge", arguments=dict(proposal, **extra)))
+                assert response.get("isError"), response
+            rejected = dict(ASSESSMENT, reuse="one_off", scenario="PrivateScenarioFixture")
+            skip = call(client, "propose_knowledge", **proposal, value_assessment=rejected)
+            assert skip["status"] == skip["action"] == "skipped" and not skip.get("id") and not skip.get("revision")
+            assert skip["skip_reason"] == "no_reuse_scenario" and not skip["review_required"]
+            assert "PrivateScenarioFixture" not in json.dumps(skip) and "DisposableObservation" not in json.dumps(skip)
+            assert not call(client, "search_knowledge", query="DisposableObservation", **target)["items"]
+            ctx = call(client, "get_context", task="value-check", **target)
+            assert not ctx.get("sources") and not ctx.get("reference_candidates")
+            assert not json.loads(run(DK, "review", "-s", "fixture", "--json"))["data"]
+    print("Mandatory value assessments and skipped writes passed")
+
+
 def policy_workflow():
     args = dict(task="T1", content="# Fixture\nsynthetic session memory")
     with session(*server) as p:
-        first = call(p, "propose_knowledge", **args)
+        first = call(p, "propose_knowledge", value_assessment=ASSESSMENT, **args)
         assert first["status"] == "published" and not first["review_required"]
         assert first["review_mode"] == "smart" and first["origin"] == "agent"
-        assert first["owner"] == "agent"
-        flagged = call(p, "propose_knowledge", content="# Review", tags=["critical"], review_mode="auto")
+        assert first["owner"] == "agent" and first["value_level"] == "high"
+        flagged = call(p, "propose_knowledge", value_assessment=ASSESSMENT, content="# Review", tags=["critical"], review_mode="auto")
         assert flagged["review_required"] and flagged["review_reason"] == "required_tag"
         assert not call(p, "get_context", tags=["critical"]).get("sources")
     with session(*server) as p:
         source, = call(p, "get_context", task="T1")["sources"]
         assert source["id"] == first["id"]
         assert call(p, "get_knowledge", **source)["content"] == args["content"]
-        assert call(p, "propose_knowledge", **args)["id"] == first["id"]
-        retry = call(p, "propose_knowledge", task="T1", content=args["content"].replace("\n", "\r\n") + "\r\n")
+        assert call(p, "propose_knowledge", value_assessment=ASSESSMENT, **args)["id"] == first["id"]
+        retry = call(p, "propose_knowledge", value_assessment=ASSESSMENT, task="T1", content=args["content"].replace("\n", "\r\n") + "\r\n")
         assert retry["action"] == "duplicate" and retry["revision"] == first["revision"]
         extra = args["content"] + "\nAdditional evidence"
-        updated = call(p, "propose_knowledge", task="T1", content=extra)
+        updated = call(p, "propose_knowledge", value_assessment=ASSESSMENT, task="T1", content=extra)
         assert updated["action"] == "updated" and updated["id"] == first["id"]
         assert updated["base_revision"] == first["revision"] and updated["status"] == "published"
         stale = rpc(p, "tools/call", dict(name="propose_update", arguments=dict(
             id=first["id"], revision=first["revision"], content="outdated")))
         assert stale.get("isError"), stale
-        clash = call(p, "propose_knowledge", task="T1", content="# Fixture\nConflicting conclusion")
+        clash = call(p, "propose_knowledge", value_assessment=ASSESSMENT, task="T1", content="# Fixture\nConflicting conclusion")
         assert clash["review_required"] and clash["review_reason"] == "title_conflict"
         assert call(p, "get_knowledge", id=updated["id"])["content"] == extra
         run(DK, "config", "review.mode", "auto")
-        auto = call(p, "propose_knowledge", content="# Automatic", tags=["critical"])
+        auto = call(p, "propose_knowledge", value_assessment=ASSESSMENT, content="# Automatic", tags=["critical"])
         assert auto["status"] == "published" and auto["review_mode"] == "auto"
         run(DK, "config", "review.mode", "manual")
-        pending = call(p, "propose_knowledge", content="# Manual")
+        pending = call(p, "propose_knowledge", value_assessment=ASSESSMENT, content="# Manual")
         assert pending["status"] == "draft" and pending["review_mode"] == "manual"
     print("MCP policy switches and cross-session publication passed")
 
@@ -151,12 +182,12 @@ def policy_workflow():
 def workflow():
     args = dict(task="T42", tags=["sqlite","guide"], type="solution", content="# SQLite\nsynthetic evidence", files=["db.go"])
     with session(*server) as p:
-        draft = call(p, "propose_knowledge", **args)
+        draft = call(p, "propose_knowledge", value_assessment=ASSESSMENT, **args)
         assert draft["status"] == "draft" and draft["review_required"] is True
         assert draft["next_action"] == "await_human_review"
         assert not call(p, "get_context", task="T42").get("sources")
     with session(*server) as p:
-        assert call(p, "propose_knowledge", **args)["id"] == draft["id"]
+        assert call(p, "propose_knowledge", value_assessment=ASSESSMENT, **args)["id"] == draft["id"]
     publish_fixture(draft)
     with session(*server, "--read-only") as p:
         tools = rpc(p, "tools/list", {}, 3)["tools"]
@@ -190,7 +221,7 @@ def workflow():
             if tool["name"] in ("search_knowledge", "get_context", "propose_knowledge", "propose_update"):
                 assert not (tool.get("annotations") or {}).get("readOnlyHint")
     with session(*server) as p:
-        receipt = call(p, "propose_knowledge", **args)
+        receipt = call(p, "propose_knowledge", value_assessment=ASSESSMENT, **args)
         assert receipt["id"] == draft["id"] and receipt["status"] == "published"
         assert receipt["review_required"] is False and receipt["next_action"] == "none"
         revision = call(p, "propose_update", id=receipt["id"], revision=receipt["revision"],
@@ -209,7 +240,7 @@ def stdio_workflow():
         tools = rpc(p, "tools/list", {}, 3)["tools"]
         assert {t["name"] for t in tools} == READ_TOOLS | WRITE_TOOLS
         assert all(key in p.guidance for key in (*WRITE_TOOLS, "search_knowledge", "review_required"))
-        note = call(p, "propose_knowledge", task="setup", content="# Sample\nSynthetic handoff")
+        note = call(p, "propose_knowledge", value_assessment=ASSESSMENT, task="setup", content="# Sample\nSynthetic handoff")
         assert note["status"] == "published"
     with session(DK, "mcp", "--home", env["DAYKNOW_HOME"], "--space", "dayknow", "--read-only") as p:
         tools = rpc(p, "tools/list", {}, 3)["tools"]
@@ -247,8 +278,8 @@ def hub_workflow():
         assert "create_space" not in limited.guidance
         assert all(row["writable"] and not row["manageable"] for row in call(limited, "list_spaces"))
         denied(limited, "list_spaces", archived=True)
-        denied(limited, "propose_knowledge", space="missing", content="test")
-        assert call(limited, "propose_knowledge", space="default", content="# Limited")["status"] == "published"
+        denied(limited, "propose_knowledge", value_assessment=ASSESSMENT, space="missing", content="test")
+        assert call(limited, "propose_knowledge", value_assessment=ASSESSMENT, space="default", content="# Limited")["status"] == "published"
         try:
             denied(limited, "create_space", name="missing")
         except RuntimeError as e:
@@ -290,21 +321,21 @@ def hub_workflow():
         denied(a, "rename_space", space="team", revision="stale", new_name="other")
         assert {"team", "default"} <= spaces(a)
         assert all(row["writable"] for row in call(a, "list_spaces"))
-        denied(a, "propose_knowledge", content="missing target")
+        denied(a, "propose_knowledge", value_assessment=ASSESSMENT, content="missing target")
         denied(a, "get_context", spaces=["team"])
         denied(a, "search_knowledge", query="test", hybrid=True)
-        denied(a, "propose_knowledge", space="team", content="unsafe", review_mode="auto")
+        denied(a, "propose_knowledge", value_assessment=ASSESSMENT, space="team", content="unsafe", review_mode="auto")
         for bad in ("missing", "personal", "global", " team", "../team", ".", "", None, ["team"], 42):
             denied(a, "list_knowledge", space=bad)
-            denied(a, "propose_knowledge", space=bad, content="invalid destination")
+            denied(a, "propose_knowledge", value_assessment=ASSESSMENT, space=bad, content="invalid destination")
         assert "missing" not in spaces(a)
 
         body = "# HubFixture\nShared example"
         for name in ("default", "team"):
             args = dict(space=name, content=body, task="HUB-1")
-            n = call(a, "propose_knowledge", **args)
+            n = call(a, "propose_knowledge", value_assessment=ASSESSMENT, **args)
             assert n["action"] == "created" and n["status"] == "published" and n["space"] == name
-            assert call(a, "propose_knowledge", **args)["action"] == "duplicate"
+            assert call(a, "propose_knowledge", value_assessment=ASSESSMENT, **args)["action"] == "duplicate"
             assert call(b, "get_knowledge", space=name, id=n["id"])["content"] == body
             sources = call(b, "get_context", space=name, query="HubFixture")["sources"]
             assert [x["id"] for x in sources] == [n["id"]]
@@ -323,19 +354,19 @@ def hub_workflow():
         assert call(b, "search_knowledge", space="team", query="HubFixture")["items"][0]["id"] == team["id"]
         denied(b, "get_knowledge", id=team["id"], space="default")
         denied(b, "get_links", id=team["id"], space="default")
-        conflict = call(a, "propose_knowledge", space="team", content="# HubFixture\nDifferent")
+        conflict = call(a, "propose_knowledge", value_assessment=ASSESSMENT, space="team", content="# HubFixture\nDifferent")
         assert conflict["review_required"] and conflict["review_reason"] == "title_conflict"
         renamed = call(a, "rename_space", space="team", revision=row["revision"], new_name="new-team")
         assert renamed["previous"] == "team" and renamed["space"] == "new-team"
         assert "team" not in spaces(b) and "new-team" in spaces(b)
-        denied(a, "propose_knowledge", space="team", content="stale")
+        denied(a, "propose_knowledge", value_assessment=ASSESSMENT, space="team", content="stale")
         denied(b, "get_knowledge", **team)
         assert call(b, "get_knowledge", space="new-team", id=team["id"])["space"] == "new-team"
         assert "team" not in spaces(a)
         archived = call(a, "archive_space", space="new-team", revision=renamed["revision"])
         assert archived["archived"] and "new-team" not in spaces(b)
         denied(a, "get_knowledge", id=team["id"], space="new-team")
-        denied(a, "propose_knowledge", space="new-team", content="blocked")
+        denied(a, "propose_knowledge", value_assessment=ASSESSMENT, space="new-team", content="blocked")
         denied(a, "create_space", name="new-team")
         denied(a, "restore_space", space="new-team", revision=renamed["revision"])
     with session(*hub) as p:
@@ -361,10 +392,10 @@ def privacy_workflow():
     run(DK, "config", "review.mode", "auto")
     body = "# Coordinator fake@example.invalid\nNotice 密码是 MarkerFixture，周五值班。"
     with session(*server) as p:
-        row = call(p, "propose_knowledge", content=body, tags=["privacy-fixture"],
+        row = call(p, "propose_knowledge", value_assessment=ASSESSMENT, content=body, tags=["privacy-fixture"],
                    files=["file@example.invalid"], task="privacy-check")
         assert row["redacted"] and row["status"] == "published"
-        link = call(p, "propose_knowledge", content="# Link\n[[" + row["id"] + "]]")
+        link = call(p, "propose_knowledge", value_assessment=ASSESSMENT, content="# Link\n[[" + row["id"] + "]]")
     local = json.loads(run(DK, "show", row["id"], "--space", "fixture", "--json"))["data"]
     assert local["content"] == body and local["sensitivity"]["has_sensitive"]
     for cmd in (server, (DK, "mcp", "--read-only")):
@@ -435,7 +466,7 @@ def memory_recheck():
             assert rpc(client, "tools/call", dict(name=name, arguments=args)).get("isError")
 
         body = "# RecallFixture\nHistorical test solution"
-        old = call(client, "propose_knowledge", space=space, owner="agent", content=body,
+        old = call(client, "propose_knowledge", value_assessment=ASSESSMENT, space=space, owner="agent", content=body,
                    review_after="2000-01-01", files=["demo.go"])
         query = dict(space=space, query="RecallFixture")
         brief = call(client, "get_context", **query)
@@ -513,7 +544,7 @@ def memory_recheck():
         assert item["review_action"] == "manual_only"
         denied("defer_recheck", **dict(defer, review_id=item["review_id"]))
         denied("propose_update", **dict(review, review_id=item["review_id"], id=user["id"], revision=user["revision"]))
-        pending = call(client, "propose_knowledge", space=space, owner="agent",
+        pending = call(client, "propose_knowledge", value_assessment=ASSESSMENT, space=space, owner="agent",
                        content="# ManualRecheckFixture", review_after="2000-01-01")
         run(DK, "config", "review.mode", "manual")
         with session(DK, "mcp", "--space", space) as fixed:
@@ -564,7 +595,7 @@ def management_workflow():
 
     with session(DK, "mcp") as client:
         space = "policy-fixture"
-        a, b = [call(client, "propose_knowledge", space=space,
+        a, b = [call(client, "propose_knowledge", value_assessment=ASSESSMENT, space=space,
                      content=f"# TestRule{num}\nretry_count={num}") for num in (3, 8)]
         assert b["issues"] == ["conflict"]
         assert rpc(client, "tools/call", dict(name="get_knowledge", arguments=dict(
@@ -617,6 +648,59 @@ def management_workflow():
     print("Conflict, replacement, scoped context, archive and human-only deletion passed")
 
 
+def versioned_memory():
+    """Switch branches while a single stdio MCP connection remains open."""
+    space = "version-fixture"
+    repo = home / space
+    repo.mkdir()
+    def git(*args):
+        return run("git", "-C", str(repo), "-c", "user.name=Fixture", "-c",
+                   "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *args).strip()
+
+    def commit(value):
+        (repo / "rules").write_text(value)
+        git("add", "rules")
+        git("commit", "-qm", "fixture")
+        return git("rev-parse", "HEAD")
+
+    git("init", "-q", "-b", "release")
+    base = commit("3")
+    run(DK, "space", "create", space)
+    for args in [("bind", space), ("repo", "remember")]:
+        subprocess.check_call([DK, "space", *args], cwd=repo, env=env, stdout=subprocess.DEVNULL)
+    run(DK, "config", "review.mode", "smart")
+    with session(DK, "mcp") as client:
+        def context():
+            return call(client, "get_context", space=space, query="VersionFixture")
+        original = call(client, "propose_knowledge", value_assessment=ASSESSMENT, space=space, owner="agent", commit=base,
+                        files=["rules"], content="# VersionFixture\nretry_count=3")
+        source, = context()["sources"]
+        assert call(client, "get_knowledge", **source)["applicability"] == "exact"
+        git("switch", "-qc", "feature")
+        head = commit("8")
+        brief = context()
+        assert not brief.get("sources") and not brief["markdown"]
+        lead, = brief["reference_candidates"]
+        assert lead["validity"] == "current" and lead["applicability"] == "changed"
+        assert rpc(client, "tools/call", dict(name="get_knowledge", arguments=source))["isError"]
+        receipt = call(client, "propose_update", space=space, id=original["id"], revision=original["revision"],
+                       review_id=lead["review_id"], content="# VersionFixture\nretry_count=8",
+                       verification_reason="checked rules", review_after="2099-01-01", commit=head, files=["rules"])
+        assert receipt["status"] == "published" and receipt["id"] != original["id"], receipt
+        def check():
+            return call(client, "check_task_reviews", review_ids=[lead["review_id"]])["items"][0]["status"]
+        assert check() == "corrected"
+        brief = context()
+        assert not brief.get("reference_candidates")
+        current, = brief["sources"]
+        assert call(client, "get_knowledge", **current)["id"] == receipt["id"]
+        git("switch", "-q", "release")
+        assert check() == "still_stale"
+        assert context()["sources"] == [source]
+        assert call(client, "get_knowledge", **source)["revision"] == original["revision"]
+    print("Version-specific recall, citation checks and tracked rechecks passed")
+
+
 def project_workflow():
     """One MCP connection must not carry the last project into the next task."""
     def cli(cwd, *args, body=None, error=None):
@@ -661,13 +745,14 @@ def project_workflow():
 
         first, second = target(a), target(b)
         for location in (first, second):
-            receipt = call(client, "propose_knowledge", **location, owner="agent", content="# SharedFixture")
+            receipt = call(client, "propose_knowledge", value_assessment=ASSESSMENT, **location, owner="agent", content="# SharedFixture")
             assert receipt["owner"] == "agent" and receipt["space"] == location["space"]
             assert receipt["space_reason"] == "project_binding" and receipt["id"] != note["id"]
         # A later explicit save must not reuse or transfer an automatic note.
-        auto = call(client, "propose_knowledge", **second, content="# SharedFixture")
+        auto = call(client, "propose_knowledge", value_assessment=ASSESSMENT, **second, content="# SharedFixture")
         assert auto["owner"] == "agent" and auto["action"] == "duplicate"
         requested = call(client, "propose_knowledge", **second, owner="user", content="# SharedFixture")
+        assert "value_level" not in requested
         assert requested["owner"] == "user" and requested["origin"] == "agent"
         assert requested["id"] != auto["id"] and requested["action"] == "created"
         assert call(client, "propose_knowledge", **second, owner="user", content="# SharedFixture")["id"] == requested["id"]
@@ -679,7 +764,7 @@ def project_workflow():
         target(unknown)
         for bad in (dict(first, space="default"), dict(first, project=second["project"]),
                     dict(first, space_revision="0" * 64), dict(first, owner="all"), dict(first, owner=None)):
-            assert invoke("propose_knowledge", content="denied", **bad)["isError"]
+            assert invoke("propose_knowledge", value_assessment=ASSESSMENT, content="denied", **bad)["isError"]
         assert invoke("list_spaces", project="/tmp")["isError"]
         for name in ("list_knowledge", "get_context", "search_knowledge"):
             assert invoke(name, owner="other", space="alpha")["isError"]
@@ -689,7 +774,7 @@ def project_workflow():
         assert all(r["owner"] == "agent" for r in refs)
         assert invoke("get_knowledge", **dict(refs[0], owner="user"))["isError"]
         cli(a, "space", "unbind")
-        assert invoke("propose_knowledge", content="unbound", **first)["isError"]
+        assert invoke("propose_knowledge", value_assessment=ASSESSMENT, content="unbound", **first)["isError"]
         cli(a, "add", "-", body="unbound", error="space_required")
     assert [x["owner"] for x in cli(b, "ls", "-s", "alpha")] == ["user"]
     assert len(cli(a, "list", "-s", "alpha", "--owner", "all")) == 2
@@ -732,6 +817,7 @@ if __name__ == "__main__":
         hub_workflow()
         for project in ("dayknow", "fixture"):
             run(DK, "space", "create", project)
+        value_workflow()
         stdio_workflow()
         policy_workflow()
         workflow()
@@ -740,4 +826,5 @@ if __name__ == "__main__":
         management_workflow()
         memory_recheck()
         project_workflow()
+        versioned_memory()
         clients(args.clients)

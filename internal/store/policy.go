@@ -97,7 +97,9 @@ func (s *Store) submitLocked(ctx context.Context, key string, n Note, replace bo
 	n.ReviewReason = reviewDecision(p, n, old, conflict)
 	if n.ReviewReason == "low_risk" && p.DetectConflict {
 		n.owner = key
-		ids, e := s.validity(ctx, key).conflicts(ctx, s, n, extractClaims(n, s.scans))
+		v := s.validity(ctx, key)
+		v.assess(ctx, s, &n, n.ReviewAfter)
+		ids, _, e := v.conflicts(ctx, s, n, extractClaims(n, s.scans))
 		if e != nil {
 			return Note{}, e
 		}

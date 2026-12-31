@@ -79,9 +79,45 @@ See the [CLI permissions table](cli.en.md#dk-mcp). Use `--read-only` for queries
    For automatic routing, run `dk status --project --json` in the task workspace using MCP's executable and library. Pass `data.key` as `project` to `list_spaces`. Match `suggested_space` to a writable item in `items`. Never send paths or reuse a previous project. Never infer a destination from the server directory. Pause automatic writes for unbound projects. Check active spaces and ask whether to use a match and whether to bind it. A name is only a hint. If none matches, check `list_spaces(archived=true)`. Ask about restoring a match, or suggest a name and ask about creation and binding if no match exists. Never create if archives cannot be checked. Confirm creation, restoration and binding with the user first. If the workspace is unclear, mappings conflict or access is read-only, explain and pause that write. Never fall back to `default`. Creation alone does not bind the project. After an authorized `dk space bind NAME` in the target workspace, refresh project status and spaces. Verify the writable destination and current revision before submitting. For automatic selection pass `project`, the exact `space` and the item's `revision` as `space_revision` to `propose_knowledge`.
 
    Always supply the owner for new notes. Use `owner=agent` for verified, reusable findings the agent saves automatically and `owner=user` when the user explicitly asks to save or remember something. Check for duplicates globally and within the target. Only reuse duplicates with matching space and owner. Keep the original space and ownership on edits. `list_knowledge`, `search_knowledge` and `get_context` accept `owner` as `user`, `agent` or `all` (default).
-4. Both `propose_knowledge` and `propose_update` require `space`. Updates also require the original ID, current revision and complete body. Example submission arguments are `{"space":"web","owner":"agent","content":"# Caching\nClear old entries after changing settings."}`. Refresh spaces and citations after conflicts. Review and authorized embedding policies still apply.
+4. Both `propose_knowledge` and `propose_update` require `space`. Updates also require the original ID, current revision and complete body. Automatic saves also require a [value assessment](#automatic-save-criteria). Refresh spaces and citations after conflicts. Review and authorized embedding policies still apply.
 
 The [space management tools](api.en.md#managing-spaces) support creation for a clear project after checking active and archived spaces. Follow client approval rules. Rename, archive or restore only on explicit user request.
+
+## Automatic save criteria
+
+Consider the next independent task. Who will use the finding, in which situation, and what action will change? Skip isolated samples, routine code lookups and facts fully covered by accessible documentation. Investigation cost alone is insufficient. A rare recovery procedure can qualify if it prevents serious harm.
+
+MCP `propose_knowledge` requires `value_assessment` for `owner=agent`, including when owner is omitted. Check evidence, existing documentation and duplicates first. This example assumes a verified constraint in a fixed project. Supply the destination and required binding fields in hub mode.
+
+```json
+{
+  "owner": "agent",
+  "content": "# Prevent duplicate delivery during recovery\nPause consumers and verify the acknowledgment cursor before resuming. An isolated replay showed that starting consumers first redelivered acknowledged batches.",
+  "value_assessment": {
+    "scenario": "On the next disaster recovery, verify the cursor before starting consumers to avoid duplicate delivery",
+    "reuse": "rare",
+    "gain": "non_obvious",
+    "impact": "serious_risk",
+    "durability": "lasting",
+    "evidence": "verified"
+  }
+}
+```
+
+| Required field | Values and rules |
+| --- | --- |
+| `scenario` | Up to 240 characters describing a future task and action. Blank skips the save. Omit secrets. |
+| `reuse` | `recurring` qualifies. `rare` requires serious risk. `one_off` and `uncertain` are skipped. |
+| `gain` | `non_obvious` adds knowledge. `obvious` requires serious risk. `documented` means fully covered and is skipped. |
+| `impact` | `decision` changes a decision, `saves_work` saves repeated investigation, `serious_risk` prevents specific harm, `none` has no impact. |
+| `durability` | `lasting` qualifies. `temporary` is skipped. |
+| `evidence` | `verified` qualifies. `unverified` is skipped. |
+
+The agent judges the evidence in context. DayKnow applies local rules without a model call. Missing fields, wrong types or unsupported values fail validation. Eligible decisions and serious risks receive `high`. Other useful findings receive `standard`. Deduplication and review still apply. Only `value_level` is stored. Retries reuse the existing receipt.
+
+Low-value (`low`) and disposable (`none`) findings return `action=skipped`, `status=skipped` and `skip_reason` without a new ID, draft or embedding job, even in `review.mode=auto`. Never bypass this decision by switching owners or using an update.
+
+Use `owner=user` without an assessment for explicit user requests. Existing notes need no migration. Value never changes search order, citation checks, rechecks or task reviews. Omit the assessment on `propose_update`.
 
 ## Opt-in hybrid retrieval
 
@@ -108,6 +144,10 @@ brief, err := client.BuildContext(ctx, dk.ContextOptions{
 
 ## Rechecking a memory
 
+Check `validity` and `applicability` separately. A branch switch alone does not justify a rewrite. Look for an existing note for this version first. For a cross-version recheck include the verified `commit` and `files`. If the body changes, verify the separate note using the returned ID and revision. Keep the original `review_id` for the task check.
+
+Confirming an unchanged body and file set retains the original ID and previously valid baselines. When an earlier baseline matches, `matched_commit` identifies it. Contradictory explicit facts across two applicable versions still set `conflict` in `issues` and block citation.
+
 1. Treat `reference_candidates` as historical leads only. Local retrieval can return due notes, changed files or sources, and unavailable Git evidence. Conflicts, replacements, missing tracked sources, invalid paths and damaged metadata stay excluded. Use `current_only=true` to omit all leads.
 2. Proactively read each directly relevant lead with `get_knowledge` using its ID and original space (ID only for a fixed connection). Compare the returned revision with the candidate. Check the latest code, tests or source. If evidence is insufficient, leave the note alone.
 3. For an unmasked agent note, send `propose_update` with the lead’s `review_id`, original space, ID, revision, complete `content`, non-empty `verification_reason` and a future UTC `review_after` (YYYY-MM-DD). Keep the body unchanged if still accurate. Otherwise correct it. Refresh `commit` and `files` together when code has changed. Omitted fields retain their previous values. A tracked source change requires sync. Users can run `dk verify` for their own notes.
@@ -116,6 +156,8 @@ brief, err := client.BuildContext(ctx, dk.ContextOptions{
 6. Before finishing, call `check_task_reviews` with 1–32 directly relevant `review_ids` from this task. Skip if none. Each connection remembers its latest 256 handles. Resolve `needs_review` where possible. The `unresolved` count includes deferred, pending, changed and unavailable items. Re-read changed revisions, never resubmit pending drafts, and report material gaps without blocking the task. The client initiates this read-only check. It cannot certify a citation.
 
 ## Agent retrieval preferences
+
+Agent retrieval preferences control how queries run. Automatic saves are assessed separately. Value levels do not affect ranking.
 
 For CLI, SDK and MCP clients, `agent.retrieval` defaults to `smart` for per-query selection. Choose `keyword`, `hybrid` or `rerank` for a fixed mode. Configuration alone sends nothing. Use `--use-policy` only with permission to send this task query. Reranking also requires separate snippet grants.
 

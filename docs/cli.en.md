@@ -4,7 +4,7 @@
 
 This version includes breaking changes. Audit scripts before upgrading. Replace the old `--global` with `--default` and remove `--scope`. Existing global storage remains the default library.
 
-[dk](#dk) · [dk init](#dk-init) · [dk config](#dk-config) · [dk status](#dk-status) · [dk doctor](#dk-doctor) · [dk space](#dk-space) · [dk stats](#dk-stats) · [dk cache](#dk-cache) · [dk new](#dk-new) · [dk add](#dk-add) · [dk import](#dk-import) · [dk sync](#dk-sync) · [dk duplicates](#dk-duplicates) · [dk review](#dk-review) · [dk edit](#dk-edit) · [dk archive](#dk-archive) · [dk delete](#dk-delete) · [dk issue list](#dk-issue-list) · [dk supersede](#dk-supersede) · [dk verify](#dk-verify) · [dk ls](#dk-ls) · [dk show](#dk-show) · [dk search](#dk-search) · [dk context](#dk-context) · [dk index](#dk-index) · [dk authorize](#dk-authorize) · [dk export](#dk-export) · [dk backup](#dk-backup) · [dk restore](#dk-restore) · [dk mcp](#dk-mcp) · [dk help](#dk-help) · [dk completion](#dk-completion)
+[dk](#dk) · [dk init](#dk-init) · [dk config](#dk-config) · [dk auth](#dk-auth) · [dk status](#dk-status) · [dk doctor](#dk-doctor) · [dk space](#dk-space) · [dk stats](#dk-stats) · [dk cache](#dk-cache) · [dk new](#dk-new) · [dk add](#dk-add) · [dk import](#dk-import) · [dk sync](#dk-sync) · [dk duplicates](#dk-duplicates) · [dk review](#dk-review) · [dk edit](#dk-edit) · [dk archive](#dk-archive) · [dk delete](#dk-delete) · [dk issue list](#dk-issue-list) · [dk supersede](#dk-supersede) · [dk verify](#dk-verify) · [dk ls](#dk-ls) · [dk show](#dk-show) · [dk search](#dk-search) · [dk context](#dk-context) · [dk index](#dk-index) · [dk authorize](#dk-authorize) · [dk export](#dk-export) · [dk backup](#dk-backup) · [dk restore](#dk-restore) · [dk mcp](#dk-mcp) · [dk help](#dk-help) · [dk completion](#dk-completion)
 
 ## Selecting spaces
 
@@ -132,6 +132,17 @@ agent:
   tokens: 2000
 ```
 
+## dk auth
+
+`dk auth login [--stdin]`, `dk auth status` and `dk auth logout` support `--home DIR` and `--json`. Credentials are per library. Use the same `DAYKNOW_HOME` or `--home` as the target process and omit space flags.
+
+1. Check `dk config remote.base_url` and `dk config remote.api_key_env`. Run `dk auth login` and enter the key at the hidden prompt. Each login replaces the one saved credential. For automation, use `--stdin` to pipe one line from a secret manager, up to 8192 visible ASCII bytes without spaces. Keep keys out of arguments and shell history.
+2. Run `dk auth status --json` or press `i` in the TUI to see the source and file status. A nonempty environment variable wins. The `source` is `environment`, `file` or `none`. File credentials require the original HTTPS URL including the path (trailing slashes ignored) and variable name. Review environment overrides separately when changing destinations.
+3. The `file_status` is `ready` for a match, `missing` for an absent file or `mismatch` for changed settings. For `unsafe` or `invalid`, check ownership, permissions, links and format. DayKnow refuses to use, overwrite or delete unsafe or malformed files. Local search remains available without credentials.
+4. `dk auth logout` removes the file only. Environment variables and provider credentials remain active. File rotation takes effect on subsequent remote requests. Restart long-running processes after clearing inherited overrides or changing endpoint configuration.
+
+`auth.json` contains plaintext. The library directory must belong to the current user and deny writes by group and others. The file must be a regular file owned by that user with mode `0600` and no symbolic or additional hard links. DayKnow omits credentials from backup, restore, export and sync. Exclude them separately from manual copies and external backups. MCP exposes no credential management tools. Login and status run offline and leave outbound grants unchanged.
+
 ## dk status
 
 `dk status [--project] [--json]`
@@ -190,6 +201,8 @@ dk cache clear
 Create a note or draft under the current policy. Without a file, the EDITOR environment variable selects the editor for `dk new` and `dk edit`. It defaults to vi.
 
 ## dk add
+
+For automatic `dk add` and `dk new`, pass `--agent --owner agent --value-assessment "$ASSESSMENT_JSON"`. Use the JSON object inside `value_assessment` in the [automatic save criteria](agents.en.md#automatic-save-criteria). `skipped` means no note or draft was written.
 
 `dk add FILE|- [--title TITLE]`
 

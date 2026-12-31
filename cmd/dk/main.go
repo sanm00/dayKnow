@@ -25,6 +25,7 @@ var errStopReview = errors.New("review stopped")
 
 type object map[string]any
 type cli struct {
+	valueAssessment                                    string
 	issueKind, reason, nextRevision                    string
 	undo                                               bool
 	hub, noSpaceManagement                             bool
@@ -155,6 +156,9 @@ func (c *cli) root() *cobra.Command {
 	r.PersistentFlags().BoolVar(&c.personal, "personal", false, "显式加入私人知识")
 	r.PersistentPreRunE = c.selectTarget
 	r.AddCommand(c.importCommand())
+	login := add("auth login|status|logout", "管理本库的远程 API Key（登录、状态、退出）", 1, 1)
+	login.Flags().Bool("stdin", false, "仅 login 从非终端标准输入读取单行密钥")
+	login.SetFlagErrorFunc(func(*cobra.Command, error) error { return store.ErrInvalid })
 	retired := add("rm", "已停用，请用 archive 或 unarchive", 0, 1)
 	retired.Hidden = true
 	retired.RunE = func(*cobra.Command, []string) error {
@@ -458,6 +462,8 @@ func (c *cli) run(cmd *cobra.Command, args []string) error {
 		data, err = s.ExportSelected(ctx, c.scope, arg, c.format, c.filter, c.dryRun)
 	case "init":
 		return c.initialized(s)
+	case "auth":
+		return c.auth(cmd, s, arg)
 	case "config":
 		return c.settings(ctx, s, args)
 	case "status":
@@ -739,6 +745,9 @@ func (c *cli) print(v any) error {
 		}
 	case store.Note:
 		switch x.Action {
+		case "skipped":
+			fmt.Println(c.label("跳过自动保存，未写入笔记或草稿。", "Automatic save skipped. No note or draft written."), safe(x.SkipReason))
+			return nil
 		case "duplicate":
 			fmt.Println(c.label("重复提交，沿用已有版本。", "Duplicate submission, existing revision retained."))
 		case "updated":

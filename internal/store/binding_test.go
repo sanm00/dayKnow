@@ -136,7 +136,7 @@ func TestOwnershipBoundaries(t *testing.T) {
 	if n.Owner != "user" || n.Origin != "agent" {
 		t.Fatal(n)
 	}
-	a, e := s.ProposeAgent(ctx, Proposal{Owner: "agent", Content: n.Content, Pinned: true})
+	a, e := s.ProposeAgent(ctx, Proposal{ValueAssessment: fixtureAssessment(), Owner: "agent", Content: n.Content, Pinned: true})
 	must(t, e)
 	if a.ID == n.ID || a.Status != "published" {
 		t.Fatal(a)

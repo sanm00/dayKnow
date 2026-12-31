@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/sanm00/dayKnow/internal/credentials"
 	"github.com/sanm00/dayKnow/internal/project"
 	"golang.org/x/sys/unix"
 	"gopkg.in/yaml.v3"
@@ -156,6 +158,9 @@ func applyRecheck(n Note, content string, r Recheck) (Proposal, error) {
 }
 
 func (s *Store) revise(ctx context.Context, id, rev string, p Proposal, draft bool, origin string, recheck *Recheck) (out Note, err error) {
+	if credentials.IsCredential(p.Content) {
+		return Note{}, ErrInvalid
+	}
 	err = s.publishing(ctx, func(s *Store) error {
 		dir := "notes"
 		if draft {
@@ -203,11 +208,47 @@ func (s *Store) revise(ctx context.Context, id, rev string, p Proposal, draft bo
 		if p.Type == "" {
 			p.Type = n.Type
 		}
+		p.ValueAssessment = nil
 		n.Proposal = p
 		n.Origin = origin
+		if bodyKey(previous.Content) != bodyKey(n.Content) || !slices.Equal(previous.Files, n.Files) || previous.Title != n.Title {
+			n.ConfirmedCommits = nil
+		} else if !sameCommit(previous.version(), n.version()) {
+			if n.RecheckResult == "confirmed" && previous.version() != "" && previous.Validity == "current" && previous.EvidenceState != "unavailable" {
+				n.ConfirmedCommits = append([]string{previous.Commit}, previous.ConfirmedCommits...)
+				n.ConfirmedCommits = slices.DeleteFunc(n.ConfirmedCommits, func(c string) bool { return sameCommit(strings.ToLower(c), n.version()) })
+			} else {
+				n.ConfirmedCommits = nil
+			}
+		}
 		policy, e := s.reviewPolicy()
 		if e != nil {
 			return e
+		}
+		// A correction made against a different Git baseline is a new
+		// publication. Leave the source revision and its approvals intact.
+		if recheck != nil && previous.version() != "" && n.RecheckResult == "corrected" {
+			if !sameCommit(previous.version(), n.version()) {
+				n.ID, n.Base, n.Revision = newNoteID(), "", ""
+				n.VersionOf, n.VersionOfRevision = previous.ID, previous.Revision
+				matches, err := s.reviewMatches(ctx, n.owner, n, false, true)
+				if err != nil {
+					return err
+				}
+				if d := matches.duplicate; d != nil {
+					if d.VersionOf != previous.ID || d.VersionOfRevision != previous.Revision || d.RecheckResult != "corrected" || AgentNote(*d).Redacted {
+						return ErrConflict
+					}
+					out = *d
+					out.Action = "duplicate"
+					return nil
+				}
+				out, e = s.submitLocked(ctx, n.owner, n, false, policy, &previous, matches.conflict)
+				return e
+			}
+			if previous.Applicability == "changed" {
+				return fmt.Errorf("%w: supply the verified commit for a cross-version correction", ErrConflict)
+			}
 		}
 		conflict := false
 		if policy.Mode == "smart" && !draft && recheck == nil && equivalent(previous.Proposal, p) {

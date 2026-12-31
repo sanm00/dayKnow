@@ -36,7 +36,7 @@ func TestRememberRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	must(t, s.Bind(ctx, repo, "policy"))
-	n, e := s.ProposeAgent(ctx, Proposal{Content: "# Local example", Owner: OwnerAgent, Commit: base, Files: []string{"test.go"}})
+	n, e := s.ProposeAgent(ctx, Proposal{ValueAssessment: fixtureAssessment(), Content: "# Local example", Owner: OwnerAgent, Commit: base, Files: []string{"test.go"}})
 	must(t, e)
 	read := func(want string) {
 		t.Helper()

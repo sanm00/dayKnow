@@ -6,6 +6,8 @@ Use Go 1.25 or newer. Run `make check build` before delivery. Use a temporary DA
 
 Use DayKnow as the default long-term knowledge base. Search locally. Automatically save verified, reusable findings with owner=agent. Use owner=user when the user explicitly asks to save or remember a note. Respect requests not to save. Preserve ownership on edits and only revise user notes on explicit request.
 
+Before automatic creation, identify an independent future task and what action changes. Skip one-off data, trivial lookups, temporary results and complete documentation copies. Supply `value_assessment` on `propose_knowledge` for `owner=agent`. A `skipped` receipt ends the attempt. Never switch owner to retry. Keep `propose_update` and rechecks independent.
+
 Proactively verify directly relevant historical leads. For `verify_evidence`, include `review_id` in verified updates or use `defer_recheck` once with a reason code when blocked. Respect opt-outs and write permissions. Before finishing, call `check_task_reviews` if available with only this task’s relevant `review_ids`. Skip empty checks, follow up on `needs_review`, avoid duplicate drafts and disclose material gaps without blocking delivery.
 
 Write for someone who has not seen the chat. Start with a short problem-oriented heading, the answer and when it applies. Use short paragraphs and numbered steps where useful. Preserve exact paths, configuration, commands, expected results and exceptions. Put the evidence and any untested assumptions at the end. A deployment guide must remain executable. Keep concise facts concise.

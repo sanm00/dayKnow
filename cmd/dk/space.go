@@ -94,7 +94,7 @@ func (c *cli) selectTarget(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("%w: --approve-all 需要显式单空间与人工确认", store.ErrInvalid)
 	}
 	switch name {
-	case "cache", "config", "init", "backup", "restore":
+	case "auth", "cache", "config", "init", "backup", "restore":
 		if explicit {
 			return store.ErrInvalid
 		}

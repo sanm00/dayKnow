@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sanm00/dayKnow/internal/config"
+	"github.com/sanm00/dayKnow/internal/credentials"
 	"gopkg.in/yaml.v3"
 )
 
@@ -378,6 +379,9 @@ func parseImport(data []byte, name string, o ImportOptions) (Proposal, error) {
 		return Proposal{}, errors.New("expected UTF-8 text")
 	}
 	text := strings.TrimPrefix(strings.ReplaceAll(string(data), "\r\n", "\n"), "\ufeff")
+	if credentials.IsCredential(text) {
+		return Proposal{}, ErrInvalid
+	}
 	var meta struct {
 		Title, Type string
 		Tags        yaml.Node

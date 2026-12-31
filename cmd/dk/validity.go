@@ -13,6 +13,13 @@ import (
 )
 
 func printIssues(n store.Note) {
+	if n.Applicability != "" && n.Applicability != "general" {
+		commit := n.Commit
+		if n.MatchedCommit != "" {
+			commit = n.MatchedCommit
+		}
+		fmt.Printf("  知识状态 %s · 版本适用性 %s · Git %.12s\n", safe(n.Validity), safe(n.Applicability), safe(commit))
+	}
 	if len(n.Issues) > 0 {
 		fmt.Print("  ⚠ ", strings.Join(n.Issues, ", "))
 		if n.EvidenceReason != "" {

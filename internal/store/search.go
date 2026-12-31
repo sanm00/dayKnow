@@ -307,7 +307,7 @@ func (s *Store) match(ctx context.Context, o SearchOptions, keys []string, q str
 			continue
 		}
 		if rank != nil {
-			key := n.Owner + "/" + search.BodyKey(n.Content)
+			key := n.Owner + "/" + n.version() + "/" + search.BodyKey(n.Content)
 			if s.merged {
 				// Hub callers need each source to choose the right space
 				// for a revision, even when two projects share a template.
@@ -353,6 +353,20 @@ func (s *Store) match(ctx context.Context, o SearchOptions, keys []string, q str
 			if sizes[i] < sizes[0] && out[i].Freshness == out[0].Freshness {
 				out[i], out[0] = out[0], out[i]
 				sizes[i], sizes[0] = sizes[0], sizes[i]
+			}
+		}
+	}
+	// Keep unrelated relevance ranks intact. For versions of one result
+	// prefer a usable exact match, then a compatible note, before limiting.
+	if rank != nil {
+		for i, h := range out[:len(scores)] {
+			if h.version() == "" {
+				continue
+			}
+			for j := i + 1; j < len(scores); j++ {
+				if out[j].Freshness == "current" && (out[i].Freshness != "current" || out[j].Applicability == "exact" && out[i].Applicability != "exact") && h.versionSibling(out[j].Note) {
+					out[i], out[j] = out[j], out[i]
+				}
 			}
 		}
 	}

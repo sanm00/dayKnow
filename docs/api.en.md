@@ -121,6 +121,8 @@ from backup or import a fresh draft rather than editing receipts.
 
 ## MCP
 
+Automatic writes with `Owner: "agent"` require `Proposal.ValueAssessment` on `Client.Propose` and `Client.ProposeTask`. Use `ValueAssessment.Evaluate()` for a local preview. `Status == "skipped"` returns `SkipReason` and no ID. See the [automatic save criteria](agents.en.md#automatic-save-criteria).
+
 The hub exposes seven read tools, three knowledge write tools and four space management tools with `dk mcp`. See the [permissions table](cli.en.md#dk-mcp). Copy the exact `space` from `list_spaces` for writes. Read-only mode hides all mutations. In Go use `dk.OpenHub(ctx, home)`. Call `hub.Spaces(ctx)` or `hub.View(ctx, space)` for a fresh selection. An empty string returns merged read-only access. Submit with `Scope: "global"` for `default` or `Scope: "project"` for named spaces. Views share the connection. Use `hub.ArchivedSpaces(ctx)` to list restoration targets. Call `hub.ChangeSpace(ctx, action, space, revision, newName)` with `create`, `rename`, `archive` or `restore`. Pass a new name and empty revision for creation, otherwise copy the listed selector and space revision. Only rename takes a nonempty newName. Close the hub when done.
 
 Initialize first. Outside hub mode use one existing named space to enable proposals. With multiple spaces or `--global`, earlier clients saw only the five read tools. These sessions now also expose the read-only `check_task_reviews`.
@@ -131,10 +133,10 @@ Initialize first. Outside hub mode use one existing named space to enable propos
 
 The SDK separates `ContextResult.ReferenceCandidates` from citations. Set `ContextOptions.Filter.CurrentOnly` or MCP `current_only` to omit them. `evidence_state` reports the Git check (`none`, `verified`, `changed`, `unavailable`), with `evidence_reason` for diagnostics. Check every entry in `issues` even when `freshness` says `due`. Use `Client.ProposeRecheck(ctx, id, revision, content, dk.Recheck{Reason: evidence, ReviewAfter: date})` after verifying an agent note. Optional `Commit` and `Files` replace the baseline. [Recheck workflow](agents.en.md#rechecking-a-memory).
 
-`verification_source` distinguishes agent submissions (`agent`) from local verification records (`local`). Neither proves human approval. Keep `target := candidate.ReviewTarget()` for each relevant lead. After a successful submission set `target.SubmittedRevision = receipt.Revision`. For blocked attempts use `Client.DeferRecheck(ctx, target, reason)` on the original writable space. At task end call `Client.CheckReview(ctx, target)`. Only an exact receipt can report a pending or published recheck.
+`verification_source` distinguishes agent submissions (`agent`) from local verification records (`local`). Neither proves human approval. Keep `target := candidate.ReviewTarget()` for each relevant lead. After a successful submission set `target.SubmittedID, target.SubmittedRevision = receipt.ID, receipt.Revision`. For blocked attempts use `Client.DeferRecheck(ctx, target, reason)` on the original writable space. At task end call `Client.CheckReview(ctx, target)`. Only an exact receipt can report a pending or published recheck.
 
 Tools are get_context(query?, current_only?, tokens?, budget?, files?, use_policy?, hybrid?, rerank?), list_knowledge(), search_knowledge(query, limit?, use_policy?, hybrid?, rerank?),
-get_knowledge(id), get_links(id), propose_knowledge(content), and propose_update(id, revision,
+get_knowledge(id), get_links(id), propose_knowledge(content, owner?, value_assessment?), and propose_update(id, revision,
 content, verification_reason?, review_after?, commit?, files?). Project writes follow the local review policy. The service does not run a listener
 or allow arbitrary file reads. Review pending content in a local terminal.
 Client applications remain responsible for any forwarding of tool results.

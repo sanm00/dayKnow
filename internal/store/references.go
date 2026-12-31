@@ -11,8 +11,11 @@ import (
 // ReferenceCandidate is a lead for a new investigation. It must never be
 // appended to Markdown or Sources, or passed through remote ranking.
 type ReferenceCandidate struct {
-	ReviewID     string `json:"review_id,omitempty"`
-	ReviewAction string `json:"review_action,omitempty"`
+	Validity      string `json:"validity"`
+	Applicability string `json:"applicability"`
+	Commit        string `json:"commit,omitempty"`
+	ReviewID      string `json:"review_id,omitempty"`
+	ReviewAction  string `json:"review_action,omitempty"`
 	Citation
 	Space                string   `json:"space,omitempty"`
 	Freshness            string   `json:"freshness"`
@@ -166,7 +169,8 @@ func (s *Store) references(ctx context.Context, result *ContextResult, o Context
 		result.ReferenceCandidates = append(result.ReferenceCandidates, ReferenceCandidate{
 			ReviewAction: now.reviewAction(),
 			Citation:     Citation{Owner: n.Owner, ID: n.ID, Revision: n.Revision, Source: n.Location()},
-			Space:        space, Freshness: now.Freshness, EvidenceState: now.EvidenceState,
+			Validity:     now.Validity, Applicability: now.Applicability, Commit: now.Commit,
+			Space: space, Freshness: now.Freshness, EvidenceState: now.EvidenceState,
 			Title: title, Snippet: take(strings.TrimSpace(n.Content), 320), Issues: now.Issues,
 			EvidenceReason: now.EvidenceReason, ReviewAfter: review, VerifiedAt: now.VerifiedAt, VerificationSource: now.VerificationSource,
 			Redacted: n.Redacted, RequiresVerification: true,

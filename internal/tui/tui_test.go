@@ -631,3 +631,47 @@ func TestExplainUnverifiedEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestVersionedLibraryDefersCheckout(t *testing.T) {
+	t.Chdir(t.TempDir())
+	opts := store.Options{Home: t.TempDir(), Spaces: []string{"versions"}}
+	db, err := store.Open(t.Context(), opts, true)
+	must(t, err)
+	defer db.Close()
+	_, err = db.Propose(t.Context(), store.Proposal{Content: "# GitFixture\nBody", Commit: "123456789abcdef", Files: []string{"file"}})
+	must(t, err)
+	m := &model{ctx: t.Context(), db: db, opts: opts, plain: true, width: 110, height: 24}
+	defer m.stopRead()
+	send(m, m.Init())
+	contains(t, m, "Git 123456789")
+	if strings.Contains(m.View(), "仓库未定位") || strings.Contains(m.View(), "有效性未知") {
+		t.Fatal(m.View())
+	}
+	press(m, "enter")
+	contains(t, m, "知识有效")
+	contains(t, m, "适用性未知")
+	contains(t, m, "仓库未定位")
+	press(m, "esc")
+	if strings.Contains(m.View(), "仓库未定位") {
+		t.Fatal(m.View())
+	}
+}
+
+func TestCredentialDiagnostics(t *testing.T) {
+	m := fixture(t)
+	send(m, m.Init())
+	cfg := m.db.Config.Remote
+	t.Setenv(cfg.KeyEnv, "")
+	must(t, m.db.SaveKey(m.ctx, "synthetic-hidden-file"))
+	for _, test := range []struct{ override, want string }{
+		{"", "file · auth.json ready"},
+		{"synthetic-hidden-env", "environment · auth.json ready"},
+	} {
+		t.Setenv(cfg.KeyEnv, test.override)
+		press(m, "i")
+		if strings.Contains(m.View(), "synthetic-hidden") || !strings.Contains(m.View(), test.want) {
+			t.Fatal("credential diagnostic missing or disclosed a key")
+		}
+		press(m, "esc")
+	}
+}

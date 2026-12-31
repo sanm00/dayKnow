@@ -22,10 +22,10 @@ func TestHistoricalReferences(t *testing.T) {
 		}
 		return n
 	}
-	live := add(Proposal{Content: "# Ledger live\nCurrent ledger", Owner: OwnerAgent})
-	old := add(Proposal{Content: "# Ledger history\nA previous accounting method", Owner: OwnerAgent, ReviewAfter: "2000-01-01", Files: []string{"ledger.go"}, Task: "legacy"})
+	live := add(Proposal{ValueAssessment: fixtureAssessment(), Content: "# Ledger live\nCurrent ledger", Owner: OwnerAgent})
+	old := add(Proposal{ValueAssessment: fixtureAssessment(), Content: "# Ledger history\nA previous accounting method", Owner: OwnerAgent, ReviewAfter: "2000-01-01", Files: []string{"ledger.go"}, Task: "legacy"})
 	add(Proposal{Content: "# Ledger other\nOther notes", Owner: OwnerUser, ReviewAfter: "2000-01-01"})
-	add(Proposal{Content: "# Unrelated\nOther material", Owner: OwnerAgent, ReviewAfter: "2000-01-01", Pinned: true})
+	add(Proposal{ValueAssessment: fixtureAssessment(), Content: "# Unrelated\nOther material", Owner: OwnerAgent, ReviewAfter: "2000-01-01", Pinned: true})
 	load := func(o ContextOptions) ContextResult {
 		c, err := s.AgentView().BuildContext(ctx, o)
 		must(t, err)
@@ -123,7 +123,7 @@ func TestBoundRepositoryRecheck(t *testing.T) {
 		return git("rev-parse", "HEAD")
 	}
 	first := commit("first")
-	n, err := s.ProposeAgent(ctx, Proposal{Content: "# Evidence\nCheck the rule", Owner: OwnerAgent, Files: []string{"rules.go"}, Commit: first})
+	n, err := s.ProposeAgent(ctx, Proposal{ValueAssessment: fixtureAssessment(), Content: "# Evidence\nCheck the rule", Owner: OwnerAgent, Files: []string{"rules.go"}, Commit: first})
 	must(t, err)
 	if n.EvidenceReason != "repository_unavailable" {
 		t.Fatal(n)
@@ -182,7 +182,7 @@ func TestBoundRepositoryRecheck(t *testing.T) {
 func TestRecheckReviewPolicy(t *testing.T) {
 	ctx := t.Context()
 	s := policyLibrary(t)
-	n, err := s.ProposeAgent(ctx, Proposal{Owner: OwnerAgent, Content: "# Scheduled\nOld text", ReviewAfter: "2001-01-01"})
+	n, err := s.ProposeAgent(ctx, Proposal{ValueAssessment: fixtureAssessment(), Owner: OwnerAgent, Content: "# Scheduled\nOld text", ReviewAfter: "2001-01-01"})
 	must(t, err)
 	for _, bad := range []Recheck{{Reason: "checked"}, {ReviewAfter: "2099-01-01"}, {Reason: "checked", ReviewAfter: "2000-01-01"}, {Reason: "checked", ReviewAfter: "2099-01-01", Files: []string{"../bad"}}} {
 		if _, err = s.RecheckAgent(ctx, n.ID, n.Revision, n.Content, bad); !errors.Is(err, ErrInvalid) {
@@ -217,9 +217,9 @@ func TestRecheckReviewPolicy(t *testing.T) {
 func TestHistoricalConflictDoesNotDisplaceCurrent(t *testing.T) {
 	s := policyLibrary(t)
 	ctx := t.Context()
-	old, err := s.ProposeAgent(ctx, Proposal{Content: "# Callback old\nretry_count=3", Owner: OwnerAgent, ReviewAfter: "2000-01-01"})
+	old, err := s.ProposeAgent(ctx, Proposal{ValueAssessment: fixtureAssessment(), Content: "# Callback old\nretry_count=3", Owner: OwnerAgent, ReviewAfter: "2000-01-01"})
 	must(t, err)
-	live, err := s.ProposeAgent(ctx, Proposal{Content: "# Callback new\nretry_count=8", Owner: OwnerAgent})
+	live, err := s.ProposeAgent(ctx, Proposal{ValueAssessment: fixtureAssessment(), Content: "# Callback new\nretry_count=8", Owner: OwnerAgent})
 	must(t, err)
 	got, err := s.AgentView().BuildContext(ctx, ContextOptions{Task: "Callback"})
 	must(t, err)

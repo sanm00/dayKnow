@@ -39,6 +39,16 @@ func projectNote(n Note, cache *privacy.Cache) (Note, privacy.Report) {
 	n.Type = clean("type", n.Type)
 	n.Task = clean("task", n.Task)
 	n.Commit = clean("commit", n.Commit)
+	if n.MatchedCommit != "" {
+		n.MatchedCommit = clean("commit", n.MatchedCommit)
+	}
+	n.ConfirmedCommits = slices.Clone(n.ConfirmedCommits)
+	for i, commit := range n.ConfirmedCommits {
+		n.ConfirmedCommits[i] = clean("commit", commit)
+	}
+	if !validID.MatchString(n.VersionOf) || !validRevision(n.VersionOfRevision) {
+		n.VersionOf, n.VersionOfRevision = "", ""
+	}
 	n.Source = clean("source", n.Source)
 	n.Reason = clean("rejection", n.Reason)
 	if n.RecheckReason != "" {

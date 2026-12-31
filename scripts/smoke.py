@@ -89,6 +89,29 @@ with tempfile.TemporaryDirectory() as home:
     os.environ.pop("DK_MISSING_TEST_KEY", None)
     assert run("config", "remote.enabled", "true")
     assert subprocess.run([binary, "doctor", "--json"],capture_output=True).returncode
+    fixture = "synthetic-smoke-key"
+    auth_path = Path(home, "auth.json")
+    assert run("auth", "status")["source"] == "none"
+    for invalid, body in [
+        (["login", fixture], None), (["login"], fixture),
+        (["login", "--stdin"], ""), (["login", "--stdin"], fixture + "\nextra"),
+        (["login", "--stdin", "--global"], fixture), (["status", "--stdin"], fixture),
+    ]:
+        proc = subprocess.run([binary, "auth", *invalid, "--json"], text=True, input=body,
+                              capture_output=True, timeout=15)
+        assert proc.returncode and fixture not in proc.stdout + proc.stderr
+        assert not auth_path.exists()
+    result = run("auth", "login", "--stdin", body=fixture + "\r\n")
+    assert result["source"] == "file" and result["file_status"] == "ready"
+    assert auth_path.stat().st_mode & 0o777 == 0o600
+    assert run("auth", "status")["source"] == "file"
+    assert fixture not in repr((result, run("config"), run("doctor"), run("status"), run("auth","status")))
+    os.environ["DK_MISSING_TEST_KEY"] = "synthetic-override"
+    assert run("auth", "status")["source"] == "environment"
+    assert run("auth", "logout")["source"] == "environment"
+    assert not auth_path.exists()
+    os.environ.pop("DK_MISSING_TEST_KEY")
+    assert run("auth", "logout")["source"] == "none"
     assert not run("config", "remote.enabled", "false")
     run("config", "remote.api_key_env", "MOARK_API_KEY")
     assert not run("stats", "-space", "test")["space_authorized"]
@@ -169,13 +192,15 @@ with tempfile.TemporaryDirectory() as home:
                 assert p.wait(timeout=5) == 0
                 continue
             assert names == reads | {"propose_knowledge", "propose_update", "defer_recheck"}
+            assessment = dict(scenario="Choose lock order on a later migration", reuse="recurring", gain="non_obvious",
+                              impact="decision", durability="lasting", evidence="verified")
             result = send("tools/call", dict(name="propose_knowledge",
-                          arguments=dict(content="MCP draft",task="T42",tags=["review"],files=["main.go"],type="solution")), 3)
+                          arguments=dict(value_assessment=assessment,content="MCP draft",task="T42",tags=["review"],files=["main.go"],type="solution")), 3)
             assert not result.get("isError"), result
             draft=json.loads(result["content"][0]["text"])
             assert draft["owner"] == "agent"
             assert draft["task"]=="T42" and draft["files"]==["main.go"] and draft["tags"]==["review"]
-            retry=send("tools/call",dict(name="propose_knowledge",arguments=dict(content="MCP draft",task="T42")),60)
+            retry=send("tools/call",dict(name="propose_knowledge",arguments=dict(value_assessment=assessment,content="MCP draft",task="T42")),60)
             assert json.loads(retry["content"][0]["text"])["id"]==draft["id"]
             assert run("search", "MCP", "--owner", "all") == []
             assert len(run("review")) == 2
@@ -301,3 +326,22 @@ with tempfile.TemporaryDirectory() as home:
     assert brief["truncated"] and brief["estimated_tokens"] == 80
     assert brief["sources"][0]["id"] == note["id"]
     print("Smart example and context token limit passed")
+
+with tempfile.TemporaryDirectory() as home:
+    os.environ["DAYKNOW_HOME"] = home
+    run("init")
+    run("space", "create", "value")
+    flags = ["add", "-", "-s", "value", "--agent", "--owner", "agent"]
+    for extra in ([], ["--value-assessment", "null"], ["--value-assessment", "{}"]):
+        response = subprocess.run([binary, *flags, *extra, "--json"], text=True, capture_output=True,
+                                  input="# ValueFixture", timeout=15)
+        assert response.returncode and json.loads(response.stdout)["error"]["code"] == "invalid_input"
+    value = dict(scenario="Check recovery order on a later restore", reuse="rare", gain="non_obvious",
+                 impact="serious_risk", durability="lasting", evidence="verified")
+    skip = run(*flags, "--value-assessment", json.dumps(dict(value, gain="documented")), body="# ValueFixture")
+    assert skip["status"] == "skipped" and skip["skip_reason"] == "already_documented"
+    assert not run("review", "-s", "value") and not run("ls", "-s", "value", "--owner", "all")
+    note = run(*flags, "--value-assessment", json.dumps(value), body="# ValueFixture")
+    assert note["status"] == "published" and note["value_level"] == "high"
+    assert run("show", note["id"], "-s", "value")["value_level"] == "high"
+    print("CLI value assessment and no-write skips passed")

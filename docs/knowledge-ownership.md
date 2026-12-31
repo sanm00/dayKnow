@@ -20,6 +20,8 @@ Agent 在可写范围内自动积累经过验证、可复用的知识，跳过�
 
 MCP 新增时显式传入归属，省略时默认归 Agent。CLI 和 SDK 新增仍默认归用户。CLI 的 `--agent` 标记提交来源，自动保存时同时传 `--owner agent`。`owner` 仅用于标识和筛选，不授予权限。归用户的知识仍留在所选空间，个人空间始终从 MCP 排除。
 
+Agent 自动调用 `dk add` 或 `dk new` 时附加 `--agent --owner agent --value-assessment "$ASSESSMENT_JSON"`。变量内容取自[自动保存的价值判断](agents.md#自动保存的价值判断)中 `value_assessment` 内层的 JSON 对象。`skipped` 表示未创建笔记或草稿。 MCP 的 `propose_knowledge` 在归属为 Agent 时必传 `value_assessment`。
+
 ## 2. 新增时自动选择空间
 
 先判断知识归属，再核对项目绑定。每次只处理一个目标。写入前核实目标可写，项目私有内容禁止写入通用空间或其他项目。用户指令与内容适用范围冲突时先澄清。

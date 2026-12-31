@@ -98,6 +98,8 @@ YAML 文件头保存 id、title、type 和可选的 tags、task、commit、files
 
 ## MCP
 
+自动新增时，`Client.Propose` 和 `Client.ProposeTask` 使用 `Owner: "agent"` 并提供 `Proposal.ValueAssessment`。可以先调用 `ValueAssessment.Evaluate()` 本地预判。`Status == "skipped"` 时读取 `SkipReason`，没有新 ID。详见[自动保存的价值判断](agents.md#自动保存的价值判断)。
+
 `dk mcp` 提供七个查询工具、三个知识写入工具和四个空间管理工具。见[启动权限表](cli.md#dk-mcp)。`list_spaces` 返回当前空间选择值，知识提交必填 `space`。只读模式隐藏所有变更工具。SDK 使用 `dk.OpenHub(ctx, home)`，每次调用 `hub.Spaces(ctx)` 或 `hub.View(ctx, space)` 刷新选择。空字符串获取合并只读视图。指定 `default` 时新增使用 `Scope: "global"`，命名空间使用 `Scope: "project"`。通过 `hub.ArchivedSpaces(ctx)` 查询恢复目标。`hub.ChangeSpace(ctx, action, space, revision, newName)` 支持 `create`、`rename`、`archive` 和 `restore`。创建时传新名称和空版本，其他操作照抄列表的空间选择值和空间版本。仅改名时传非空 newName。视图共用连接，结束时关闭 Hub。
 
 先初始化知识库。普通模式下指定一个已有命名空间时允许提交笔记。多个空间或带 `--global` 时只提供六个读取工具，包括 `check_task_reviews`。
@@ -108,9 +110,9 @@ YAML 文件头保存 id、title、type 和可选的 tags、task、commit、files
 
 SDK 用 `ContextResult.ReferenceCandidates` 单列历史参考。可用 `ContextOptions.Filter.CurrentOnly` 或 MCP `current_only` 关闭。`evidence_state` 报告 Git 检查结果（`none`、`verified`、`changed`、`unavailable`），`evidence_reason` 给出原因。即使 `freshness` 为 `due` 也要检查全部 `issues`。核验 Agent 笔记后调用 `Client.ProposeRecheck(ctx, id, revision, content, dk.Recheck{Reason: evidence, ReviewAfter: date})`。可选的 `Commit` 和 `Files` 更新证据基准。见[复核流程](agents.md#按需复核记忆)。
 
-`verification_source` 区分 Agent 提交的复核（`agent`）和本地验证记录（`local`）。复核来源不能证明经过人工审批。对相关线索保留 `target := candidate.ReviewTarget()`。提交成功后设置 `target.SubmittedRevision = receipt.Revision`。无法核实时可在原可写空间调用 `Client.DeferRecheck(ctx, target, reason)`。任务结束时用 `Client.CheckReview(ctx, target)` 检查，只有与提交回执版本完全匹配才会报告本次复核待审或发布。
+`verification_source` 区分 Agent 提交的复核（`agent`）和本地验证记录（`local`）。复核来源不能证明经过人工审批。对相关线索保留 `target := candidate.ReviewTarget()`。提交成功后设置 `target.SubmittedID, target.SubmittedRevision = receipt.ID, receipt.Revision`。无法核实时可在原可写空间调用 `Client.DeferRecheck(ctx, target, reason)`。任务结束时用 `Client.CheckReview(ctx, target)` 检查，只有与提交回执版本完全匹配才会报告本次复核待审或发布。
 
-工具包括 get_context(query?, current_only?, tokens?, budget?, files?, use_policy?, hybrid?, rerank?)、list_knowledge()、search_knowledge(query, limit?, use_policy?, hybrid?, rerank?)、get_knowledge(id)、get_links(id)、propose_knowledge(content) 和 propose_update(id, revision, content, verification_reason?, review_after?, commit?, files?)。写入仅限选定的单个项目，由本地策略决定发布或送审。服务使用标准输入输出，不监听网络端口，也不允许任意读取文件。待审项请在本地终端审核。客户端负责控制工具结果的对外转发。
+工具包括 get_context(query?, current_only?, tokens?, budget?, files?, use_policy?, hybrid?, rerank?)、list_knowledge()、search_knowledge(query, limit?, use_policy?, hybrid?, rerank?)、get_knowledge(id)、get_links(id)、propose_knowledge(content, owner?, value_assessment?) 和 propose_update(id, revision, content, verification_reason?, review_after?, commit?, files?)。写入仅限选定的单个项目，由本地策略决定发布或送审。服务使用标准输入输出，不监听网络端口，也不允许任意读取文件。待审项请在本地终端审核。客户端负责控制工具结果的对外转发。
 
 ### 空间管理
 

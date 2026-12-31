@@ -45,12 +45,13 @@ func (c *reviewCache) lookup(id string) (reviewHandle, bool) {
 	return reviewHandle{}, false
 }
 
-func (c *reviewCache) submitted(id, revision string) {
+func (c *reviewCache) submitted(id string, receipt dk.Note) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for i := range c.items {
 		if c.items[i].ReviewID == id {
-			c.items[i].SubmittedRevision = revision
+			c.items[i].SubmittedID = receipt.ID
+			c.items[i].SubmittedRevision = receipt.Revision
 			return
 		}
 	}

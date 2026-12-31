@@ -7,20 +7,22 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/sanm00/dayKnow/internal/config"
 	"io"
 	"math"
 	"net/http"
 	"net/url"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sanm00/dayKnow/internal/config"
+	"github.com/sanm00/dayKnow/internal/credentials"
 )
 
 type Client struct {
 	Config    config.Remote
+	Home      string
 	Transport http.RoundTripper
 }
 
@@ -39,7 +41,7 @@ func (c Client) post(ctx context.Context, path string, input, out any, usage *js
 	if !cfg.Enabled || e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return ErrUnavailable
 	}
-	key := os.Getenv(cfg.KeyEnv)
+	key := credentials.Lookup(c.Home, cfg)
 	if key == "" {
 		return ErrUnavailable
 	}
@@ -157,7 +159,7 @@ func (c Client) Probe(ctx context.Context) (int, error) {
 	if !c.Config.Enabled {
 		return 0, errors.New("remote.enabled is false")
 	}
-	if os.Getenv(c.Config.KeyEnv) == "" {
+	if credentials.Lookup(c.Home, c.Config) == "" {
 		return 0, errors.New("remote API key is missing")
 	}
 	v, e := c.Embed(ctx, "DayKnow connectivity test")

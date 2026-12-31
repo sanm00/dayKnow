@@ -4,7 +4,7 @@
 
 本版包含破坏性更改。升级前检查脚本，将旧 `--global` 改为 `--default`，移除 `--scope`。原有 global 数据继续作为默认空间读取。
 
-[dk](#dk) · [dk init](#dk-init) · [dk config](#dk-config) · [dk status](#dk-status) · [dk doctor](#dk-doctor) · [dk space](#dk-space) · [dk stats](#dk-stats) · [dk cache](#dk-cache) · [dk new](#dk-new) · [dk add](#dk-add) · [dk import](#dk-import) · [dk sync](#dk-sync) · [dk duplicates](#dk-duplicates) · [dk review](#dk-review) · [dk edit](#dk-edit) · [dk archive](#dk-archive) · [dk delete](#dk-delete) · [dk issue list](#dk-issue-list) · [dk supersede](#dk-supersede) · [dk verify](#dk-verify) · [dk ls](#dk-ls) · [dk show](#dk-show) · [dk search](#dk-search) · [dk context](#dk-context) · [dk index](#dk-index) · [dk authorize](#dk-authorize) · [dk export](#dk-export) · [dk backup](#dk-backup) · [dk restore](#dk-restore) · [dk mcp](#dk-mcp) · [dk help](#dk-help) · [dk completion](#dk-completion)
+[dk](#dk) · [dk init](#dk-init) · [dk config](#dk-config) · [dk auth](#dk-auth) · [dk status](#dk-status) · [dk doctor](#dk-doctor) · [dk space](#dk-space) · [dk stats](#dk-stats) · [dk cache](#dk-cache) · [dk new](#dk-new) · [dk add](#dk-add) · [dk import](#dk-import) · [dk sync](#dk-sync) · [dk duplicates](#dk-duplicates) · [dk review](#dk-review) · [dk edit](#dk-edit) · [dk archive](#dk-archive) · [dk delete](#dk-delete) · [dk issue list](#dk-issue-list) · [dk supersede](#dk-supersede) · [dk verify](#dk-verify) · [dk ls](#dk-ls) · [dk show](#dk-show) · [dk search](#dk-search) · [dk context](#dk-context) · [dk index](#dk-index) · [dk authorize](#dk-authorize) · [dk export](#dk-export) · [dk backup](#dk-backup) · [dk restore](#dk-restore) · [dk mcp](#dk-mcp) · [dk help](#dk-help) · [dk completion](#dk-completion)
 
 ## 选择空间
 
@@ -134,6 +134,18 @@ agent:
   tokens: 2000
 ```
 
+## dk auth
+
+`dk auth login [--stdin]`、`dk auth status`、`dk auth logout` 均支持 `--home DIR` 和 `--json`。密钥按知识库管理，不能指定空间。使用与目标进程相同的 `DAYKNOW_HOME` 或 `--home`。
+
+1. 先核对 `dk config remote.base_url` 和 `dk config remote.api_key_env`。
+   运行 `dk auth login`，在隐藏输入提示下输入密钥。本库只保存一份凭据，再次保存会替换原值。自动化可用 `--stdin` 从密钥管理器管道读取一行可见 ASCII 字符，最多 8192 字节，不含空格。不要将密钥放入命令参数或 Shell 历史。
+2. 运行 `dk auth status --json`，或在 TUI 按 `i` 查看来源和文件状态。非空环境变量优先，`source` 为 `environment`、`file` 或 `none`。文件只匹配原 HTTPS 地址（含路径，忽略末尾斜杠）和变量名。环境变量不受文件绑定限制，修改地址时也要检查进程环境。
+3. `file_status` 为 `ready` 表示文件匹配，`missing` 表示缺失，`mismatch` 表示绑定变化。`unsafe` 或 `invalid` 时检查目录、权限、链接和文件格式。系统拒用异常文件，也不会覆盖或删除它。缺少可用密钥时仍可本地检索。
+4. `dk auth logout` 删除本库文件，不清除环境变量，不撤销服务商密钥。文件轮换对后续远程请求生效。已启动进程若仍继承旧环境变量，请清除后重启。更换地址后请重启长期运行的客户端以载入新配置。
+
+`auth.json` 是明文文件。库目录须归当前用户所有，且组及其他用户不可写。凭据文件须为当前用户所有的普通文件，权限 `0600`，不能使用符号链接或多个硬链接。DayKnow 的备份、恢复、笔记导出和同步不携带凭据。自行复制目录或使用第三方备份时请单独排除。MCP 没有凭据管理工具。保存密钥和查询状态都在本地完成，也不会修改外发授权。
+
 ## dk status
 
 `dk status [--project] [--json]`
@@ -192,6 +204,8 @@ dk cache clear
 新建笔记。省略文件使用 EDITOR 环境变量指定的编辑器，默认 vi。
 
 ## dk add
+
+Agent 自动调用 `dk add` 或 `dk new` 时附加 `--agent --owner agent --value-assessment "$ASSESSMENT_JSON"`。变量内容取自[自动保存的价值判断](agents.md#自动保存的价值判断)中 `value_assessment` 内层的 JSON 对象。`skipped` 表示未创建笔记或草稿。
 
 `dk add FILE|- [--title TITLE]`
 
